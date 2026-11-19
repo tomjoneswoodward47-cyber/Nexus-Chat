@@ -88,6 +88,7 @@ test('chat-files reads are scoped to the owner folder and admins', () => {
   assert.doesNotMatch(schema, /create policy "Chat files signed-in read"/i)
   const migration = fs.readFileSync(path.join(migrationsDir, scopeMigration), 'utf8')
   assert.match(migration, /drop policy if exists "Chat files signed-in read" on storage\.objects/i)
+  assert.match(migration, /drop policy if exists "Chat members read chat files" on storage\.objects/i)
   // Both the canonical schema and the migration must enforce the owner/admin scope.
   for (const sql of [schema, migration]) {
     const normalized = sql.replace(/\s+/g, ' ')

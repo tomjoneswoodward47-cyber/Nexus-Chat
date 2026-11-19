@@ -13,6 +13,11 @@ import {
 
 const RATE_LIMIT_WINDOW_SECONDS = 60
 const RATE_LIMIT_PER_WINDOW = 3
+// A code allows OTP_MAX_ATTEMPTS guesses, but requesting a fresh code resets
+// that counter, so a per-address budget across the code lifetime stops an
+// attacker from trading new codes for new guesses.
+const VERIFY_ATTEMPT_WINDOW_SECONDS = 600
+const VERIFY_ATTEMPT_LIMIT = 20
 const PURPOSES = new Set(['signup', 'recovery', 'email'])
 const SCHEMA_HINT = 'Email verification is temporarily unavailable. Apply the latest Supabase schema migration.'
 
@@ -52,6 +57,19 @@ async function checkSendLimit(admin: ReturnType<typeof createAdminClient>, purpo
     p_bucket_key: bucketKey,
     p_window_seconds: RATE_LIMIT_WINDOW_SECONDS,
     p_limit: RATE_LIMIT_PER_WINDOW,
+  })
+  if (error) throw new Error('Email code rate limiting is unavailable.')
+  return data === true
+}
+
+// A separate bucket tracks guesses across every code the address requests, so a
+// fresh code does not hand the attacker a fresh allowance.
+async function checkVerifyAttemptLimit(admin: ReturnType<typeof createAdminClient>, purpose: string, email: string) {
+  const bucketKey = await sha256Hex(`verify:${purpose}:${email}`)
+  const { data, error } = await admin.rpc('consume_auth_email_code_limit', {
+    p_bucket_key: bucketKey,
+    p_window_seconds: VERIFY_ATTEMPT_WINDOW_SECONDS,
+    p_limit: VERIFY_ATTEMPT_LIMIT,
   })
   if (error) throw new Error('Email code rate limiting is unavailable.')
   return data === true
@@ -171,7 +189,9 @@ async function createSupabaseSession(admin: ReturnType<typeof createAdminClient>
 }) {
   for (const params of linkAttempts({ email, purpose })) {
     const { data, error } = await admin.auth.admin.generateLink(params)
-    const tokenHash = data?.properties?.hashed_token || ''
+    // Match the Vercel handler: the SDK nests the token under properties today,
+    // but tolerate the flat shape too so both runtimes accept the same payload.
+    const tokenHash = data?.properties?.hashed_token || (data as { hashed_token?: string } | null)?.hashed_token || ''
     const type = data?.properties?.verification_type || params.type
     if (error || !tokenHash) continue
 
@@ -201,6 +221,16 @@ async function handleVerify(admin: ReturnType<typeof createAdminClient>, {
   const submitted = String(code || '').replace(/\D/g, '')
   if (!otpCodePattern().test(submitted)) {
     return json(400, { error: `Enter the ${OTP_CODE_LENGTH}-digit code from your email.`, code: 'invalid_code' })
+  }
+
+  let allowed: boolean
+  try {
+    allowed = await checkVerifyAttemptLimit(admin, purpose, email)
+  } catch (error) {
+    return json(503, { error: (error as Error).message })
+  }
+  if (!allowed) {
+    return json(429, { error: 'Too many verification attempts. Request a new code in a few minutes.' })
   }
 
   let outcome: string | null = null
@@ -249,7 +279,7 @@ Deno.serve(async (req) => {
     ADMIN_SESSION_SECRET: Deno.env.get('ADMIN_SESSION_SECRET'),
     SUPABASE_SERVICE_ROLE_KEY: serviceRoleKey,
   })
-  if (!supabaseUrl || !serviceRoleKey || !resendApiKey) {
+  if (!supabaseUrl || !serviceRoleKey || !resendApiKey || !secret) {
     return json(503, { error: 'Email verification is not configured on the server.' })
   }
 

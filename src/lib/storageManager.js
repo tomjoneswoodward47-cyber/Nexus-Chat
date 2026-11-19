@@ -176,7 +176,7 @@ async function storageApi(action, payload) {
 // Large files bypass Supabase Storage: the server presigns a PUT, the browser
 // uploads straight to R2, then the server verifies, scans and registers the
 // object. Only the `r2://` object key is returned for the message to store.
-async function uploadToR2({ userId: _userId, chatId, file, fileType, durationSeconds, onProgress }) {
+async function uploadToR2({ chatId, file, fileType, durationSeconds, onProgress }) {
   const report = typeof onProgress === 'function' ? onProgress : () => {}
   const shared = {
     chatId: chatId ? String(chatId) : null,

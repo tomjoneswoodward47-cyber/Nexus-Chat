@@ -46,11 +46,15 @@ export function otpHashPayload({ code, email, purpose }) {
   return `${purpose}:${normalizeOtpEmail(email)}:${String(code || '').trim()}`
 }
 
-// Both the Vercel function and the Edge Function resolve the same secret, so a
-// code issued by one runtime verifies against the other.
+// The code hash must use a secret dedicated to OTPs. Falling back to the
+// service-role key would tie hash secrecy to a widely shared credential, so a
+// missing dedicated secret returns an empty string and the endpoints fail closed
+// instead of degrading key separation. Both the Vercel function and the Edge
+// Function resolve the same secret, so a code issued by one runtime verifies
+// against the other.
 export function resolveOtpHashSecret(env) {
   const source = env || {}
-  return String(source.OTP_HASH_SECRET || source.ADMIN_SESSION_SECRET || source.SUPABASE_SERVICE_ROLE_KEY || '')
+  return String(source.OTP_HASH_SECRET || source.ADMIN_SESSION_SECRET || '')
 }
 
 export function otpEmail({ code, purpose }) {

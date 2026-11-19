@@ -54,10 +54,6 @@ async function viewerIsAdmin(userId) {
   return isAdmin
 }
 
-function toTime(value) {
-  return value || new Date().toISOString()
-}
-
 export async function uploadFeedMedia({ userId, file, onProgress }) {
   if (!userId) throw new Error('Sign in to share media.')
   // Reuses the validated chat upload pipeline (type/size/virus-scan checks) and

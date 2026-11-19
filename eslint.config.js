@@ -5,7 +5,9 @@ import reactHooks from 'eslint-plugin-react-hooks'
 import reactRefresh from 'eslint-plugin-react-refresh'
 
 export default [
-  { ignores: ['dist', 'android', 'ios', 'temp_bundle.js', 'test-npm.js'] },
+  // `welcome-hub` is an accidental nested copy of this repo (see .gitignore);
+  // `.playwright-browsers` is a gitignored browser download.
+  { ignores: ['dist', 'android', 'ios', 'temp_bundle.js', 'test-npm.js', 'welcome-hub', '.playwright-browsers'] },
   {
     files: ['**/*.{js,jsx}'],
     languageOptions: {
@@ -37,7 +39,7 @@ export default [
     },
   },
   {
-    files: ['api/**/*.js', 'scripts/**/*.js', 'server/**/*.js', 'tests/**/*.mjs', '*.config.js', 'test-npm.mjs'],
+    files: ['api/**/*.js', 'scripts/**/*.js', 'server/**/*.js', 'tests/**/*.mjs', '*.config.js', 'test-npm.mjs', 'middleware.js'],
     languageOptions: {
       globals: globals.node,
     },

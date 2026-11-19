@@ -1,5 +1,5 @@
-npm run dev# Debug Session: nexus-chat-perf-opt
-**Status**: [OPEN] | Waiting User Verification
+# Debug Session: nexus-chat-perf-opt
+**Status**: [RESOLVED] | H1–H5 fixes shipped and verified (see docs/fix-assessment-report.md)
 **Session ID**: nexus-chat-perf-opt
 **Created**: 2026-09-09
 
@@ -23,16 +23,16 @@ Debugging and optimizing Nexus Chat application performance. Focus areas: bundle
 | H5 | checkAuth LIMIT 1 arbitrary user | ✅ CONFIRMED & FIXED | Session now rehydrates correct user via `.eq('member_id', storedNexusId)` with fallback to local cache |
 
 ## Instrumentation & Fix Files
-1. [AuthContext.jsx](file:///c:/Users/User$/Desktop/Nexus-Chat/src/lib/AuthContext.jsx#L66-L294) — useMemo value, useCallback handlers, session restoration fix
-2. [SettingsContext.jsx](file:///c:/Users/User$/Desktop/Nexus-Chat/src/lib/SettingsContext.jsx) — NEW: shared settings store
-3. [useSetting.js](file:///c:/Users/User$/Desktop/Nexus-Chat/src/hooks/useSetting.js) — backward-compatible re-export
-4. [App.jsx](file:///c:/Users/User$/Desktop/Nexus-Chat/src/App.jsx#L22-L64) — SettingsProvider wired at root
-5. [MessageBubble.jsx](file:///c:/Users/User$/Desktop/Nexus-Chat/src/components/chat/MessageBubble.jsx) — memo + custom comparator + useMemo content
-6. [ChatListItem.jsx](file:///c:/Users/User$/Desktop/Nexus-Chat/src/components/chat/ChatListItem.jsx) — memo + custom comparator + useMemo time
-7. [ChatView.jsx](file:///c:/Users/User$/Desktop/Nexus-Chat/src/components/chat/ChatView.jsx) — useCallback handlers, incremental E2EE decryption with cancellation
-8. [ChatLayout.jsx](file:///c:/Users/User$/Desktop/Nexus-Chat/src/layouts/ChatLayout.jsx) — useMemo activeTab + showMobileSidebar, useCallback handleTabChange
-9. [vite.config.js](file:///c:/Users/User$/Desktop/Nexus-Chat/vite.config.js#L13-L37) — 10-way manual chunks, sourcemap off
-10. [query-client.js](file:///c:/Users/User$/Desktop/Nexus-Chat/src/lib/query-client.js) — gcTime: 30min, retry: 1, no refetchOnWindowFocus
+1. [AuthContext.jsx](file:///c:/Users/User$/Downloads/welcome-hub/src/lib/AuthContext.jsx#L66-L294) — useMemo value, useCallback handlers, session restoration fix
+2. [SettingsContext.jsx](file:///c:/Users/User$/Downloads/welcome-hub/src/lib/SettingsContext.jsx) — NEW: shared settings store
+3. [useSetting.js](file:///c:/Users/User$/Downloads/welcome-hub/src/hooks/useSetting.js) — backward-compatible re-export
+4. [App.jsx](file:///c:/Users/User$/Downloads/welcome-hub/src/App.jsx#L22-L64) — SettingsProvider wired at root
+5. [MessageBubble.jsx](file:///c:/Users/User$/Downloads/welcome-hub/src/components/chat/MessageBubble.jsx) — memo + custom comparator + useMemo content
+6. [ChatListItem.jsx](file:///c:/Users/User$/Downloads/welcome-hub/src/components/chat/ChatListItem.jsx) — memo + custom comparator + useMemo time
+7. [ChatView.jsx](file:///c:/Users/User$/Downloads/welcome-hub/src/components/chat/ChatView.jsx) — useCallback handlers, incremental E2EE decryption with cancellation
+8. [ChatLayout.jsx](file:///c:/Users/User$/Downloads/welcome-hub/src/layouts/ChatLayout.jsx) — useMemo activeTab + showMobileSidebar, useCallback handleTabChange
+9. [vite.config.js](file:///c:/Users/User$/Downloads/welcome-hub/vite.config.js#L13-L37) — 10-way manual chunks, sourcemap off
+10. [query-client.js](file:///c:/Users/User$/Downloads/welcome-hub/src/lib/query-client.js) — gcTime: 30min, retry: 1, no refetchOnWindowFocus
 
 ## Additional Fixes
 - Wallpaper defaults aligned: ChatView, SettingsContext, AppearanceSettings all use `'nature'` (was split `'default'` vs `'nature'`)

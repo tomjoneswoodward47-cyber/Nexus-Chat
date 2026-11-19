@@ -70,7 +70,14 @@ async function invokeEmailCode(payload) {
     throwEmailCodeError(apiResult.body, 'Could not send a verification code.')
   }
 
-  const shouldFallback = !apiResult || [401, 403, 404, 405, 501, 502, 503].includes(apiStatus)
+  // A 502 from `verify` means the code checked out but minting the session
+  // failed, so the code has already been consumed. Replaying it against the
+  // Edge Function would find nothing and report a misleading "code is no longer
+  // valid", so verify only falls back when the API never handled the request.
+  const fallbackStatuses = payload.action === 'verify'
+    ? [401, 403, 404, 405, 501, 503]
+    : [401, 403, 404, 405, 501, 502, 503]
+  const shouldFallback = !apiResult || fallbackStatuses.includes(apiStatus)
   if (!shouldFallback) {
     throwEmailCodeError(apiResult?.body, 'Could not send a verification code.')
   }

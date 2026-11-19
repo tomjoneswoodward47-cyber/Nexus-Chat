@@ -338,7 +338,7 @@ It checks every acceptance criterion (AC-1..AC-8) and every task-local test requ
 - **Result**: `pass`
 - **Scope**: Full independent re-review after R1 remediation tasks R1.1-R1.4 completed. Re-validates every R1 checkpoint (CP-R1..CP-R10) plus adds R2-only remediation checkpoints (CP-R2-1..CP-R2-5). Confirms all 3 R1 findings (F-1/F-2/F-3) are now closed with evidence.
 - **Evidence**:
-  - Static line-by-line inspection of 4 artifacts: [supabase-schema.sql](file:///C:/Users/User$/Desktop/Nexus-Chat/supabase-schema.sql), [setup-supabase.cjs](file:///C:/Users/User$/Desktop/Nexus-Chat/scripts/setup-supabase.cjs), [AuthContext.jsx](file:///C:/Users/User$/Desktop/Nexus-Chat/src/lib/AuthContext.jsx), [tasks.md](file:///C:/Users/User$/Desktop/Nexus-Chat/.trae/specs/supabase-db-init/tasks.md)
+  - Static line-by-line inspection of 4 artifacts: [supabase-schema.sql](file:///c:/Users/User$/Downloads/welcome-hub/supabase-schema.sql), [setup-supabase.cjs](file:///c:/Users/User$/Downloads/welcome-hub/scripts/setup-supabase.cjs), [AuthContext.jsx](file:///c:/Users/User$/Downloads/welcome-hub/src/lib/AuthContext.jsx), [tasks.md](file:///c:/Users/User$/Downloads/welcome-hub/.trae/specs/supabase-db-init/tasks.md)
   - Command: `node --check scripts/setup-supabase.cjs` → EXIT_CODE=0
   - Command: `npm run build` → EXIT_CODE=0
   - Command: `GetDiagnostics` → [] (0 errors, 0 warnings)

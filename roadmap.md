@@ -1,7 +1,7 @@
 # Chat refresh
 ## Account verification and welcome email
-- [ ] Restore native email verification, sign-up, sign-in, and safe password recovery.
-- [ ] Add a branded animated welcome email sent once after email confirmation via connected Resend.
+- [x] Email verification, sign-up, sign-in, and safe password recovery (server-issued 4-digit code + server-minted Supabase session, deliberately not native Supabase OTP).
+- [x] Branded welcome email sent once after email confirmation via Resend (`welcome-email` Edge Function).
 - [ ] Verify account flows and delivery; document any production prerequisites.
 
 - [x] Repair message history, realtime cache updates, and sending errors; reject non-shareable attachments.

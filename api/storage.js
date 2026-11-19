@@ -54,8 +54,17 @@ function safeObjectName(name) {
 }
 
 function objectKeyFor(userId, chatId, fileName) {
-  const scope = chatId ? String(chatId) : 'direct'
-  return `${userId}/${scope}/${Date.now()}-${safeObjectName(fileName)}`
+  return `${userId}/${normalizeScope(chatId)}/${Date.now()}-${safeObjectName(fileName)}`
+}
+
+// Only real chat ids and the public feed scope may become path segments; any
+// other value (including traversal-looking input) collapses to the private
+// per-user scope, so a caller cannot select an arbitrary object location.
+function normalizeScope(chatId) {
+  const value = String(chatId || '').trim()
+  if (!value) return 'direct'
+  if (PUBLIC_SCOPES.has(value)) return value
+  return UUID_REGEX.test(value) ? value : 'direct'
 }
 
 function keyOwner(objectKey) {

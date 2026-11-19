@@ -10,7 +10,10 @@ export const FEED_COMMENT_MAX_LENGTH = 3000
 export const FEED_MEDIA_MAX_ITEMS = 10
 export const FEED_MEDIA_NAME_MAX_LENGTH = 200
 
-// Control characters except tab/newline, plus runaway blank lines.
+// Control characters except tab/newline, plus runaway blank lines. Stripping
+// these invisible characters is the point of the sanitiser, so the control-regex
+// rule is intentionally disabled for this pattern.
+// eslint-disable-next-line no-control-regex
 const CONTROL_CHARACTERS = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g
 
 export function sanitizeFeedText(value, maxLength, label = 'post') {

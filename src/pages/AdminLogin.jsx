@@ -197,7 +197,7 @@ export default function AdminLogin() {
                       value={mfaStep.secret}
                       readOnly
                       autoComplete="off"
-                      className="w-full select-all rounded-lg border border-input bg-background px-3 py-2 font-mono text-sm text-foreground"
+                      className="w-full select-all rounded-lg border border-input bg-background px-3 py-2 font-mono text-base text-foreground"
                     />
                   </div>
                 )}
@@ -216,7 +216,7 @@ export default function AdminLogin() {
                       pattern="[0-9]{6}"
                       maxLength={6}
                       required
-                      className="w-full rounded-lg border border-input bg-background px-4 py-3 text-sm tracking-[0.3em] text-foreground outline-none focus:border-primary focus:ring-primary"
+                      className="w-full rounded-lg border border-input bg-background px-4 py-3 text-base tracking-[0.3em] text-foreground outline-none focus:border-primary focus:ring-primary"
                     />
                   </div>
                   {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
@@ -256,7 +256,7 @@ export default function AdminLogin() {
                   autoComplete="email"
                   maxLength={MAX_EMAIL_LENGTH}
                   required
-                  className="w-full rounded-lg border border-input bg-background px-4 py-3 text-sm text-foreground outline-none transition focus:border-primary focus:ring-primary"
+                  className="w-full rounded-lg border border-input bg-background px-4 py-3 text-base text-foreground outline-none transition focus:border-primary focus:ring-primary"
                   placeholder="admin@nexus-chat-world.com"
                 />
               </div>
@@ -270,7 +270,7 @@ export default function AdminLogin() {
                     onChange={(event) => setPassword(event.target.value)}
                     required
                     autoComplete="current-password"
-                    className="w-full rounded-lg border border-input bg-background px-4 py-3 pr-12 text-sm text-foreground outline-none transition focus:border-primary focus:ring-primary"
+                    className="w-full rounded-lg border border-input bg-background px-4 py-3 pr-12 text-base text-foreground outline-none transition focus:border-primary focus:ring-primary"
                     placeholder="••••••••"
                   />
                   <ChatButton

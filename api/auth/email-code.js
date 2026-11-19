@@ -1,10 +1,20 @@
-import { createHash } from 'node:crypto'
+import { createHash, createHmac, randomInt, randomUUID } from 'node:crypto'
 import { createClient } from '@supabase/supabase-js'
-import { otpEmail, resolveResendFrom } from '../../supabase/functions/_shared/otp-email.js'
+import {
+  otpEmail,
+  resolveResendFrom,
+  OTP_CODE_LENGTH,
+  OTP_TTL_SECONDS,
+  OTP_MAX_ATTEMPTS,
+  otpCodePattern,
+  otpHashPayload,
+  resolveOtpHashSecret,
+} from '../../supabase/functions/_shared/otp-email.js'
 
 const RATE_LIMIT_WINDOW_SECONDS = 60
 const RATE_LIMIT_PER_WINDOW = 3
 const PURPOSES = new Set(['signup', 'recovery', 'email'])
+const SCHEMA_HINT = 'Email verification is temporarily unavailable. Apply the latest Supabase schema migration.'
 
 function json(res, status, body) {
   res.setHeader('Cache-Control', 'no-store')
@@ -52,12 +62,12 @@ async function checkSendLimit(admin, purpose, email) {
   return data === true
 }
 
-function nativeEmailOtp(data) {
-  return data?.properties?.email_otp || data?.email_otp || ''
+function generateOtpCode() {
+  return String(randomInt(0, 10 ** OTP_CODE_LENGTH)).padStart(OTP_CODE_LENGTH, '0')
 }
 
-function nativeVerificationType(data) {
-  return data?.properties?.verification_type || data?.verification_type || ''
+function hashOtpCode({ code, email, purpose, secret }) {
+  return createHmac('sha256', secret).update(otpHashPayload({ code, email, purpose })).digest('hex')
 }
 
 // Accounts are resolved through the members mirror (unique, indexed email) instead of
@@ -91,6 +101,10 @@ async function sendWithResend({ email, code, purpose, apiKey, from, idempotencyK
       subject: template.subject,
       text: template.text,
       html: template.html,
+      // Gmail and Outlook thread messages that share headers and can bury a
+      // fresh code under the previous one. A unique reference per send keeps
+      // each verification email its own message so the newest code surfaces.
+      headers: { 'X-Entity-Ref-ID': idempotencyKey.slice(0, 256) },
     }),
   })
 
@@ -101,46 +115,109 @@ async function sendWithResend({ email, code, purpose, apiKey, from, idempotencyK
   }
 }
 
-function fallbackOtpType(purpose) {
-  if (purpose === 'recovery') return 'recovery'
-  if (purpose === 'email') return 'email'
-  return 'signup'
-}
+// Stores a fresh single-use code and emails it. Only the keyed hash is
+// persisted, so the plaintext code exists nowhere but the recipient's inbox.
+async function issueEmailCode(admin, { email, purpose, userId, apiKey, from, secret }) {
+  const code = generateOtpCode()
+  const codeHash = hashOtpCode({ code, email, purpose, secret })
+  const expiresAt = new Date(Date.now() + OTP_TTL_SECONDS * 1000).toISOString()
 
-function linkAttempts({ email, purpose, password }) {
-  if (purpose === 'recovery') return [{ type: 'recovery', email }]
-  if (purpose === 'email') return [{ type: 'magiclink', email }]
-  const attempts = []
-  if (password) attempts.push({ type: 'signup', email, password })
-  attempts.push({ type: 'magiclink', email })
-  return attempts
-}
+  const { error: invalidateError } = await admin
+    .from('auth_email_codes')
+    .update({ consumed_at: new Date().toISOString() })
+    .eq('email', email)
+    .eq('purpose', purpose)
+    .is('consumed_at', null)
+  if (invalidateError) throw new Error(SCHEMA_HINT)
 
-async function issueNativeOtp(admin, { email, purpose, userId, apiKey, from, password }) {
-  let issued = null
-  let lastError = null
-  for (const params of linkAttempts({ email, purpose, password })) {
-    const { data, error } = await admin.auth.admin.generateLink(params)
-    const code = nativeEmailOtp(data)
-    if (!error && code) {
-      issued = { data, code }
-      break
-    }
-    lastError = error
-  }
-  if (!issued) {
-    throw new Error(lastError?.message || 'Could not generate a verification code. Please try again.')
-  }
-  const tokenHint = issued.data?.properties?.hashed_token || issued.data?.hashed_token || `${Date.now()}`
+  const { error: insertError } = await admin
+    .from('auth_email_codes')
+    .insert({ email, purpose, code_hash: codeHash, expires_at: expiresAt })
+  if (insertError) throw new Error(SCHEMA_HINT)
+
   await sendWithResend({
     email,
-    code: issued.code,
+    code,
     purpose,
     apiKey,
     from,
-    idempotencyKey: `auth-otp/${purpose}/${userId}/${tokenHint}`,
+    idempotencyKey: `auth-otp/${purpose}/${userId}/${randomUUID()}`,
   })
-  return nativeVerificationType(issued.data) || fallbackOtpType(purpose)
+}
+
+// Which Supabase link type confirms the address for each purpose. Signup needs
+// a confirmation token, so it tries the signup link first and falls back to a
+// magic link for accounts that were created earlier.
+function linkAttempts({ email, purpose }) {
+  if (purpose === 'recovery') return [{ type: 'recovery', email }]
+  if (purpose === 'email') return [{ type: 'magiclink', email }]
+  return [{ type: 'signup', email }, { type: 'magiclink', email }]
+}
+
+// The 4-digit code is the gate. Once it checks out, the server mints a Supabase
+// session from an admin-generated token and returns only the finished session,
+// so the native OTP never reaches the browser.
+async function createSupabaseSession(admin, { email, purpose, supabaseUrl, anonKey }) {
+  for (const params of linkAttempts({ email, purpose })) {
+    const { data, error } = await admin.auth.admin.generateLink(params)
+    const tokenHash = data?.properties?.hashed_token || data?.hashed_token || ''
+    const type = data?.properties?.verification_type || params.type
+    if (error || !tokenHash) continue
+
+    const response = await fetch(`${supabaseUrl}/auth/v1/verify`, {
+      method: 'POST',
+      headers: { apikey: anonKey, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ type, token_hash: tokenHash }),
+    })
+    if (!response.ok) {
+      const detail = await response.text().catch(() => '')
+      console.error('Supabase verify exchange failed', response.status, detail)
+      continue
+    }
+    const session = await response.json().catch(() => null)
+    if (session?.access_token && session?.refresh_token) {
+      return { access_token: session.access_token, refresh_token: session.refresh_token }
+    }
+  }
+  return null
+}
+
+async function handleVerify(res, admin, { email, purpose, code, secret, supabaseUrl, anonKey }) {
+  const submitted = String(code || '').replace(/\D/g, '')
+  if (!otpCodePattern().test(submitted)) {
+    return json(res, 400, { error: `Enter the ${OTP_CODE_LENGTH}-digit code from your email.`, code: 'invalid_code' })
+  }
+
+  let outcome
+  try {
+    const { data, error } = await admin.rpc('verify_auth_email_code', {
+      p_email: email,
+      p_purpose: purpose,
+      p_code_hash: hashOtpCode({ code: submitted, email, purpose, secret }),
+      p_max_attempts: OTP_MAX_ATTEMPTS,
+    })
+    if (error) throw error
+    outcome = data
+  } catch {
+    return json(res, 503, { error: SCHEMA_HINT })
+  }
+
+  if (outcome !== 'ok') {
+    const error = outcome === 'expired'
+      ? 'This code expired. Request a new one.'
+      : outcome === 'too_many_attempts'
+        ? 'Too many incorrect attempts. Request a new code.'
+        : outcome === 'not_found'
+          ? 'That code is no longer valid. Request a new one.'
+          : 'That code is incorrect.'
+    return json(res, 400, { error, code: 'invalid_code' })
+  }
+
+  const session = await createSupabaseSession(admin, { email, purpose, supabaseUrl, anonKey })
+  if (!session) {
+    return json(res, 502, { error: 'Your email is verified, but a sign-in session could not be created. Try signing in.' })
+  }
+  return json(res, 200, { ok: true, ...session })
 }
 
 export default async function handler(req, res) {
@@ -154,8 +231,10 @@ export default async function handler(req, res) {
 
   const supabaseUrl = process.env.SUPABASE_URL
   const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY
+  const anonKey = process.env.SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY
   const resendApiKey = process.env.RESEND_API_KEY
   const sender = resolveResendFrom(process.env.RESEND_FROM)
+  const secret = resolveOtpHashSecret(process.env)
   if (!supabaseUrl || !serviceRoleKey || !resendApiKey) {
     return json(res, 503, { error: 'Email verification is not configured on the server.' })
   }
@@ -177,7 +256,8 @@ export default async function handler(req, res) {
   const admin = createAdminClient(supabaseUrl, serviceRoleKey)
 
   if (action === 'verify') {
-    return json(res, 400, { error: 'Enter the code from your email in the app. Verification links are not used.' })
+    if (!anonKey) return json(res, 503, { error: 'Email verification is not configured on the server.' })
+    return handleVerify(res, admin, { email, purpose, code: body.code, secret, supabaseUrl, anonKey })
   }
 
   if (!['signup', 'recovery', 'email', 'resend'].includes(action)) {
@@ -233,15 +313,15 @@ export default async function handler(req, res) {
   if (!user?.id) return json(res, 502, { error: 'Could not prepare email verification. Please try again.' })
 
   try {
-    const otpType = await issueNativeOtp(admin, {
+    await issueEmailCode(admin, {
       email,
       purpose,
       userId: user.id,
       apiKey: resendApiKey,
       from: sender,
-      password: action === 'signup' ? password : '',
+      secret,
     })
-    return json(res, 200, { ok: true, otpType })
+    return json(res, 200, { ok: true })
   } catch (error) {
     return json(res, 502, {
       error: error.message,

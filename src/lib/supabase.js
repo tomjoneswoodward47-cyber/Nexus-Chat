@@ -22,46 +22,12 @@ export function isSupabaseConfigured() {
 
 const normalizeEmail = (email) => String(email || '').trim().toLowerCase()
 export const RECOVERY_SESSION_KEY = 'nexus-recovery-user'
-const OTP_TYPE_KEY = 'nexus-email-otp-type'
-const OTP_TYPES = new Set(['signup', 'invite', 'magiclink', 'recovery', 'email', 'email_change'])
+// The server issues and checks a fixed four-digit numeric code; the client only
+// forwards it, so the same pattern gates both sides.
+const OTP_CODE_PATTERN = /^\d{4}$/
 
 function normalizePurpose(value) {
   return ['signup', 'recovery', 'email'].includes(value) ? value : 'signup'
-}
-
-function defaultOtpType(purpose) {
-  if (purpose === 'recovery') return 'recovery'
-  if (purpose === 'email') return 'email'
-  return 'signup'
-}
-
-function readOtpType(email, purpose) {
-  try {
-    const saved = JSON.parse(sessionStorage.getItem(OTP_TYPE_KEY) || 'null')
-    if (
-      saved
-      && saved.email === normalizeEmail(email)
-      && saved.purpose === purpose
-      && OTP_TYPES.has(saved.otpType)
-    ) {
-      return saved.otpType
-    }
-  } catch {
-    // Session storage is optional; verification still works with the purpose default.
-  }
-  return defaultOtpType(purpose)
-}
-
-function writeOtpType(email, purpose, otpType) {
-  try {
-    sessionStorage.setItem(OTP_TYPE_KEY, JSON.stringify({
-      email: normalizeEmail(email),
-      purpose,
-      otpType: OTP_TYPES.has(otpType) ? otpType : defaultOtpType(purpose),
-    }))
-  } catch {
-    // Session storage is optional; verification still works while the page stays open.
-  }
 }
 
 function throwEmailCodeError(body, fallback) {
@@ -132,86 +98,72 @@ async function invokeEmailCode(payload) {
   return data
 }
 
-function rememberIssuedOtp(email, purpose, data) {
-  writeOtpType(email, purpose, data?.otpType)
-  return data
-}
-
 export async function startSignupEmailCode({ email, password, firstName, lastName, memberId }) {
   if (!supabase) throw new Error('Account registration is not configured.')
-  const normalized = normalizeEmail(email)
-  const data = await invokeEmailCode({
+  await invokeEmailCode({
     action: 'signup',
     purpose: 'signup',
-    email: normalized,
+    email: normalizeEmail(email),
     password,
     firstName,
     lastName,
     memberId,
   })
-  return rememberIssuedOtp(normalized, 'signup', data)
+  return { ok: true }
 }
 
 export async function startSignInEmailCode(email) {
   if (!supabase) throw new Error('Email sign-in is not configured.')
-  const normalized = normalizeEmail(email)
-  const data = await invokeEmailCode({
+  await invokeEmailCode({
     action: 'email',
     purpose: 'email',
-    email: normalized,
+    email: normalizeEmail(email),
   })
-  return rememberIssuedOtp(normalized, 'email', data)
+  return { ok: true }
 }
 
-export async function verifyEmailCode(email, token, type = 'signup') {
+// The code is checked by the server, which then hands back a finished Supabase
+// session. The browser never sees a Supabase OTP, and a wrong code never mints
+// a session, so verification and sign-in are a single trusted round trip.
+export async function verifyEmailCode(email, token, purpose = 'signup') {
   if (!supabase) throw new Error('Email verification is not configured.')
-  const purpose = normalizePurpose(type)
-  const otpTypes = [...new Set([
-    readOtpType(email, purpose),
-    defaultOtpType(purpose),
-    purpose === 'signup' ? 'magiclink' : '',
-    purpose === 'email' ? 'magiclink' : '',
-  ].filter(Boolean))]
+  const normalizedPurpose = normalizePurpose(purpose)
+  const normalized = normalizeEmail(email)
+  const code = String(token || '').replace(/\D/g, '')
+  if (!OTP_CODE_PATTERN.test(code)) throw new Error('Enter the 4-digit code from your email.')
 
-  let authData = null
-  let lastError = null
-  for (const otpType of otpTypes) {
-    const { data, error } = await supabase.auth.verifyOtp({
-      email: normalizeEmail(email),
-      token: String(token || '').trim(),
-      type: otpType,
-    })
-    if (!error && data?.session && data?.user) {
-      authData = data
-      break
-    }
-    lastError = error
-    if (/expired|otp_expired/i.test(error?.message || '')) break
+  const result = await invokeEmailCode({
+    action: 'verify',
+    purpose: normalizedPurpose,
+    email: normalized,
+    code,
+  })
+  const accessToken = result?.access_token
+  const refreshToken = result?.refresh_token
+  if (!accessToken || !refreshToken) {
+    throw new Error('Verification did not establish an account session. Request a fresh code.')
   }
-  if (!authData) {
-    const message = lastError?.message || ''
-    if (/expired|otp_expired/i.test(message)) throw new Error('This code expired. Request a new one.')
-    throw lastError || new Error('Verification did not establish an account session. Request a fresh code.')
+
+  const { data, error } = await supabase.auth.setSession({
+    access_token: accessToken,
+    refresh_token: refreshToken,
+  })
+  if (error) throw error
+  if (!data?.session || !data?.user) {
+    throw new Error('Verification did not establish an account session. Request a fresh code.')
   }
-  if (purpose === 'recovery') sessionStorage.setItem(RECOVERY_SESSION_KEY, authData.user.id)
-  try {
-    sessionStorage.removeItem(OTP_TYPE_KEY)
-  } catch {
-    // Session storage is optional.
-  }
-  return authData
+  if (normalizedPurpose === 'recovery') sessionStorage.setItem(RECOVERY_SESSION_KEY, data.user.id)
+  return data
 }
 
 export async function resendEmailCode(email, purpose = 'signup') {
   if (!supabase) throw new Error('Email verification is not configured.')
-  const normalizedPurpose = normalizePurpose(purpose)
-  const normalized = normalizeEmail(email)
-  const data = await invokeEmailCode({
+  await invokeEmailCode({
     action: 'resend',
-    purpose: normalizedPurpose,
-    email: normalized,
+    purpose: normalizePurpose(purpose),
+    email: normalizeEmail(email),
   })
-  return rememberIssuedOtp(normalized, normalizedPurpose, data)
+  return { ok: true }
 }
 
 export async function sendWelcomeEmail() {
@@ -329,9 +281,7 @@ export async function startPasswordRecoveryCode(email) {
     return result
   }
   if (!supabase) throw new Error('Password recovery is not configured.')
-  const normalized = normalizeEmail(email)
-  const data = await invokeEmailCode({ action: 'recovery', purpose: 'recovery', email: normalized })
-  rememberIssuedOtp(normalized, 'recovery', data)
+  await invokeEmailCode({ action: 'recovery', purpose: 'recovery', email: normalizeEmail(email) })
   return { ok: true }
 }
 

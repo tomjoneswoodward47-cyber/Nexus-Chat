@@ -109,6 +109,18 @@
   * {
     @apply border-border;
   }
+  /* Suppress double-tap-to-zoom on interactive controls. `manipulation` keeps
+     panning and pinch-zoom but removes the double-tap zoom that shifted the auth
+     forms. Combined with the 16px auth input font size (which stops iOS Safari's
+     focus zoom), auth screens no longer rescale when a field is focused. */
+  button,
+  a,
+  input,
+  select,
+  textarea,
+  [role="button"] {
+    touch-action: manipulation;
+  }
   html,
   body {
     @apply bg-background text-foreground;

@@ -52,7 +52,7 @@ export default function ForgotPassword() {
               onChange={(e) => setEmail(e.target.value)}
               required
               autoComplete="email"
-              className={`w-full rounded-lg border px-4 py-3 text-sm outline-none transition ${themeClasses.input}`}
+              className={`w-full rounded-lg border px-4 py-3 text-base outline-none transition ${themeClasses.input}`}
               placeholder="you@example.com"
             />
           </div>

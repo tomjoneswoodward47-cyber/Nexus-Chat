@@ -171,13 +171,13 @@ export function AuthProvider({ children }) {
     return { user: sessionUser, nexusId: sessionUser.nexusId }
   }, [])
 
-  const verifyEmailCode = useCallback(async (email, token, purpose = 'signup', password = '') => {
+  const verifyEmailCode = useCallback(async (email, token, purpose = 'signup') => {
     if (!isSupabaseConfigured()) throw new Error('Email verification is not configured.')
     if (isAppwriteAuthEnabled() && purpose === 'recovery') {
       rememberAppwriteRecoveryCode(token)
       return { ok: true }
     }
-    const authData = await verifyEmailOtp(email, token, purpose, password)
+    const authData = await verifyEmailOtp(email, token, purpose)
     const authUser = authData?.user || authData?.session?.user
     if (!authUser && purpose !== 'recovery') {
       throw new Error('Supabase did not return a verified account.')

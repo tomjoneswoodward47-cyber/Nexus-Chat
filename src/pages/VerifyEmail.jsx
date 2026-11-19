@@ -56,8 +56,8 @@ export default function VerifyEmail() {
   const handleVerify = async (event) => {
     event.preventDefault()
     setError('')
-    if (!/^\d{4,8}$/.test(code)) {
-      setError('Enter the code from your email.')
+    if (!/^\d{4}$/.test(code)) {
+      setError('Enter the 4-digit code from your email.')
       return
     }
 
@@ -117,12 +117,12 @@ export default function VerifyEmail() {
                 id="verification-code"
                 type="text"
                 value={code}
-                onChange={(event) => setCode(event.target.value.replace(/\D/g, '').slice(0, 8))}
+                onChange={(event) => setCode(event.target.value.replace(/\D/g, '').slice(0, 4))}
                 inputMode="numeric"
                 autoComplete="one-time-code"
-                pattern="[0-9]{4,8}"
+                pattern="[0-9]{4}"
                 minLength={4}
-                maxLength={8}
+                maxLength={4}
                 required
                 autoFocus
                 className="w-full rounded-xl border border-input bg-background px-4 py-3 text-center text-2xl font-semibold tracking-normal text-foreground outline-none focus:ring-2 focus:ring-ring"
@@ -138,7 +138,7 @@ export default function VerifyEmail() {
 
             <ChatButton
               type="submit"
-              disabled={verifying || code.length < 4}
+              disabled={verifying || code.length !== 4}
               className="w-full rounded-xl bg-primary px-4 py-3 text-sm font-semibold text-primary-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {verifying ? 'Verifying...' : purpose === 'recovery' ? 'Verify recovery code' : purpose === 'email' ? 'Verify sign-in code' : 'Verify email'}

@@ -113,7 +113,11 @@ async function checkRetiredObjects(admin) {
     return
   }
   for (const table of RETIRED_TABLES) {
-    const { error } = await admin.from(table).select('*', { head: true }).limit(1)
+    // A HEAD request (`{ head: true }`) to a missing table answers 404 with an
+    // empty body, which postgrest-js cannot parse, so it reports error=null and
+    // the check would pass a table that is actually gone. A zero-row GET returns
+    // PGRST205 instead, and still transfers no rows.
+    const { error } = await admin.from(table).select('*').limit(0)
     if (!error) record('FAIL', `Retired table "${table}" is gone`, 'the table still exists in production')
     else if (isMissingObjectError(error)) record('PASS', `Retired table "${table}" is gone`, 'not found in the schema cache')
     else record('SKIP', `Retired table "${table}" is gone`, `unverified: ${error.message}`)

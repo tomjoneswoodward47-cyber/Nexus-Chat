@@ -16,9 +16,10 @@ Supabase Auth handles account credentials and password recovery. Follow [the Sup
 ## Vercel environment variables
 
 Keep `VITE_AUTH_PROVIDER=supabase` unless the Appwrite identity-link migration
-and all required Appwrite server/client environment values are ready. The
-GitHub Actions Appwrite cutover also requires a `VERCEL_DEPLOY_HOOK_URL` secret
-to trigger a production build after changing Vercel environment values.
+and all required Appwrite server/client environment values are ready. Every run
+of the GitHub Actions production setup workflow requires a
+`VERCEL_DEPLOY_HOOK_URL` secret to trigger a production build after changing
+Vercel environment values.
 
 The Vercel sync command uploads application environment values to the Production target, encrypts private API credentials, and removes obsolete public-secret variables. It requires a Vercel access token and project ID; the token is read from `VERCEL_TOKEN` and is never written to project files or printed. Builds and browser-facing code do not execute schema changes. Database changes live in versioned files under `supabase/migrations/` and run only through the explicit, operator-invoked `npm run db:setup` command using a local `SUPABASE_DB_URL`. That highly privileged PostgreSQL URL is never uploaded to Vercel or included in generated runtime config.
 

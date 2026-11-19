@@ -78,9 +78,10 @@ For a client build, also set the browser-visible Vite variables:
 secrets. A Vercel build also needs these values in its build environment. Keep
 the provider set to `supabase` until the complete migration is ready.
 
-For the GitHub production workflow, add a Vercel Production deploy hook URL as
-the `VERCEL_DEPLOY_HOOK_URL` Actions secret. It is required only when enabling
-Appwrite and is treated like a credential; do not commit or share it.
+For every run of the GitHub production setup workflow, add a Vercel Production
+deploy hook URL as the `VERCEL_DEPLOY_HOOK_URL` Actions secret. The workflow
+uses it after syncing either Supabase or Appwrite settings and is treated like a
+credential; do not commit or share it.
 
 In the Appwrite Console, allow the production web origin (`nexus-chat-world.com`)
 as a Web platform and enable the password policy option that rejects breached

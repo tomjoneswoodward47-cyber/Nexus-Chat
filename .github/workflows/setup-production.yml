@@ -13,11 +13,10 @@ name: Set up production (Supabase database + Vercel env)
 # (nexus-chat-world.com, www.nexus-chat-world.com). No manual
 # "Redeploy"/"Promote to Production" in the dashboard.
 #
-# verify.nexus-chat-world.com is NOT a target domain: its DNS does not resolve
-# (SERVFAIL from public resolvers), and neither the Vercel dashboard API nor the
-# registrar is reachable from this workspace (no VERCEL_TOKEN / VERCEL_PROJECT_ID /
-# VERCEL_TEAM_ID and no `vercel` CLI), so the domain and its CNAME cannot be
-# created here. Re-add it only after the DNS is configured at the provider.
+# verify.nexus-chat-world.com now resolves from public resolvers: its Vercel DNS
+# record was corrected to an ALIAS on cname.vercel-dns-017.com (the previous
+# self-referential ALIAS produced SERVFAIL). The record is managed in Vercel DNS
+# and no longer has to be created by hand.
 on:
   workflow_dispatch:
     inputs:

@@ -99,3 +99,14 @@ supabase/.temp/
 
 # Accidental nested copy of this repo (it was cloned into a folder of the same name). Never commit.
 welcome-hub/
+
+# Trae "HTML share package" exports: regenerated IDE artifacts whose contents are
+# verbatim copies of already-tracked files (index.html, src/main.jsx). Ignore the
+# directory's exports but keep the published share bundle under version control —
+# a directory-level ignore cannot be re-included in, so the wildcard form is used.
+.trae-html-share-packages/*
+!.trae-html-share-packages/index.html.zip
+
+# Encrypted credential vault: rotation history (current + superseded values).
+# The AES-256-GCM key lives only in CREDENTIAL_VAULT_KEY, never in the store or git.
+.nexus-credentials/

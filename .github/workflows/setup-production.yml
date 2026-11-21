@@ -9,8 +9,15 @@ name: Set up production (Supabase database + Vercel env)
 #
 # VERCEL_DEPLOY_HOOK_URL is the project's Production deploy hook (branch: main).
 # Every run ends by triggering it, so Vercel builds a production deployment that
-# automatically receives the production domains (nexus-chat-world.com, www,
-# verify). No manual "Redeploy"/"Promote to Production" in the dashboard.
+# automatically receives the project's verified custom domains
+# (nexus-chat-world.com, www.nexus-chat-world.com). No manual
+# "Redeploy"/"Promote to Production" in the dashboard.
+#
+# verify.nexus-chat-world.com is NOT a target domain: its DNS does not resolve
+# (SERVFAIL from public resolvers), and neither the Vercel dashboard API nor the
+# registrar is reachable from this workspace (no VERCEL_TOKEN / VERCEL_PROJECT_ID /
+# VERCEL_TEAM_ID and no `vercel` CLI), so the domain and its CNAME cannot be
+# created here. Re-add it only after the DNS is configured at the provider.
 on:
   workflow_dispatch:
     inputs:

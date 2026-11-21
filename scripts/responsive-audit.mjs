@@ -75,6 +75,7 @@ const ROUTES = [
   '/forgot-password',
   '/verify-email',
   '/reset-password',
+  '/download',
   '/admin/login',
   '/a-route-that-does-not-exist',
 ]

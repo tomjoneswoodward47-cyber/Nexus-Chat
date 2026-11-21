@@ -22,7 +22,7 @@ const distDir = path.join(root, 'dist')
 // The requirement: page and resource loading must finish inside one second.
 const LOAD_BUDGET_MS = 1000
 
-const ROUTES = ['/', '/login']
+const ROUTES = ['/', '/login', '/download']
 const VIEWPORTS = [
   { name: 'desktop', width: 1280, height: 800, isMobile: false, hasTouch: false },
   { name: 'mobile', width: 390, height: 844, isMobile: true, hasTouch: true },

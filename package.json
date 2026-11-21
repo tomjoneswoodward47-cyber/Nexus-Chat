@@ -24,6 +24,7 @@
     "credentials:rotate": "node scripts/rotate-credentials.js",
     "credentials:status": "node scripts/rotate-credentials.js --status",
     "test:credentials": "node --test tests/credentialRotation.test.mjs tests/repoTracking.test.mjs",
+    "test:downloads": "node --test tests/appDownloads.test.mjs",
     "turn:credentials": "node scripts/fetch-turn-credentials.js",
     "audit:responsive": "node scripts/responsive-audit.mjs",
     "test:perf": "node --test tests/syncPerformance.test.mjs",

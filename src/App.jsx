@@ -26,6 +26,7 @@ const ContactsPanel = lazy(() => import("./components/chat/ContactsPanel.jsx"));
 const FeedsPage = lazy(() => import("./pages/FeedsPage.jsx"));
 const LegalPage = lazy(() => import("./pages/LegalPage.jsx"));
 const DeleteAccountPage = lazy(() => import("./pages/DeleteAccountPage.jsx"));
+const DownloadPage = lazy(() => import("./pages/DownloadPage.jsx"));
 const AdminLogin = lazy(() => import("./pages/AdminLogin.jsx"));
 const AdminDashboard = lazy(() => import("./pages/AdminDashboard.jsx"));
 const AdminUsers = lazy(() => import("./pages/AdminUsers.jsx"));
@@ -62,6 +63,7 @@ function App() {
             <Route path="/privacy" element={<Suspense fallback={<RouteFallback />}><LegalPage doc="privacy" /></Suspense>} />
             <Route path="/terms" element={<Suspense fallback={<RouteFallback />}><LegalPage doc="terms" /></Suspense>} />
             <Route path="/delete-account" element={<Suspense fallback={<RouteFallback />}><DeleteAccountPage /></Suspense>} />
+            <Route path="/download" element={<Suspense fallback={<RouteFallback />}><DownloadPage /></Suspense>} />
             <Route
               path="/app"
               element={

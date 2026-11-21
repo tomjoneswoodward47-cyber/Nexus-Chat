@@ -1,4 +1,4 @@
-import { ArrowRightIcon, SparklesIcon, UsersIcon, DevicePhoneMobileIcon, ComputerDesktopIcon, ShieldCheckIcon, MicrophoneIcon } from '@heroicons/react/24/solid'
+import { ArrowRightIcon, ArrowDownTrayIcon, SparklesIcon, UsersIcon, DevicePhoneMobileIcon, ComputerDesktopIcon, ShieldCheckIcon, MicrophoneIcon } from '@heroicons/react/24/solid'
 import { Apple } from 'lucide-react' // Keep Apple icon since Heroicons doesn't have it
 import { Link } from 'react-router-dom'
 import Header from '../components/Header'
@@ -86,6 +86,9 @@ export default function AuthLanding() {
                 </Link>
                 <Link to="/register" className="inline-flex items-center gap-2 rounded-full border border-border bg-muted px-4 py-2 font-semibold text-foreground hover:bg-muted/80 transition">
                   <ArrowRightIcon className="h-4 w-4" /> Create account
+                </Link>
+                <Link to="/download" className="inline-flex items-center gap-2 rounded-full border border-border bg-muted px-4 py-2 font-semibold text-foreground hover:bg-muted/80 transition">
+                  <ArrowDownTrayIcon className="h-4 w-4" /> Download app
                 </Link>
               </div>
             </div>

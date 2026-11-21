@@ -4,11 +4,13 @@ import {
   CALL_EVENTS,
   CALL_CHANNEL_EVENTS,
   INBOX_EVENTS,
+  buildMediaPayload,
   buildRingPayload,
   callChannelName,
   createCallId,
   inboxChannelName,
   matchesCall,
+  normalizeCallKind,
 } from '../src/lib/callSignaling.js'
 
 test('inbox and per-call channel names are namespaced and reject empty ids', () => {
@@ -23,8 +25,8 @@ test('inbox and per-call channel names are namespaced and reject empty ids', () 
 
 test('call control and handshake events stay separated', () => {
   assert.deepEqual(INBOX_EVENTS, ['ring', 'ready', 'decline', 'busy', 'hangup'])
-  assert.deepEqual(CALL_CHANNEL_EVENTS, ['offer', 'answer', 'ice'])
-  assert.equal(new Set([...INBOX_EVENTS, ...CALL_CHANNEL_EVENTS]).size, 8)
+  assert.deepEqual(CALL_CHANNEL_EVENTS, ['offer', 'answer', 'ice', 'media'])
+  assert.equal(new Set([...INBOX_EVENTS, ...CALL_CHANNEL_EVENTS]).size, 9)
 })
 
 test('createCallId returns a distinct id per call', () => {
@@ -33,7 +35,7 @@ test('createCallId returns a distinct id per call', () => {
   for (const id of ids) assert.ok(id.trim().length > 0)
 })
 
-test('buildRingPayload trims values and defaults the caller name', () => {
+test('buildRingPayload trims values, defaults the caller name and the kind', () => {
   const payload = buildRingPayload({
     callId: ' c1 ',
     chatId: ' chat-9 ',
@@ -45,8 +47,36 @@ test('buildRingPayload trims values and defaults the caller name', () => {
     fromUserId: 'u2',
     fromName: 'Nexus user',
     fromAvatar: null,
+    kind: 'voice',
   })
   assert.equal(buildRingPayload({ caller: { id: 'u2', name: 'Ada', avatar: 'a.png' } }).fromAvatar, 'a.png')
+  assert.equal(buildRingPayload({ caller: { id: 'u2' }, kind: 'video' }).kind, 'video')
+  assert.equal(buildRingPayload({ caller: { id: 'u2' }, kind: ' VIDEO ' }).kind, 'video')
+  assert.equal(buildRingPayload({ caller: { id: 'u2' }, kind: 'nonsense' }).kind, 'voice')
+})
+
+test('normalizeCallKind only accepts an explicit video kind', () => {
+  assert.equal(normalizeCallKind('video'), 'video')
+  assert.equal(normalizeCallKind(' Video '), 'video')
+  assert.equal(normalizeCallKind('voice'), 'voice')
+  assert.equal(normalizeCallKind(undefined), 'voice')
+  assert.equal(normalizeCallKind(null), 'voice')
+  assert.equal(normalizeCallKind(0), 'voice')
+})
+
+test('buildMediaPayload reports mute and camera state as booleans', () => {
+  assert.deepEqual(buildMediaPayload({ callId: ' c1 ', kind: 'video', muted: true, video: 1 }), {
+    callId: 'c1',
+    kind: 'video',
+    muted: true,
+    video: true,
+  })
+  assert.deepEqual(buildMediaPayload({ callId: 'c1' }), {
+    callId: 'c1',
+    kind: 'voice',
+    muted: false,
+    video: false,
+  })
 })
 
 test('matchesCall only accepts the payload of the call in progress', () => {

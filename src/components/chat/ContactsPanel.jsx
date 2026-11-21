@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { ChatBubbleLeftIcon, UserGroupIcon, PlusIcon, XMarkIcon, PhoneIcon, UserPlusIcon } from '@heroicons/react/24/solid'
 import Avatar from './Avatar'
@@ -7,6 +7,7 @@ import { useAuth } from '../../lib/AuthContext'
 import { useSyncStatus } from '../../hooks/useSyncStatus'
 import { SyncSpinner } from '../SyncIndicator'
 import { createChat, getChats, getContacts, addContact, formatNexusId, searchUserByNexusId, isContactSaved } from '../../lib/persistence'
+import { applyNexusIdFormat } from '../../lib/nexusIdFormat'
 import { VerificationBadgeIcon, fetchVerificationBadges, BADGE_REFRESH_EVENT } from './VerificationBadge'
 
 const nexusDigits = (value) => String(value || '').replace(/\D/g, '')
@@ -26,6 +27,7 @@ export default function ContactsPanel() {
   const [promptBusy, setPromptBusy] = useState(false)
   const { keys: syncKeys } = useSyncStatus()
   const contactsSyncing = syncKeys.includes('contacts')
+  const nexusInputRef = useRef(null)
 
   useEffect(() => {
     const loadContacts = async () => {
@@ -177,6 +179,17 @@ export default function ContactsPanel() {
     return () => { active = false }
   }, [match])
 
+  // Normalize the Nexus ID to 10-XXXX-XXXX as it is typed or pasted, then
+  // restore the caret so the cursor stays next to the digit being edited.
+  const handleNexusIdChange = (e) => {
+    const { value, caret } = applyNexusIdFormat(e.target.value, e.target.selectionStart)
+    setNewContactNexusId(value)
+    window.requestAnimationFrame(() => {
+      const input = nexusInputRef.current
+      if (input) input.setSelectionRange(caret, caret)
+    })
+  }
+
   const handleAddContact = async (e) => {
     e.preventDefault()
     if (!match) return
@@ -277,11 +290,12 @@ export default function ContactsPanel() {
               <div>
                 <label className="block text-sm font-medium text-foreground mb-1">Nexus ID</label>
                 <input
+                  ref={nexusInputRef}
                   type="text"
                   inputMode="numeric"
                   autoFocus
                   value={newContactNexusId}
-                  onChange={(e) => setNewContactNexusId(e.target.value.replace(/[^\d-]/g, '').slice(0, 12))}
+                  onChange={handleNexusIdChange}
                   placeholder="10-XXXX-XXXX"
                   className="w-full px-4 py-2 bg-muted border border-border rounded-lg text-foreground focus:outline-none focus:ring-2 focus:ring-primary"
                   required

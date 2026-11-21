@@ -3,6 +3,7 @@ import { appwriteData, isAppwriteAuthEnabled } from './appwrite.js'
 import { reactionContent, receiptContent } from './chatProtocol.js'
 import { isEncryptedTextEnvelope, requiresE2EEEncryption } from './crypto/envelope.js'
 import { recordSyncTiming, withSync } from './syncStatus.js'
+import { buildMessageNotification, showIncomingNotification } from './notifications.js'
 
 const STORAGE_KEY = 'nexus-chat-state-v1'
 const CONTACTS_STORAGE_KEY = 'nexus-contacts-state-v1'
@@ -112,7 +113,7 @@ export function startRealtimeListeners() {
         }))
 
         const { notifications } = applyChatSyncBatch(remoteChats, messages)
-        for (const notification of notifications) emit('nexus:incoming-notification', notification)
+        for (const notification of notifications) showIncomingNotification(notification)
 
         // Contacts are independent of messages: refresh them on a slower cadence
         // so a tight message poll does not multiply the contact round trips.
@@ -151,11 +152,7 @@ export function startRealtimeListeners() {
       if (!known) { await readChats(currentUserId); notifyChatUpdate() }
       await appendMessage(String(row.chat_id), mapMessage(row))
       if (row.type !== 'reaction' && row.type !== 'receipt' && String(row.sender_id || '') !== String(currentUserId || '')) {
-        emit('nexus:incoming-notification', {
-          title: 'New message',
-          preview: row.encrypted ? 'Encrypted message' : row.type === 'text' ? row.content : 'New attachment received',
-          avatarUrl: '/logo.png', type: 'message',
-        })
+        showIncomingNotification({ ...buildMessageNotification(row), tag: String(row.chat_id), chatId: String(row.chat_id) })
       }
     }))
     .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'messages' }, ({ old: row }) => {
@@ -396,12 +393,7 @@ export function applyChatSyncBatch(remoteChats, messages) {
     if (bucket) bucket.push(row)
     else byChat.set(chatId, [row])
     if (row.type !== 'reaction' && row.type !== 'receipt') {
-      notifications.push({
-        title: 'New message',
-        preview: row.encrypted ? 'Encrypted message' : row.type === 'text' ? row.content : 'New attachment received',
-        avatarUrl: '/logo.png',
-        type: 'message',
-      })
+      notifications.push({ ...buildMessageNotification(row), tag: chatId, chatId })
     }
   }
 

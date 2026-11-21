@@ -10,6 +10,7 @@ import ErrorBoundary from '../components/ErrorBoundary'
 import SyncIndicator from '../components/SyncIndicator'
 import Header from '../components/Header'
 import { requestNotificationPermission, showSystemNotification } from '../lib/notifications'
+import { initializeNativeNotifications, onNativeNotificationAction } from '../lib/nativeNotifications'
 import { startRealtimeListeners, stopRealtimeListeners } from '../lib/persistence'
 import { publishMyPublicKey, applyE2EEDefaultForExistingAccount, shouldShowE2EEDefaultNotice, dismissE2EEDefaultNotice } from '../lib/crypto/e2ee'
 import { syncE2EEStatus } from '../lib/persistence'
@@ -45,6 +46,15 @@ export default function ChatLayout() {
     const channel = startRealtimeListeners()
     return () => stopRealtimeListeners(channel)
   }, [])
+
+  // Keeps native notifications ready and routes a tray tap (including a cold
+  // start that launched the app) into the matching chat.
+  useEffect(() => {
+    void initializeNativeNotifications()
+    return onNativeNotificationAction(({ url }) => {
+      if (url) navigate(url)
+    })
+  }, [navigate])
 
   const activeTab = useMemo(() => getActiveTabFromPath(location.pathname), [location.pathname])
 

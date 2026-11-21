@@ -1,6 +1,8 @@
-import { Phone, PhoneOff, Mic, MicOff } from 'lucide-react'
+import { useEffect, useRef } from 'react'
+import { Phone, PhoneOff, Mic, MicOff, Video, VideoOff } from 'lucide-react'
 import Avatar from './Avatar'
 import { useCall } from '../../lib/CallContext'
+import { CALL_KINDS } from '../../lib/callSignaling'
 
 // Calls can run past an hour, so unlike the voice-note timer this includes hours.
 function formatDuration(seconds) {
@@ -13,19 +15,174 @@ function formatDuration(seconds) {
 }
 
 function statusLabel(call) {
-  if (call.state === 'ringing') return call.direction === 'incoming' ? 'Incoming voice call' : 'Calling…'
+  if (call.state === 'ringing') {
+    const kind = call.kind === CALL_KINDS.VIDEO ? 'video call' : 'voice call'
+    return call.direction === 'incoming' ? `Incoming ${kind}` : 'Calling…'
+  }
   if (call.state === 'connecting') return 'Connecting…'
-  if (call.state === 'connected') return formatDuration(call.duration)
+  if (call.state === 'connected') return call.reconnecting ? 'Reconnecting…' : formatDuration(call.duration)
   return 'Call ended'
 }
 
+function cameraLabel(call) {
+  if (call.kind !== CALL_KINDS.VIDEO) return 'Turn on camera'
+  return call.localVideo ? 'Turn off camera' : 'Turn on camera'
+}
+
+// React cannot set `srcObject` as a prop, so the stream is attached imperatively.
+// `muted` keeps the browser from opening a second audio path: remote audio always
+// plays through the provider-owned <audio> element, and the local preview is the
+// user's own microphone/camera.
+function VideoSurface({ stream, muted = true, mirrored = false, className = '' }) {
+  const ref = useRef(null)
+
+  useEffect(() => {
+    const element = ref.current
+    if (!element) return
+    if (element.srcObject !== (stream || null)) element.srcObject = stream || null
+    if (stream) element.play?.().catch(() => {})
+  }, [stream])
+
+  return (
+    <video
+      ref={ref}
+      autoPlay
+      playsInline
+      muted={muted}
+      className={`${className} ${mirrored ? 'scale-x-[-1]' : ''}`}
+    />
+  )
+}
+
+function ControlButton({ onClick, label, className, children }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      title={label}
+      aria-label={label}
+      className={`rounded-full p-4 text-white transition-colors ${className}`}
+    >
+      {children}
+    </button>
+  )
+}
+
 export default function VoiceCallOverlay() {
-  const { call, acceptCall, declineCall, endCall, toggleMute } = useCall()
+  const {
+    call,
+    acceptCall,
+    declineCall,
+    endCall,
+    toggleMute,
+    toggleCamera,
+    localStream,
+    remoteStream,
+  } = useCall()
 
   if (!call) return null
 
   const isIncomingRinging = call.direction === 'incoming' && call.state === 'ringing'
-  const canMute = call.state === 'connected' || call.state === 'connecting'
+  const inCall = call.state === 'connecting' || call.state === 'connected'
+  const showVideo = call.kind === CALL_KINDS.VIDEO && inCall
+  const showRemoteVideo = showVideo && call.remoteVideo
+
+  const controls = call.state !== 'ended' && (
+    <div className="flex items-center justify-center gap-6">
+      {isIncomingRinging && (
+        <ControlButton onClick={acceptCall} label="Accept call" className="bg-green-600 p-5 hover:bg-green-700">
+          <Phone className="h-7 w-7" />
+        </ControlButton>
+      )}
+
+      {inCall && (
+        <ControlButton
+          onClick={toggleMute}
+          label={call.muted ? 'Unmute' : 'Mute'}
+          className={call.muted ? 'bg-red-600 hover:bg-red-700' : 'bg-gray-700 hover:bg-gray-600'}
+        >
+          {call.muted ? <MicOff className="h-6 w-6" /> : <Mic className="h-6 w-6" />}
+        </ControlButton>
+      )}
+
+      {inCall && (
+        <ControlButton
+          onClick={toggleCamera}
+          label={cameraLabel(call)}
+          className={call.localVideo ? 'bg-gray-700 hover:bg-gray-600' : 'bg-gray-700 hover:bg-gray-600'}
+        >
+          {call.localVideo ? <Video className="h-6 w-6" /> : <VideoOff className="h-6 w-6" />}
+        </ControlButton>
+      )}
+
+      <ControlButton
+        onClick={isIncomingRinging ? declineCall : endCall}
+        label={isIncomingRinging ? 'Decline call' : 'End call'}
+        className="bg-red-600 p-5 hover:bg-red-700"
+      >
+        <PhoneOff className="h-7 w-7" />
+      </ControlButton>
+    </div>
+  )
+
+  const indicators = (
+    <div className="flex flex-wrap items-center justify-center gap-2">
+      {call.state === 'connected' && call.kind === CALL_KINDS.VIDEO && (
+        <span className="rounded-full bg-black/40 px-2 py-0.5 text-xs uppercase tracking-wide text-gray-200">
+          {call.quality}
+        </span>
+      )}
+      {call.engine === 'native' && (
+        <span className="rounded-full bg-black/40 px-2 py-0.5 text-xs uppercase tracking-wide text-gray-200">
+          Native
+        </span>
+      )}
+      {inCall && call.remoteMuted && (
+        <span className="rounded-full bg-black/40 px-2 py-0.5 text-xs text-gray-200">Peer muted</span>
+      )}
+    </div>
+  )
+
+  if (showVideo) {
+    return (
+      <div className="fixed inset-0 z-[60] bg-gray-950">
+        <div className="absolute inset-0">
+          {/* The native engine renders video into a platform surface on top of
+              the WebView, so the placeholder stays behind it either way. */}
+          <VideoSurface stream={remoteStream} className="h-full w-full object-cover" />
+          {!showRemoteVideo && (
+            <div className="absolute inset-0 flex flex-col items-center justify-center">
+              <Avatar src={call.peerAvatar} alt={call.peerName} size="2xl" />
+              <p className="mt-4 text-sm text-gray-400">
+                {call.kind === CALL_KINDS.VIDEO && !call.remoteVideo ? "Camera off" : 'Waiting for video…'}
+              </p>
+            </div>
+          )}
+        </div>
+
+        <div className="absolute inset-x-0 top-0 flex flex-col items-center gap-2 bg-gradient-to-b from-black/60 to-transparent px-6 pt-6 pb-10">
+          <h2 className="text-lg font-semibold text-white">{call.peerName}</h2>
+          <p className={`text-sm ${call.state === 'connected' && !call.reconnecting ? 'font-mono text-green-400' : 'text-gray-300'} ${call.reconnecting ? 'animate-pulse' : ''}`}>
+            {statusLabel(call)}
+          </p>
+          {indicators}
+          {call.error && <p className="text-sm text-red-400">{call.error}</p>}
+        </div>
+
+        <div className="absolute right-4 top-4 h-40 w-28 overflow-hidden rounded-xl border border-white/20 bg-gray-800 shadow-lg sm:h-44 sm:w-32">
+          {call.localVideo ? (
+            <VideoSurface stream={localStream} mirrored className="h-full w-full object-cover" />
+          ) : (
+            <div className="flex h-full items-center justify-center text-[11px] text-gray-400">Camera off</div>
+          )}
+        </div>
+
+        <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 to-transparent px-6 pt-10 pb-10">
+          {controls}
+        </div>
+      </div>
+    )
+  }
 
   return (
     <div className="fixed inset-0 z-[60] flex flex-col items-center justify-center bg-gray-900/95 px-6">
@@ -35,52 +192,15 @@ export default function VoiceCallOverlay() {
         <p
           className={`mt-2 ${
             call.state === 'connected' ? 'font-mono text-lg text-green-400' : 'text-gray-400'
-          } ${call.state === 'ringing' || call.state === 'connecting' ? 'animate-pulse' : ''}`}
+          } ${call.state === 'ringing' || call.state === 'connecting' || call.reconnecting ? 'animate-pulse' : ''}`}
         >
           {statusLabel(call)}
         </p>
+        <div className="mt-3">{indicators}</div>
         {call.error && <p className="mt-2 text-sm text-red-400">{call.error}</p>}
       </div>
 
-      {call.state !== 'ended' && (
-        <div className="mt-12 flex items-center gap-6">
-          {isIncomingRinging && (
-            <button
-              type="button"
-              onClick={acceptCall}
-              title="Accept call"
-              aria-label="Accept call"
-              className="rounded-full bg-green-600 p-5 text-white transition-colors hover:bg-green-700"
-            >
-              <Phone className="h-7 w-7" />
-            </button>
-          )}
-
-          {canMute && (
-            <button
-              type="button"
-              onClick={toggleMute}
-              title={call.muted ? 'Unmute' : 'Mute'}
-              aria-label={call.muted ? 'Unmute' : 'Mute'}
-              className={`rounded-full p-4 text-white transition-colors ${
-                call.muted ? 'bg-red-600 hover:bg-red-700' : 'bg-gray-700 hover:bg-gray-600'
-              }`}
-            >
-              {call.muted ? <MicOff className="h-6 w-6" /> : <Mic className="h-6 w-6" />}
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={isIncomingRinging ? declineCall : endCall}
-            title={isIncomingRinging ? 'Decline call' : 'End call'}
-            aria-label={isIncomingRinging ? 'Decline call' : 'End call'}
-            className="rounded-full bg-red-600 p-5 text-white transition-colors hover:bg-red-700"
-          >
-            <PhoneOff className="h-7 w-7" />
-          </button>
-        </div>
-      )}
+      {controls && <div className="mt-12">{controls}</div>}
     </div>
   )
 }

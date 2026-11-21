@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { MagnifyingGlassIcon, ChatBubbleLeftRightIcon, PhoneIcon, UserPlusIcon, ExclamationTriangleIcon } from '@heroicons/react/24/solid'
 import ChatListItem from './ChatListItem'
@@ -9,6 +9,7 @@ import { useSyncStatus } from '../../hooks/useSyncStatus'
 import { useNow } from '../../lib/useNow'
 import { SyncSpinner } from '../SyncIndicator'
 import { createChat, getChats, searchUserByNexusId, formatNexusId, addContact, isContactSaved } from '../../lib/persistence'
+import { applyNexusIdFormat } from '../../lib/nexusIdFormat'
 
 // eslint-disable-next-line react/prop-types
 export default function ChatSidebar({ activeTab, onTabChange }) {
@@ -28,6 +29,7 @@ export default function ChatSidebar({ activeTab, onTabChange }) {
   const { chatId } = useParams()
   const { keys: syncKeys } = useSyncStatus()
   const chatsSyncing = syncKeys.includes('chats')
+  const searchInputRef = useRef(null)
   // One shared clock keeps every row's relative timestamp ticking.
   const now = useNow()
 
@@ -72,10 +74,21 @@ export default function ChatSidebar({ activeTab, onTabChange }) {
 
   // Handle search input with Nexus number detection
   const handleSearchChange = async (e) => {
-    const query = e.target.value
+    const input = e.target
+    const raw = input.value
+    // Format only a Nexus-ID-shaped entry (digits and separators) as 10-XXXX-XXXX;
+    // a name search must stay verbatim so it can still filter the chat list.
+    const formatted = /^[\d-]*$/.test(raw) ? applyNexusIdFormat(raw, input.selectionStart) : null
+    const query = formatted ? formatted.value : raw
     setSearchQuery(query)
     setSavedNotice('')
-    
+    if (formatted) {
+      const { caret } = formatted
+      window.requestAnimationFrame(() => {
+        if (searchInputRef.current) searchInputRef.current.setSelectionRange(caret, caret)
+      })
+    }
+
     if (isNexusNumber(query)) {
       setIsSearching(true)
       setChatError('')
@@ -211,6 +224,7 @@ export default function ChatSidebar({ activeTab, onTabChange }) {
             <div className="relative">
               <MagnifyingGlassIcon className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
               <input
+                ref={searchInputRef}
                 type="text"
                 placeholder="Search or start new chat"
                 value={searchQuery}

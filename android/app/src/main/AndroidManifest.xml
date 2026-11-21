@@ -40,6 +40,19 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
 
+    <!-- System-tray notifications (android/local notifications).
+         POST_NOTIFICATIONS is the Android 13+ runtime permission; the
+         @capacitor/local-notifications manifest also declares it, repeating it
+         here documents the dependency next to the app's other permissions.
+         SCHEDULE_EXACT_ALARM lets scheduled message reminders fire at the exact
+         time on Android 12+ (the user can revoke it in system settings, which the
+         app detects through checkExactNotificationSetting).
+         WAKE_LOCK and RECEIVE_BOOT_COMPLETED come from the plugin and keep
+         scheduled notifications alive across doze and device restarts. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+
     <!-- Voice notes and voice calls: navigator.mediaDevices.getUserMedia audio capture.
          File attachments use the system document picker (ACTION_GET_CONTENT), which
          needs no storage permission. -->

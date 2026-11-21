@@ -1,5 +1,5 @@
-const CACHE_NAME = 'nexus-chat-v4';
-const APP_SHELL = ['/', '/index.html', '/manifest.webmanifest', '/logo.svg'];
+const CACHE_NAME = 'nexus-chat-v6';
+const APP_SHELL = ['/', '/index.html', '/manifest.webmanifest'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.addAll(APP_SHELL)));
@@ -49,4 +49,46 @@ self.addEventListener('fetch', (event) => {
         headers: { 'Content-Type': 'text/plain; charset=utf-8' },
       }))
   );
+});
+
+// Routes a notification tap (or its "Open"/"Dismiss" action button) to the app.
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  if (event.action === 'dismiss') return;
+
+  const target = (event.notification.data && event.notification.data.url) || '/app';
+  event.waitUntil((async () => {
+    const clientList = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    for (const client of clientList) {
+      if ('focus' in client) {
+        await client.focus();
+        if ('navigate' in client) await client.navigate(target).catch(() => undefined);
+        return;
+      }
+    }
+    if (self.clients.openWindow) await self.clients.openWindow(target);
+  })());
+});
+
+// Renders a notification for a Web Push message so closed-app delivery keeps the
+// same preview content and action buttons as in-app notifications.
+self.addEventListener('push', (event) => {
+  if (!event.data) return;
+  let payload = {};
+  try {
+    payload = event.data.json();
+  } catch {
+    payload = { title: 'Nexus Chat', body: event.data.text() };
+  }
+
+  event.waitUntil(self.registration.showNotification(payload.title || 'Nexus Chat', {
+    body: payload.body || payload.preview || 'You received a new message.',
+    icon: payload.icon || '/logo.png',
+    tag: payload.tag,
+    data: { url: payload.url || '/app' },
+    actions: [
+      { action: 'open', title: 'Open' },
+      { action: 'dismiss', title: 'Dismiss' },
+    ],
+  }));
 });

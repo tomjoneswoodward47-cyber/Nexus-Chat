@@ -1,30 +1,54 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from './supabase'
 import { useAuth } from './AuthContext'
-import { ICE_SERVERS } from './callIce'
 import {
   CALL_EVENTS,
+  CALL_KINDS,
+  buildMediaPayload,
   buildRingPayload,
   callChannelName,
   createCallId,
   inboxChannelName,
   matchesCall,
+  normalizeCallKind,
 } from './callSignaling'
+import { DEFAULT_QUALITY, selectQuality } from './callMedia'
+import {
+  CALL_ENGINES,
+  engineSucceeded,
+  isWebRtcSupported,
+  nextEngineAfterFailure,
+  pickEngine,
+} from './callEngine'
+import { createNativeTransport, createWebRtcTransport } from './callTransport'
+import { isNativeCallAvailable, nativeCallBridge } from './nativeCallBridge'
 
 const RING_TIMEOUT_MS = 45000
 const ENDED_DISMISS_MS = 2500
 const SUBSCRIBE_TIMEOUT_MS = 8000
 const SEND_LINGER_MS = 1500
 const AUDIO_ELEMENT_ID = 'nexus-remote-audio'
+// How often the video quality ladder is re-evaluated from RTCP stats.
+const QUALITY_INTERVAL_MS = 5000
+// A brief drop is normal on mobile; only escalate once it persists.
+const RECONNECT_GRACE_MS = 6000
+const RECONNECT_GIVE_UP_MS = 15000
+
+const ENGINE_PREFERENCE = import.meta.env?.VITE_CALL_ENGINE || ''
 
 const INACTIVE_CALL_API = {
   call: null,
   isAvailable: false,
+  videoSupported: false,
+  localStream: null,
+  remoteStream: null,
   initiateCall: async () => {},
   acceptCall: async () => {},
   declineCall: () => {},
   endCall: () => {},
   toggleMute: () => {},
+  toggleCamera: () => {},
+  startVideo: async () => {},
 }
 
 // Reuse one context across hot reloads so the provider and consumers never split.
@@ -32,6 +56,12 @@ const CallContext = globalThis.__nexusCallContext || (globalThis.__nexusCallCont
 
 export function useCall() {
   return useContext(CallContext) || INACTIVE_CALL_API
+}
+
+function deniedMessage(kind) {
+  return kind === CALL_KINDS.VIDEO
+    ? 'Camera and microphone access are required for a video call'
+    : 'Microphone access is required to take the call'
 }
 
 function subscribeChannel(channel) {
@@ -84,30 +114,43 @@ function primeAudio() {
 }
 
 /**
- * App-wide voice calling.
+ * App-wide voice and video calling.
  *
  * Signalling rides on Supabase Realtime broadcast channels (no third-party
  * service and no per-minute cap): a per-user inbox carries call control so the
- * app can ring anywhere, and a per-call channel carries the WebRTC handshake.
- * Media flows peer-to-peer, falling back to a TURN relay when one is configured.
+ * app can ring anywhere, and a per-call channel carries the WebRTC handshake and
+ * media-state updates. Media flows peer-to-peer, relayed through TURN when one is
+ * configured, and is handled by either the in-app WebRTC stack or the native
+ * Kotlin Capacitor plugin — CallContext only sees the transport interface.
+ *
+ * A video call is a voice call plus a video track: enabling video mid-call
+ * renegotiates the live peer connection instead of replacing it, so the audio
+ * session and the call timer are never interrupted.
  */
 export function CallProvider({ children }) {
   const { user } = useAuth()
   const userId = user?.id ? String(user.id) : null
 
   const [call, setCall] = useState(null)
+  const [localStream, setLocalStream] = useState(null)
+  const [remoteStream, setRemoteStream] = useState(null)
+
   const callRef = useRef(null)
   const userIdRef = useRef(userId)
-  const pcRef = useRef(null)
-  const streamRef = useRef(null)
+  const transportRef = useRef(null)
   const callChannelRef = useRef(null)
   const pendingIceRef = useRef([])
   const remoteSetRef = useRef(false)
   const durationTimerRef = useRef(null)
   const ringTimerRef = useRef(null)
   const dismissTimerRef = useRef(null)
+  const qualityTimerRef = useRef(null)
+  const reconnectTimerRef = useRef(null)
+  const giveUpTimerRef = useRef(null)
+  const engineFailuresRef = useRef(0)
 
   userIdRef.current = userId
+  const videoSupported = useMemo(() => isWebRtcSupported() || isNativeCallAvailable(), [])
 
   const setCallState = useCallback((next) => {
     callRef.current = next
@@ -121,37 +164,43 @@ export function CallProvider({ children }) {
     setCall(callRef.current)
   }, [])
 
+  const clearRemoteMedia = useCallback(() => {
+    setRemoteStream(null)
+    if (typeof document !== 'undefined') {
+      const audio = document.getElementById(AUDIO_ELEMENT_ID)
+      if (audio) audio.srcObject = null
+    }
+  }, [])
+
   const cleanupMedia = useCallback(() => {
     if (typeof window !== 'undefined') {
       window.clearTimeout(ringTimerRef.current)
       window.clearTimeout(dismissTimerRef.current)
       window.clearInterval(durationTimerRef.current)
+      window.clearInterval(qualityTimerRef.current)
+      window.clearTimeout(reconnectTimerRef.current)
+      window.clearTimeout(giveUpTimerRef.current)
     }
     ringTimerRef.current = null
     dismissTimerRef.current = null
     durationTimerRef.current = null
-    streamRef.current?.getTracks().forEach((track) => track.stop())
-    streamRef.current = null
-    const pc = pcRef.current
-    if (pc) {
-      pc.onicecandidate = null
-      pc.ontrack = null
-      pc.onconnectionstatechange = null
-      try { pc.close() } catch { /* already closed */ }
-      pcRef.current = null
-    }
+    qualityTimerRef.current = null
+    reconnectTimerRef.current = null
+    giveUpTimerRef.current = null
+
+    transportRef.current?.close?.()
+    transportRef.current = null
+    setLocalStream(null)
+    clearRemoteMedia()
     pendingIceRef.current = []
     remoteSetRef.current = false
-    if (typeof document !== 'undefined') {
-      const audio = document.getElementById(AUDIO_ELEMENT_ID)
-      if (audio) audio.srcObject = null
-    }
+
     const channel = callChannelRef.current
     if (channel) {
       try { supabase?.removeChannel(channel) } catch { /* already removed */ }
       callChannelRef.current = null
     }
-  }, [])
+  }, [clearRemoteMedia])
 
   // Ends the local call. `notify` tells the other side; remote-initiated endings
   // pass false so two clients cannot bounce a hangup back and forth.
@@ -160,13 +209,67 @@ export function CallProvider({ children }) {
     if (!current) return
     if (notify) sendInbox(current.peerId, CALL_EVENTS.HANGUP, { callId: current.id })
     cleanupMedia()
-    setCallState({ ...current, state: 'ended', ...patch })
+    setCallState({ ...current, state: 'ended', reconnecting: false, ...patch })
     if (typeof window !== 'undefined') {
       dismissTimerRef.current = window.setTimeout(() => {
         if (callRef.current?.state === 'ended') setCallState(null)
       }, ENDED_DISMISS_MS)
     }
   }, [cleanupMedia, setCallState])
+
+  const sendCall = useCallback((event, payload) => {
+    const channel = callChannelRef.current
+    if (!channel?.send) return Promise.resolve(false)
+    try {
+      return Promise.resolve(channel.send({ type: 'broadcast', event, payload })).then(() => true, () => false)
+    } catch {
+      return Promise.resolve(false)
+    }
+  }, [])
+
+  // Video adaptation loop. Only runs for video calls, reads RTCP stats and walks
+  // one rung of the ladder at a time so the picture does not oscillate.
+  const startQualityLoop = useCallback(() => {
+    if (typeof window === 'undefined') return
+    window.clearInterval(qualityTimerRef.current)
+    qualityTimerRef.current = window.setInterval(async () => {
+      const active = callRef.current
+      const transport = transportRef.current
+      if (!active || active.state !== 'connected' || !transport) return
+      if (active.kind !== CALL_KINDS.VIDEO) return
+      const metrics = await transport.collectMetrics()
+      const next = selectQuality(active.quality, metrics)
+      if (next !== active.quality) {
+        transport.applyQuality(next)
+        patchCall({ quality: next })
+      }
+    }, QUALITY_INTERVAL_MS)
+  }, [patchCall])
+
+  // Ice restart keeps an established call alive across a network change (Wi-Fi
+  // to mobile data, a tunnel, a brief dead zone) instead of dropping it.
+  const restartIce = useCallback(async () => {
+    const current = callRef.current
+    const transport = transportRef.current
+    if (!current || !transport || current.state === 'ended') return
+    patchCall({ reconnecting: true })
+    let offer = null
+    try {
+      offer = await transport.createOffer({ iceRestart: true })
+    } catch {
+      endCallInternal({ error: 'The call connection was lost' })
+      return
+    }
+    if (offer) await sendCall(CALL_EVENTS.OFFER, { callId: current.id, sdp: offer, kind: current.kind })
+    if (typeof window === 'undefined') return
+    window.clearTimeout(giveUpTimerRef.current)
+    giveUpTimerRef.current = window.setTimeout(() => {
+      const active = callRef.current
+      if (active?.id === current.id && active.state === 'connected' && active.reconnecting) {
+        endCallInternal({ error: 'The call connection was lost' })
+      }
+    }, RECONNECT_GIVE_UP_MS)
+  }, [endCallInternal, patchCall, sendCall])
 
   const markConnected = useCallback(() => {
     const current = callRef.current
@@ -176,114 +279,175 @@ export function CallProvider({ children }) {
       window.clearInterval(durationTimerRef.current)
     }
     ringTimerRef.current = null
-    const startedAt = Date.now()
-    callRef.current = { ...current, state: 'connected', error: '', startedAt, duration: 0 }
+    const startedAt = current.startedAt || Date.now()
+    callRef.current = { ...current, state: 'connected', error: '', reconnecting: false, startedAt, duration: 0 }
     setCall(callRef.current)
+    engineFailuresRef.current = engineSucceeded().failures
+    startQualityLoop()
     if (typeof window === 'undefined') return
     durationTimerRef.current = window.setInterval(() => {
       const active = callRef.current
       if (!active || active.state !== 'connected') return
       patchCall({ duration: Math.floor((Date.now() - active.startedAt) / 1000) })
     }, 1000)
+  }, [patchCall, startQualityLoop])
+
+  const handleConnectionState = useCallback((state) => {
+    const current = callRef.current
+    if (!current || current.state === 'ended') return
+    if (state === 'connected') {
+      if (typeof window !== 'undefined') {
+        window.clearTimeout(reconnectTimerRef.current)
+        window.clearTimeout(giveUpTimerRef.current)
+      }
+      reconnectTimerRef.current = null
+      giveUpTimerRef.current = null
+      markConnected()
+      return
+    }
+    if (state === 'disconnected') {
+      patchCall({ reconnecting: true })
+      if (typeof window === 'undefined') return
+      window.clearTimeout(reconnectTimerRef.current)
+      reconnectTimerRef.current = window.setTimeout(() => { restartIce() }, RECONNECT_GRACE_MS)
+      return
+    }
+    if (state === 'failed') restartIce()
+  }, [markConnected, patchCall, restartIce])
+
+  // Remote audio always goes to the provider-owned <audio> element so it keeps
+  // playing while the user navigates; video is handed to the overlay instead.
+  const handleRemoteStream = useCallback((stream, trackKind) => {
+    if (trackKind === 'video') {
+      if (stream) setRemoteStream(stream)
+      patchCall({ remoteVideo: true })
+      return
+    }
+    if (!stream) return
+    if (typeof document !== 'undefined') {
+      const audio = document.getElementById(AUDIO_ELEMENT_ID)
+      if (audio) {
+        audio.srcObject = stream
+        audio.play?.().catch(() => {})
+      }
+    }
+    if (stream.getVideoTracks?.().length) setRemoteStream(stream)
   }, [patchCall])
 
-  const ensureStream = useCallback(async () => {
-    if (streamRef.current) return streamRef.current
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false })
-    streamRef.current = stream
-    return stream
+  // Picks the engine (in-app WebRTC, or the native plugin when the in-app stack
+  // is unsupported or has failed twice) and builds the transport. Reused for the
+  // whole call so an upgrade never replaces the session.
+  const ensureTransport = useCallback(async (callId, kind) => {
+    if (transportRef.current) return transportRef.current
+    const nativeAvailable = isNativeCallAvailable()
+    const engine = pickEngine({
+      preference: ENGINE_PREFERENCE,
+      nativeAvailable,
+      failures: engineFailuresRef.current,
+    })
+    const events = {
+      candidate: (candidate) => { sendCall(CALL_EVENTS.ICE, { callId, candidate }) },
+      stream: (stream, trackKind) => handleRemoteStream(stream, trackKind),
+      state: (state) => handleConnectionState(state),
+      local: (stream) => setLocalStream(stream),
+    }
+    const transport = engine === CALL_ENGINES.NATIVE && nativeAvailable
+      ? createNativeTransport({ bridge: nativeCallBridge(), kind, events })
+      : createWebRtcTransport({ kind, tier: DEFAULT_QUALITY, events })
+    transportRef.current = transport
+    await transport.start()
+    patchCall({ engine: transport.engine })
+    return transport
+  }, [handleConnectionState, handleRemoteStream, patchCall, sendCall])
+
+  const noteTransportFailure = useCallback(() => {
+    const next = nextEngineAfterFailure({
+      engine: transportRef.current?.engine || CALL_ENGINES.WEBRTC,
+      failures: engineFailuresRef.current,
+      nativeAvailable: isNativeCallAvailable(),
+    })
+    engineFailuresRef.current = next.failures
+    return next
   }, [])
 
-  const createPeerConnection = useCallback(async () => {
-    if (typeof RTCPeerConnection === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
-      throw new Error('Voice calls are not supported in this browser.')
-    }
-    const stream = await ensureStream()
-    const pc = new RTCPeerConnection(ICE_SERVERS)
-    pc.onicecandidate = (event) => {
-      if (!event.candidate) return
-      callChannelRef.current?.send({
-        type: 'broadcast',
-        event: CALL_EVENTS.ICE,
-        payload: { callId: callRef.current?.id, candidate: event.candidate },
-      })
-    }
-    pc.ontrack = (event) => {
-      const audio = document.getElementById(AUDIO_ELEMENT_ID)
-      if (!audio) return
-      audio.srcObject = event.streams[0]
-      audio.play?.().catch(() => {})
-    }
-    pc.onconnectionstatechange = () => {
-      if (pc.connectionState === 'connected') markConnected()
-      else if (pc.connectionState === 'failed') endCallInternal({ error: 'The call connection failed' })
-      else if (pc.connectionState === 'disconnected') endCallInternal({ error: 'The call connection was lost' })
-    }
-    stream.getTracks().forEach((track) => pc.addTrack(track, stream))
-    pcRef.current = pc
-    return pc
-  }, [ensureStream, markConnected, endCallInternal])
-
   const flushIce = useCallback(async () => {
-    const pc = pcRef.current
-    if (!pc || !remoteSetRef.current) return
+    const transport = transportRef.current
+    if (!transport || !remoteSetRef.current) return
     const queued = pendingIceRef.current
     pendingIceRef.current = []
     for (const candidate of queued) {
-      try { await pc.addIceCandidate(candidate) } catch { /* stale candidate */ }
+      try { await transport.addIceCandidate(candidate) } catch { /* stale candidate */ }
     }
   }, [])
 
-  // Callee side of the handshake.
+  // Callee side of the handshake. Also handles the caller's mid-call video
+  // upgrade, which arrives as a fresh offer on the same peer connection.
   const handleOffer = useCallback(async (payload) => {
     const current = callRef.current
     if (!current || !matchesCall(payload, current)) return
+    const remoteKind = normalizeCallKind(payload.kind || current.kind)
     try {
-      const pc = await createPeerConnection()
-      await pc.setRemoteDescription(payload.sdp)
+      const transport = await ensureTransport(current.id, remoteKind)
+      if (remoteKind === CALL_KINDS.VIDEO && transport.getKind() !== CALL_KINDS.VIDEO) {
+        await transport.ensureVideoTrack()
+        setLocalStream(transport.getLocalStream())
+        patchCall({ kind: CALL_KINDS.VIDEO, localVideo: true })
+      }
+      const answer = await transport.handleRemoteOffer(payload.sdp)
       remoteSetRef.current = true
       await flushIce()
-      const answer = await pc.createAnswer()
-      await pc.setLocalDescription(answer)
-      await callChannelRef.current?.send({
-        type: 'broadcast',
-        event: CALL_EVENTS.ANSWER,
-        payload: { callId: current.id, sdp: pc.localDescription },
-      })
+      await sendCall(CALL_EVENTS.ANSWER, { callId: current.id, sdp: answer, kind: transport.getKind() })
     } catch {
+      noteTransportFailure()
       endCallInternal({ error: 'The call could not be answered' })
     }
-  }, [createPeerConnection, flushIce, endCallInternal])
+  }, [endCallInternal, ensureTransport, flushIce, noteTransportFailure, patchCall, sendCall])
 
-  // Caller side of the handshake.
+  // Caller side. The same path answers an ICE restart, since the answerer just
+  // re-applies the remote description and returns a new answer.
   const handleAnswer = useCallback(async (payload) => {
     const current = callRef.current
-    if (!current || !matchesCall(payload, current) || !pcRef.current) return
+    const transport = transportRef.current
+    if (!current || !matchesCall(payload, current) || !transport) return
     try {
-      await pcRef.current.setRemoteDescription(payload.sdp)
+      await transport.handleRemoteAnswer(payload.sdp)
       remoteSetRef.current = true
       await flushIce()
     } catch {
+      noteTransportFailure()
       endCallInternal({ error: 'The call could not be established' })
     }
-  }, [flushIce, endCallInternal])
+  }, [endCallInternal, flushIce, noteTransportFailure])
 
   const handleIce = useCallback((payload) => {
     const current = callRef.current
     if (!current || !matchesCall(payload, current) || !payload.candidate) return
-    if (!pcRef.current || !remoteSetRef.current) {
+    const transport = transportRef.current
+    if (!transport || !remoteSetRef.current) {
       pendingIceRef.current.push(payload.candidate)
       return
     }
-    pcRef.current.addIceCandidate(payload.candidate).catch(() => {})
+    transport.addIceCandidate(payload.candidate).catch(() => {})
   }, [])
+
+  // Mute / camera state of the peer. Never triggers a renegotiation.
+  const handleMedia = useCallback((payload) => {
+    const current = callRef.current
+    if (!current || !matchesCall(payload, current)) return
+    patchCall({
+      remoteMuted: Boolean(payload.muted),
+      remoteVideo: typeof payload.video === 'boolean' ? payload.video : current.remoteVideo,
+      kind: payload.kind === CALL_KINDS.VIDEO ? CALL_KINDS.VIDEO : current.kind,
+    })
+  }, [patchCall])
 
   const bindCallChannel = useCallback((channel) => {
     channel
       .on('broadcast', { event: CALL_EVENTS.OFFER }, ({ payload }) => { handleOffer(payload) })
       .on('broadcast', { event: CALL_EVENTS.ANSWER }, ({ payload }) => { handleAnswer(payload) })
       .on('broadcast', { event: CALL_EVENTS.ICE }, ({ payload }) => { handleIce(payload) })
-  }, [handleOffer, handleAnswer, handleIce])
+      .on('broadcast', { event: CALL_EVENTS.MEDIA }, ({ payload }) => { handleMedia(payload) })
+  }, [handleOffer, handleAnswer, handleIce, handleMedia])
 
   const openCallChannel = useCallback(async (callId) => {
     if (!supabase) return null
@@ -298,20 +462,16 @@ export function CallProvider({ children }) {
     return channel
   }, [bindCallChannel])
 
-  const startOffer = useCallback(async (callId) => {
+  const startOffer = useCallback(async (callId, kind) => {
     try {
-      const pc = await createPeerConnection()
-      const offer = await pc.createOffer()
-      await pc.setLocalDescription(offer)
-      await callChannelRef.current?.send({
-        type: 'broadcast',
-        event: CALL_EVENTS.OFFER,
-        payload: { callId, sdp: pc.localDescription },
-      })
+      const transport = await ensureTransport(callId, kind)
+      const offer = await transport.createOffer()
+      await sendCall(CALL_EVENTS.OFFER, { callId, sdp: offer, kind: transport.getKind() })
     } catch {
-      endCallInternal({ error: 'Microphone access was denied or is unavailable' })
+      noteTransportFailure()
+      endCallInternal({ error: deniedMessage(kind) })
     }
-  }, [createPeerConnection, endCallInternal])
+  }, [endCallInternal, ensureTransport, noteTransportFailure, sendCall])
 
   // ---- Caller (outgoing) ----
 
@@ -319,6 +479,7 @@ export function CallProvider({ children }) {
     const peerId = String(target.peerId || '').trim()
     if (!supabase || !userIdRef.current || callRef.current || !peerId) return
 
+    const kind = target.video ? CALL_KINDS.VIDEO : CALL_KINDS.VOICE
     const id = createCallId()
     setCallState({
       id,
@@ -327,9 +488,16 @@ export function CallProvider({ children }) {
       peerId,
       peerName: target.peerName || 'Contact',
       peerAvatar: target.peerAvatar || null,
+      kind,
       state: 'ringing',
       error: '',
       muted: false,
+      localVideo: kind === CALL_KINDS.VIDEO,
+      remoteVideo: false,
+      remoteMuted: false,
+      quality: DEFAULT_QUALITY,
+      engine: CALL_ENGINES.WEBRTC,
+      reconnecting: false,
       startedAt: null,
       duration: 0,
     })
@@ -344,6 +512,7 @@ export function CallProvider({ children }) {
     const delivered = await sendInbox(peerId, CALL_EVENTS.RING, buildRingPayload({
       callId: id,
       chatId: target.chatId,
+      kind,
       caller: {
         id: userIdRef.current,
         name: user?.fullName || user?.firstName || user?.email,
@@ -360,7 +529,7 @@ export function CallProvider({ children }) {
         if (callRef.current?.id === id && callRef.current.state === 'ringing') endCallInternal({ error: 'No answer' })
       }, RING_TIMEOUT_MS)
     }
-  }, [openCallChannel, setCallState, endCallInternal, user])
+  }, [endCallInternal, openCallChannel, setCallState, user])
 
   // ---- Callee (incoming) ----
 
@@ -375,6 +544,7 @@ export function CallProvider({ children }) {
       sendInbox(payload.fromUserId, CALL_EVENTS.DECLINE, { callId: payload.callId })
       return
     }
+    const kind = normalizeCallKind(payload.kind)
     setCallState({
       id: String(payload.callId),
       chatId: String(payload.chatId || ''),
@@ -382,9 +552,17 @@ export function CallProvider({ children }) {
       peerId: String(payload.fromUserId),
       peerName: payload.fromName || 'Contact',
       peerAvatar: payload.fromAvatar || null,
+      kind,
       state: 'ringing',
       error: '',
       muted: false,
+      // The camera is only switched on when the call is accepted.
+      localVideo: false,
+      remoteVideo: kind === CALL_KINDS.VIDEO,
+      remoteMuted: false,
+      quality: DEFAULT_QUALITY,
+      engine: CALL_ENGINES.WEBRTC,
+      reconnecting: false,
       startedAt: null,
       duration: 0,
     })
@@ -395,7 +573,7 @@ export function CallProvider({ children }) {
         }
       }, RING_TIMEOUT_MS)
     }
-  }, [openCallChannel, setCallState, endCallInternal])
+  }, [endCallInternal, openCallChannel, setCallState])
 
   const handleReady = useCallback(async (payload) => {
     const current = callRef.current
@@ -403,7 +581,7 @@ export function CallProvider({ children }) {
     if (typeof window !== 'undefined') window.clearTimeout(ringTimerRef.current)
     ringTimerRef.current = null
     patchCall({ state: 'connecting', error: '' })
-    await startOffer(current.id)
+    await startOffer(current.id, current.kind)
   }, [patchCall, startOffer])
 
   const handleDecline = useCallback((payload) => {
@@ -453,14 +631,17 @@ export function CallProvider({ children }) {
     patchCall({ state: 'connecting', error: '' })
     primeAudio()
     try {
-      await ensureStream()
+      const transport = await ensureTransport(current.id, current.kind)
+      setLocalStream(transport.getLocalStream())
     } catch {
+      noteTransportFailure()
       sendInbox(current.peerId, CALL_EVENTS.DECLINE, { callId: current.id })
-      endCallInternal({ error: 'Microphone access is required to take the call' })
+      endCallInternal({ error: deniedMessage(current.kind) })
       return
     }
+    patchCall({ localVideo: current.kind === CALL_KINDS.VIDEO })
     await sendInbox(current.peerId, CALL_EVENTS.READY, { callId: current.id })
-  }, [ensureStream, patchCall, endCallInternal])
+  }, [endCallInternal, ensureTransport, noteTransportFailure, patchCall])
 
   const declineCall = useCallback(() => {
     const current = callRef.current
@@ -475,22 +656,88 @@ export function CallProvider({ children }) {
 
   const toggleMute = useCallback(() => {
     const current = callRef.current
-    const stream = streamRef.current
-    if (!current || !stream) return
+    const transport = transportRef.current
+    if (!current || !transport) return
     const muted = !current.muted
-    stream.getAudioTracks().forEach((track) => { track.enabled = !muted })
+    transport.setMuted(muted)
     patchCall({ muted })
-  }, [patchCall])
+    sendCall(CALL_EVENTS.MEDIA, buildMediaPayload({
+      callId: current.id,
+      kind: current.kind,
+      muted,
+      video: current.localVideo,
+    }))
+  }, [patchCall, sendCall])
+
+  // Upgrades an active voice call to video on the live peer connection, so the
+  // audio session and the timer keep running through the switch.
+  const startVideo = useCallback(async () => {
+    const current = callRef.current
+    const transport = transportRef.current
+    if (!current || !transport || current.kind === CALL_KINDS.VIDEO) return
+    let offer = null
+    try {
+      offer = await transport.enableVideo()
+    } catch {
+      patchCall({ error: 'Camera access is required to turn on video' })
+      return
+    }
+    setLocalStream(transport.getLocalStream())
+    patchCall({ kind: CALL_KINDS.VIDEO, localVideo: true })
+    if (offer) await sendCall(CALL_EVENTS.OFFER, { callId: current.id, sdp: offer, kind: CALL_KINDS.VIDEO })
+    await sendCall(CALL_EVENTS.MEDIA, buildMediaPayload({
+      callId: current.id,
+      kind: CALL_KINDS.VIDEO,
+      muted: current.muted,
+      video: true,
+    }))
+  }, [patchCall, sendCall])
+
+  const toggleCamera = useCallback(() => {
+    const current = callRef.current
+    const transport = transportRef.current
+    if (!current || !transport) return
+    if (current.kind !== CALL_KINDS.VIDEO) {
+      startVideo()
+      return
+    }
+    const localVideo = !current.localVideo
+    transport.setVideoEnabled(localVideo)
+    patchCall({ localVideo })
+    sendCall(CALL_EVENTS.MEDIA, buildMediaPayload({
+      callId: current.id,
+      kind: current.kind,
+      muted: current.muted,
+      video: localVideo,
+    }))
+  }, [patchCall, sendCall, startVideo])
 
   const value = useMemo(() => ({
     call,
     isAvailable: Boolean(supabase),
+    videoSupported,
+    localStream,
+    remoteStream,
     initiateCall,
     acceptCall,
     declineCall,
     endCall,
     toggleMute,
-  }), [call, initiateCall, acceptCall, declineCall, endCall, toggleMute])
+    toggleCamera,
+    startVideo,
+  }), [
+    call,
+    videoSupported,
+    localStream,
+    remoteStream,
+    initiateCall,
+    acceptCall,
+    declineCall,
+    endCall,
+    toggleMute,
+    toggleCamera,
+    startVideo,
+  ])
 
   return (
     <CallContext.Provider value={value}>

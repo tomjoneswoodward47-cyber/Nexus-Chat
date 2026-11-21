@@ -12,7 +12,7 @@ import { useCall } from '../../lib/CallContext'
 import { sendChatMessage, toggleMessageReaction, sendReadReceipt } from '../../lib/persistence'
 import { isChatServiceAvailable, newId } from '../../lib/persistence'
 import { useAuth } from '../../lib/AuthContext'
-import { Search, X, MessageCircle } from 'lucide-react'
+import { Search, X, MessageCircle, Video } from 'lucide-react'
 import ChatButton from './ChatButton'
 import VerificationBadge from './VerificationBadge'
 import { SyncSpinner } from '../SyncIndicator'
@@ -60,18 +60,19 @@ export default function ChatView({ chat, onBack, autoStartCall = false }) {
     return () => window.clearTimeout(timer)
   }, [chatSyncing])
 
-  const { call, initiateCall } = useCall()
+  const { call, initiateCall, videoSupported } = useCall()
   const { user } = useAuth()
   const didAutoStartCall = useRef(false)
   const peerId = peerIdOf(chat, user?.id)
 
-  const startCall = useCallback(() => {
+  const startCall = useCallback((video = false) => {
     if (!peerId) return
     initiateCall({
       chatId: chat.id,
       peerId,
       peerName: chatDisplayName(chat, user?.id),
       peerAvatar: chat.avatar_url,
+      video: video === true,
     })
   }, [chat, peerId, user?.id, initiateCall])
 
@@ -315,13 +316,23 @@ export default function ChatView({ chat, onBack, autoStartCall = false }) {
         <div className="flex items-center gap-1 sm:gap-2 flex-shrink-0">
           <ChatButton title="Search conversation" aria-expanded={showSearch} onClick={() => { setShowSearch(!showSearch); setSearch('') }} className="w-9"><Search className="w-5 h-5" /></ChatButton>
           <ChatButton
-            onClick={startCall}
+            onClick={() => startCall(false)}
             disabled={!peerId || Boolean(call)}
             className="p-2 hover:bg-muted rounded-full text-foreground disabled:opacity-50 transition"
-            title={peerId ? 'Start call' : 'Only available in one-to-one chats'}
+            title={peerId ? 'Start voice call' : 'Only available in one-to-one chats'}
           >
             <PhoneIcon className="w-5 h-5" />
           </ChatButton>
+          {videoSupported && (
+            <ChatButton
+              onClick={() => startCall(true)}
+              disabled={!peerId || Boolean(call)}
+              className="p-2 hover:bg-muted rounded-full text-foreground disabled:opacity-50 transition"
+              title={peerId ? 'Start video call' : 'Only available in one-to-one chats'}
+            >
+              <Video className="w-5 h-5" />
+            </ChatButton>
+          )}
         </div>
       </div>
 

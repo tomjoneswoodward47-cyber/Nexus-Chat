@@ -37,6 +37,36 @@ const PLACEHOLDER_HINTS = [
   'your_domain',
 ]
 
+// Supabase project refs appear as the `https://<ref>.supabase.co` subdomain.
+function projectRefFromUrl(url) {
+  const match = String(url || '').match(/^https?:\/\/([a-z0-9]+)\.supabase\.(?:co|in)/i)
+  return match ? match[1] : ''
+}
+
+// The role a Supabase key grants, read from the new `sb_*` prefix or the `role`
+// claim of a legacy JWT. A public key must never be a service-role or secret key:
+// those carry full database access and must stay server-side.
+function keyRole(value) {
+  const token = String(value || '').trim().replace(/^Bearer\s+/i, '')
+  if (/^sb_secret_/.test(token)) return 'secret'
+  if (/^sb_publishable_/.test(token)) return 'publishable'
+  const parts = token.split('.')
+  if (parts.length === 3) {
+    try {
+      const payload = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'))
+      return String(payload.role || '').toLowerCase()
+    } catch {
+      return 'unparseable'
+    }
+  }
+  return token ? 'unknown' : ''
+}
+
+function setValues(keys) {
+  const entries = keys.map((key) => ({ key, value: getEnvValue(key) })).filter((entry) => !isPlaceholder(entry.value))
+  return { entries, distinct: [...new Set(entries.map((entry) => entry.value))], value: entries[0]?.value || '' }
+}
+
 function readEnvFile(filePath) {
   if (!fs.existsSync(filePath)) return {}
 
@@ -115,6 +145,49 @@ async function main() {
   if (missingR2.length && missingR2.length !== R2_SERVER_KEYS.length) {
     console.warn(`[env:validate] Cloudflare R2 is partially configured; set all of ${R2_SERVER_KEYS.join(', ')} or none. Missing: ${missingR2.join(', ')}. Large uploads fall back to Supabase Storage.`)
   }
+  // The URL, project ref and public key must all describe the same Supabase
+  // project, and the browser key must be a public (anon/publishable) key.
+  const urlSet = setValues(['VITE_SUPABASE_URL', 'SUPABASE_URL'])
+  const keySet = setValues(['VITE_SUPABASE_ANON_KEY', 'SUPABASE_ANON_KEY', 'VITE_SUPABASE_PUBLISHABLE_KEY'])
+  const projectId = getEnvValue('VITE_SUPABASE_PROJECT_ID') || getEnvValue('SUPABASE_PROJECT_ID')
+  const ref = projectRefFromUrl(urlSet.value)
+  const role = keyRole(keySet.value)
+  const configErrors = []
+  const configWarnings = []
+
+  for (const [label, set] of [['URL', urlSet], ['public key', keySet]]) {
+    if (set.distinct.length > 1) {
+      configErrors.push(`Supabase ${label} values disagree across aliases: ${set.entries.map((e) => `${e.key}=${e.value}`).join(', ')}`)
+    }
+  }
+  if (urlSet.value && !ref) {
+    configErrors.push(`Supabase URL must look like https://<project-ref>.supabase.co (got ${urlSet.value})`)
+  }
+  if (ref && !isPlaceholder(projectId) && projectId !== ref) {
+    configErrors.push(`VITE_SUPABASE_PROJECT_ID=${projectId} does not match the project ref in the URL (${ref})`)
+  }
+  if (['service_role', 'secret', 'authenticated'].includes(role)) {
+    configErrors.push(`The public Supabase key must be an anon or publishable key, not a "${role}" key`)
+  } else if (keySet.value && !['anon', 'publishable'].includes(role)) {
+    configWarnings.push(`The public Supabase key format is not recognised (role "${role || 'unknown'}"); expected anon or sb_publishable_`)
+  }
+  const serviceRoleValue = getEnvValue('SUPABASE_SERVICE_ROLE_KEY')
+  if (keySet.value && !isPlaceholder(serviceRoleValue) && keySet.value === serviceRoleValue) {
+    configErrors.push('VITE_SUPABASE_ANON_KEY must not reuse the service-role key')
+  }
+
+  if (configWarnings.length) {
+    console.warn(`[env:validate] Supabase configuration warnings: ${configWarnings.join('; ')}`)
+  }
+  if (configErrors.length && isStrictDeploy) {
+    console.error('[env:validate] Inconsistent Supabase configuration before deploy:')
+    for (const issue of configErrors) console.error(` - ${issue}`)
+    process.exit(1)
+  }
+  if (configErrors.length) {
+    console.warn(`[env:validate] Supabase configuration problems (not blocking a local build): ${configErrors.join('; ')}`)
+  }
+
   if (isStrictDeploy && missing.length) {
     console.error('[env:validate] Missing production env values before deploy:')
     for (const key of missing) console.error(` - ${key}`)

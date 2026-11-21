@@ -47,6 +47,14 @@ Keep **Confirm email** enabled in **Authentication → Providers → Email**. Ap
 
 The Supabase service-role key is used only by the Vercel function to generate OTPs; never prefix it with `VITE_`.
 
+The same Resend credentials are also stored as Supabase secrets so the deployed `email-code` Edge Function delivers the identical signup, sign-in, and password-reset codes when the `/api` route is unreachable:
+
+- `RESEND_API_KEY`
+- `RESEND_FROM=Nexus Chat <admin@nexus-chat-world.com>`
+- `OTP_HASH_SECRET` — required, because the Edge Function fails closed without a dedicated OTP hash secret rather than reusing the service-role key
+
+`supabase/functions/email-code` is deployed with `verify_jwt = false` (`supabase/config.toml`). Both runtimes resolve the same OTP hash secret, so a code issued by one verifies against the other.
+
 ### Resend domain DNS records
 
 Outgoing mail is sent `From: Nexus Chat <admin@nexus-chat-world.com>`. Resend signs it with DKIM on the apex domain and uses the `send` subdomain as the envelope (bounce) domain, so relaxed SPF and DKIM alignment both pass once DMARC is published. `nexus-chat-world.com` is delegated to Vercel (`ns1.vercel-dns.com`, `ns2.vercel-dns.com`), so records are added in **Vercel → Project → Settings → Domains → nexus-chat-world.com → DNS Records** (or at whichever provider holds the nameservers), using the exact values from **Resend → Domains → nexus-chat-world.com**.
@@ -75,6 +83,19 @@ Set these in **Vercel → Project → Settings → Environment Variables** for P
 - `ADMIN_SESSION_SECRET` (encrypted server variable — see §6)
 
 Do not add `SUPABASE_SERVICE_ROLE_KEY`, `ADMIN_SESSION_SECRET`, the Postgres connection string, or `RESEND_API_KEY` to frontend `VITE_` variables. The database connection string stays local to the operator's migration environment and is not required by the Vercel app. Redeploy after environment changes.
+
+### Browser-visible `VITE_SUPABASE_*` variables
+
+`vite.config.js` injects this set through `define`, so the bundle never depends on which alias the environment happened to define. `src/env.d.ts` types them, and `npm run env:validate` (part of `prebuild`, so it gates `npm run build`) cross-checks them before every build.
+
+| Variable | Required | Description |
+| --- | --- | --- |
+| `VITE_SUPABASE_URL` | yes | Project REST/Auth endpoint, `https://<project-ref>.supabase.co`. The server-side `SUPABASE_URL` / `NEXT_PUBLIC_SUPABASE_URL` take precedence when set, so the browser always targets the same project as `/api`. |
+| `VITE_SUPABASE_ANON_KEY` | yes | Browser-safe public key: the legacy `eyJ...` anon JWT or the current `sb_publishable_...` key. |
+| `VITE_SUPABASE_PUBLISHABLE_KEY` | alias | The same public key under its newer name. Either one satisfies the client, and the build keeps both in sync. |
+| `VITE_SUPABASE_PROJECT_ID` | derived | The project ref. Optional — the build derives it from the URL subdomain when it is unset. |
+
+Validation: `scripts/validate-production-env.js` fails a production build when the URL, project ref and public key disagree, when the URL is not `https://<project-ref>.supabase.co`, or when the public key is a `service_role` / `sb_secret_` key. `scripts/generate-runtime-env.js` merges the environment into `.env.production` (and `.vercel-runtime-env.json`) before that check. `tests/supabaseEnv.test.mjs` locks the contract and fails if a Supabase URL or key is hardcoded in `src/`, `api/` or `server/`.
 
 To configure Production and Preview from GitHub, add `VERCEL_TOKEN`, `VERCEL_PROJECT_ID`, `VERCEL_ORG_ID` (when using a team), `SUPABASE_SERVICE_ROLE_KEY`, `RESEND_API_KEY`, and `RESEND_FROM` as repository Actions secrets. Then run **Actions → Set up production** and provide the Supabase project URL and anon/publishable key. The workflow creates or updates the corresponding browser and server variables in Vercel, so it can be rerun after an interrupted setup; it requires the server-side email secrets rather than silently skipping them.
 
@@ -116,3 +137,92 @@ node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 ```
 
 Do not reuse the local development value in production, and never expose the secret through a `VITE_` variable. `npm run env:validate` warns when it is unset because the gate fails closed, and `npm run vercel:env:sync` pushes it to Vercel as an encrypted Production variable.
+
+## 7. Supabase tooling in the development environment
+
+The Supabase integration here is code and CLI based. **No Supabase editor extension, IDE plugin, or MCP server is installed.** The editor's plugin registry contains only `trae-remote-official:lark`, and the installed extensions are GitLens, Kotlin, IntelliJ keybindings, and `ric-v.postgres-explorer` (a generic Postgres client, not Supabase-specific). Do not assume an editor-side Supabase extension exists, and do not look for one when troubleshooting the integration.
+
+| Component | Version | Location | Notes |
+| --- | --- | --- | --- |
+| `@supabase/supabase-js` | 2.117.3 | `package.json` (declared `^2.117.3`) | Declares Node `>=22`; resolved against Node v24.19.0 / npm 12.2.0. |
+| Supabase CLI | v3.2.0 | `C:\Users\User$\scoop\shims\supabase.exe` | Upgraded from v2.117.0 with `scoop update supabase`; v3.2.0 is the latest stable release (GitHub `releases/latest`, published 2026-11-16, not a prerelease). |
+| Supabase agent skill | 0.1.2 | `.agents/skills/supabase/` | Its own `CHANGELOG.md` documents releases through 0.1.9, so this copy lags its changelog. |
+| Postgres best-practices skill | — | `.agents/skills/supabase-postgres-best-practices/` | Reference material for the agent; no runtime effect. |
+
+The client's five sub-packages (`auth-js`, `postgrest-js`, `realtime-js`, `storage-js`, `functions-js`) all resolve at the same 2.117.3, so there is no mixed-version hoisting. `src/lib/supabase.js` is the only initializer; it reads `import.meta.env` (see §4) and exports `null` when the URL or key is missing, so the app degrades instead of throwing.
+
+### Configuration settings
+
+- `supabase/config.toml` sets `project_id = "vitmhynebbaiahayylid"` — the live project (`supabase-nexus-world`, org `vercel_icfg_SiOMGrifY49NNtbPGoSpZbhc`, East US (North Virginia)) — and disables JWT verification for the `email-code` and `system-email` functions. The value previously named `woavhlkgylarngqyvphf` ("Nexus Next"), a project that has since been deleted: `woavhlkgylarngqyvphf.supabase.co` no longer resolves in DNS and the ref no longer appears in `supabase projects list`.
+- `supabase/.temp/linked-project.json` is the CLI's persisted link and now records the same ref (`{"ref":"vitmhynebbaiahayylid","name":"supabase-nexus-world",...}`), written by `supabase link --project-ref vitmhynebbaiahayylid`.
+- The CLI resolves its target ref from `SUPABASE_PROJECT_ID` first, then `supabase/.temp/linked-project.json`, then `supabase/.temp/project-ref`. `.env` exports `SUPABASE_PROJECT_ID="vitmhynebbaiahayylid"` and the CLI loads `.env` files, so all three agree; `supabase functions list` reports `Target: project supabase-nexus-world (vitmhynebbaiahayylid) · production`.
+- The live project runs PostgreSQL 17.11.
+
+### Postgres extensions on the live project
+
+`select extname, extversion from pg_extension` returns five:
+
+| Extension | Version | Relevance |
+| --- | --- | --- |
+| `plpgsql` | 1.0 | Default procedural language; the Auth triggers and RPCs are PL/pgSQL. |
+| `pgcrypto` | 1.3 | Supplies `gen_random_uuid()`, which the schema uses as the primary-key default. |
+| `uuid-ossp` | 1.1 | Present but not referenced by checked-in SQL. |
+| `pg_stat_statements` | 1.11 | Query statistics. |
+| `supabase_vault` | 0.3.1 | Supabase secret storage. |
+
+No checked-in SQL runs `create extension`, so the schema relies only on what is already installed. Absent are `pg_graphql`, `pg_net`, `pg_cron`, `pgvector`, and `pgjwt`; do not reference them in SQL, and add the matching `create extension` migration before relying on one.
+
+### Connectivity verification
+
+Verified 2026-11-22 against `https://vitmhynebbaiahayylid.supabase.co` using the `.env.local` values, through the same `createClient` path the app uses:
+
+| Surface | Call | Result |
+| --- | --- | --- |
+| Data (PostgREST) | `from('members').select('id').limit(1)` | ok — 0 rows |
+| Auth | `auth.getSession()` | ok — `session: null` (anonymous, as expected) |
+| Storage | `storage.listBuckets()` | ok — 0 buckets visible to `anon`; the app uses scoped upload tokens, not bucket listing |
+| Realtime | `channel(...).subscribe()` | `SUBSCRIBED` |
+| Pooler, session (5432) | `pg` client over `SUPABASE_DB_URL` | connects as `postgres` |
+| Pooler, transaction (6543) | `pg` client over `SUPABASE_POOLER_URL` | connects as `postgres` |
+
+With `pg` v8, the pooler URL's `?sslmode=require` is treated as `verify-full`, which fails against Supavisor's certificate chain (`SELF_SIGNED_CERT_IN_CHAIN`). Pass TLS options explicitly (`ssl: { rejectUnauthorized: false }`, or `uselibpqcompat=true&sslmode=require`) instead of relying on `sslmode=require` alone.
+
+### Post-installation setup
+
+1. `npm ci` — `@supabase/supabase-js` installs as a normal dependency; nothing platform-specific to build.
+2. Populate `.env.local` from `.env.example`: the browser pair from §4, plus `SUPABASE_DB_URL` from §1. `tests/supabaseEnv.test.mjs` fails the build if a project URL or key is hardcoded under `src/`, `api/`, or `server/`.
+3. Run `npm run env:validate` to cross-check the URL, project ref, and public key before a production build.
+4. Nothing else to enable: there is no editor extension, plugin, or MCP registration step for this integration.
+
+### Configuration changes applied 2026-11-22
+
+| File | Change | Why |
+| --- | --- | --- |
+| `supabase/config.toml` | `project_id` `woavhlkgylarngqyvphf` → `vitmhynebbaiahayylid` | The old ref belonged to a deleted project; the CLI was configured against a project that no longer exists. |
+| `supabase/.temp/linked-project.json` | `ref`/`name`/organization rewritten to `vitmhynebbaiahayylid` / `supabase-nexus-world` / `vercel_icfg_SiOMGrifY49NNtbPGoSpZbhc` | `supabase link --project-ref vitmhynebbaiahayylid` refreshed the CLI's persisted link. |
+| `.env.local` | `X-API-Key=…` commented out (value kept verbatim) | Supabase CLI 3.2 parses `.env.local` itself and only accepts `[A-Za-z0-9_.]` in variable names. The hyphen made **every** `supabase` command abort with `failed to parse environment file: .env.local`, including `supabase login`. Nothing in this repository reads the key, so it is parked rather than deleted; rename it with underscores to re-enable. |
+
+`supabase/config.toml` and `.env` are tracked, so the first two changes are reviewable in git; `.env.local` and `supabase/.temp/` are gitignored local state.
+
+### CLI authentication
+
+- `supabase login` stores its token in the **Windows Credential Manager** under `LegacyGeneric:target=Supabase CLI:supabase` (`cmdkey /list`), not in `~/.supabase/access-token`. A missing token file therefore does not mean the CLI is unauthenticated — check `supabase whoami` instead.
+- Verified 2026-11-22: `supabase whoami` returns user `official.rm.kim@gmail.com` (`b7baa7df-0466-4bee-a9bf-5adc9d3a20ed`).
+- `SUPABASE_ACCESS_TOKEN`, when set, takes precedence over the stored login (useful for scoped tokens in CI). For scoped tokens, grant at least `project_admin_read` to `supabase link`, plus `projects_read`/`orgs_read` for the list commands below.
+- If the CLI aborts with `PermissionDenied … \.supabase\telemetry.json.tmp.<uuid>` in a sandboxed shell, point it at a writable CLI home with `SUPABASE_HOME` (for example `$env:SUPABASE_HOME="$env:TEMP\supabase-home"`). The credential-manager token is unaffected.
+
+### CLI command verification
+
+Run from the repository root against the corrected, relinked configuration:
+
+| Command | Result |
+| --- | --- |
+| `supabase --version` | `3.2.0` |
+| `supabase projects list` | exit 0 — `vitmhynebbaiahayylid` (`supabase-nexus-world`) marked `●` LINKED; `woavhlkgylarngqyvphf` absent |
+| `supabase orgs list` | exit 0 — `vercel_icfg_SiOMGrifY49NNtbPGoSpZbhc` / "Nexus Chat World" |
+| `supabase functions list` | exit 0 — targets `supabase-nexus-world (vitmhynebbaiahayylid) · production` |
+| `supabase secrets list` | exit 0 — targets the same project |
+| `supabase branches list` | exit 0 |
+| `supabase migration list --linked` | exit 0 (the flag is deprecated in favor of `--remote` in v4) |
+| `supabase link --project-ref vitmhynebbaiahayylid` | "Finished supabase link." |
+| `supabase status` | exit 1 — **expected**: it is `[local only]` and this machine has no Docker/Podman. Not a configuration or authentication failure. |

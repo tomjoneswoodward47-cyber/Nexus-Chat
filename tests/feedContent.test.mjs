@@ -38,7 +38,7 @@ test('feed text handles missing values without throwing', () => {
 })
 
 test('only same-origin paths and http(s) media urls are accepted', () => {
-  assert.equal(isSafeMediaUrl('https://woavhlkgylarngqyvphf.supabase.co/storage/v1/object/public/x.jpg'), true)
+  assert.equal(isSafeMediaUrl('https://vitmhynebbaiahayylid.supabase.co/storage/v1/object/public/x.jpg'), true)
   assert.equal(isSafeMediaUrl('http://cdn.example.com/a.mp4'), true)
   assert.equal(isSafeMediaUrl('/storage/v1/object/public/x.jpg'), true)
   assert.equal(isSafeMediaUrl('javascript:alert(1)'), false)

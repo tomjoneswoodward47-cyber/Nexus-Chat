@@ -4,20 +4,33 @@ import { fileURLToPath, URL } from "node:url";
 
 import { cloudflare } from "@cloudflare/vite-plugin";
 
+// The Supabase project ref is the `https://<ref>.supabase.co` subdomain. Deriving
+// it means a deployment that only sets SUPABASE_URL still exposes a usable
+// VITE_SUPABASE_PROJECT_ID instead of an empty string.
+function projectRefFromUrl(url) {
+  const match = String(url || "").match(/^https?:\/\/([a-z0-9]+)\.supabase\.(?:co|in)/i);
+  return match ? match[1] : "";
+}
+
 // The browser client must target the same Supabase project as the /api functions,
 // which use the integration-managed SUPABASE_URL. Prefer those values over any
 // stale VITE_SUPABASE_* overrides so sign-in and email-code flows never split.
+// The full VITE_SUPABASE_* set is derived here and injected through `define` so
+// the browser bundle never depends on which alias the environment happened to set.
 function resolveSupabaseClientEnv(mode) {
   const env = loadEnv(mode, process.cwd(), "");
+  const url = env.SUPABASE_URL || env.NEXT_PUBLIC_SUPABASE_URL || env.VITE_SUPABASE_URL || "";
+  const anonKey =
+    env.SUPABASE_ANON_KEY ||
+    env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
+    env.VITE_SUPABASE_ANON_KEY ||
+    env.VITE_SUPABASE_PUBLISHABLE_KEY ||
+    env.SUPABASE_PUBLISHABLE_KEY ||
+    "";
   return {
-    url: env.SUPABASE_URL || env.NEXT_PUBLIC_SUPABASE_URL || env.VITE_SUPABASE_URL || "",
-    anonKey:
-      env.SUPABASE_ANON_KEY ||
-      env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
-      env.VITE_SUPABASE_ANON_KEY ||
-      env.VITE_SUPABASE_PUBLISHABLE_KEY ||
-      env.SUPABASE_PUBLISHABLE_KEY ||
-      "",
+    url,
+    anonKey,
+    projectId: env.VITE_SUPABASE_PROJECT_ID || env.SUPABASE_PROJECT_ID || projectRefFromUrl(url),
   };
 }
 
@@ -37,6 +50,10 @@ export default defineConfig(({ mode }) => {
   define: {
     "import.meta.env.VITE_SUPABASE_URL": JSON.stringify(supabaseClientEnv.url),
     "import.meta.env.VITE_SUPABASE_ANON_KEY": JSON.stringify(supabaseClientEnv.anonKey),
+    // Publishable key is the current name for the browser-safe key; keep both
+    // names in sync so older checks that read either one agree.
+    "import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY": JSON.stringify(supabaseClientEnv.anonKey),
+    "import.meta.env.VITE_SUPABASE_PROJECT_ID": JSON.stringify(supabaseClientEnv.projectId),
     "import.meta.env.VITE_APPWRITE_ENDPOINT": JSON.stringify(appwriteClientEnv.endpoint),
     "import.meta.env.VITE_APPWRITE_PROJECT_ID": JSON.stringify(appwriteClientEnv.projectId),
     "import.meta.env.VITE_AUTH_PROVIDER": JSON.stringify(appwriteClientEnv.authProvider),

@@ -23,10 +23,11 @@
 import { chromium, firefox, webkit } from 'playwright'
 import { fileURLToPath } from 'node:url'
 import { spawn } from 'node:child_process'
+import { webcrypto } from 'node:crypto'
 
 const PORT = Number(process.env.UX_AUDIT_PORT || 4178)
 const BASE_URL = `http://localhost:${PORT}`
-const PROJECT_REF = 'woavhlkgylarngqyvphf'
+const PROJECT_REF = 'vitmhynebbaiahayylid'
 const SUPABASE_MATCH = `**/${PROJECT_REF}.supabase.co/**`
 const SESSION_STORAGE_KEY = `sb-${PROJECT_REF}-auth-token`
 const MATRIX = process.argv.includes('--matrix')
@@ -37,6 +38,16 @@ const PEER_ID = '22222222-2222-4222-8222-222222222222'
 const CHAT_ID = '33333333-3333-4333-8333-333333333333'
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+
+// Text messages are mandatorily end-to-end encrypted (src/lib/crypto/e2ee.js), so
+// the composer can only send once the chat has a peer public key. The real
+// directory serves it through the list_chat_public_keys RPC; the mock publishes a
+// fresh P-256 key in the same raw-base64 format the client imports.
+const PEER_PUBLIC_KEY = await (async () => {
+  const pair = await webcrypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveKey'])
+  const raw = await webcrypto.subtle.exportKey('raw', pair.publicKey)
+  return Buffer.from(raw).toString('base64')
+})()
 
 async function waitFor(check, timeout = 8000, interval = 100) {
   const deadline = Date.now() + timeout
@@ -175,7 +186,12 @@ function createBackend() {
         return json({})
       }
 
-      if (path.includes('/rest/v1/rpc/')) return json(path.endsWith('has_role') ? false : null)
+      if (path.includes('/rest/v1/rpc/')) {
+        if (path.endsWith('has_role')) return json(false)
+        // Serve the peer's public key so encrypted sends can derive a shared key.
+        if (path.endsWith('list_chat_public_keys')) return rows([{ public_key: PEER_PUBLIC_KEY }])
+        return json(null)
+      }
       if (path.includes('/rest/v1/members')) return rows([state.profile])
 
       if (path.includes('/rest/v1/chats')) {
@@ -501,9 +517,13 @@ async function auditReceipts(browser, target, { receiptsEnabled }) {
     // --- own message starts as "Sent" -------------------------------------
     await page.fill('textarea[aria-label="Message"]', 'audit-out-1')
     await page.keyboard.press('Enter')
-    const posted = await waitFor(() => backend.state.messages.some((m) => m.content === 'audit-out-1'), 8000)
+    // The composer encrypts text before sending, so what reaches the backend is a
+    // ciphertext envelope, not 'audit-out-1'. Identify our outgoing message by its
+    // author and type instead of by the plaintext that was typed.
+    const isOwnText = (m) => String(m.sender_id) === SELF.id && m.type === 'text'
+    const posted = await waitFor(() => backend.state.messages.some(isOwnText), 8000)
     if (!posted) throw new Error('the sent message never reached the backend')
-    const mine = backend.state.messages.find((m) => m.content === 'audit-out-1')
+    const mine = backend.state.messages.find(isOwnText)
 
     const sentOk = await waitFor(
       () => page.evaluate(`${ariaLabelExpr(mine.id)} === 'Sent'`),

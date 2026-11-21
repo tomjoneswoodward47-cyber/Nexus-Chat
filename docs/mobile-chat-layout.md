@@ -181,11 +181,14 @@ this environment; listed so they can be run before release):
 
 - **Supabase MCP** `integrated_web-dev` returns `Forbidden (500000)`; migration work
   was done with the Supabase CLI instead.
-- **`.env` project alignment (resolved):** `woavhlkgylarngqyvphf` ("Nexus Next") is
-  authoritative — it holds the applied schema and the CLI link
-  (`supabase/.temp/linked-project.json`, `supabase/config.toml`). The `VITE_SUPABASE_URL`,
-  `VITE_SUPABASE_PROJECT_ID`, and anon-key values in `.env`/`.env.production` now point at
-  it too, so the browser client and `/api` functions cannot split across projects.
+- **`.env` project alignment:** `vitmhynebbaiahayylid` ("supabase-nexus-world") is the
+  live project, and everything now agrees on it — `VITE_SUPABASE_URL`,
+  `VITE_SUPABASE_PROJECT_ID`, and the anon key in `.env`/`.env.production`, plus
+  `SUPABASE_PROJECT_ID` and the Supabase CLI link (`supabase/config.toml`,
+  `supabase/.temp/linked-project.json`), so the browser client and `/api` functions
+  cannot split across projects. The ref this note previously treated as authoritative,
+  `woavhlkgylarngqyvphf` ("Nexus Next"), belongs to a deleted project whose host no
+  longer resolves.
 - **`scripts/lib/supabase-schema.js`** bootstrap expects a different schema model
   (`members.profile_id`, `current_member_profile_id()`, `nexus_schema_migrations`) and
   is unreconciled with the live schema.

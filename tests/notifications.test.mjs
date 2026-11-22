@@ -117,7 +117,7 @@ test('incoming notifications dispatch the in-app popup event and carry defaults'
     const detail = showIncomingNotification({ preview: 'Pick up where you left off' })
     assert.equal(browser.events.length, 1)
     assert.equal(detail.type, 'message')
-    assert.equal(detail.avatarUrl, '/logo.png')
+    assert.equal(detail.avatarUrl, '/nexus-logo.svg')
     assert.match(detail.id, /^\d+-[a-z0-9]+$/)
   } finally {
     browser.restore()

@@ -72,7 +72,7 @@ async function createSystemNotification(detail) {
 
   const options = {
     body: detail.preview,
-    icon: detail.avatarUrl || '/logo.png',
+    icon: detail.avatarUrl || '/nexus-logo.svg',
     tag: detail.tag || undefined,
     data: { url: detail.url || '/app', notificationId: detail.id },
   }
@@ -131,7 +131,7 @@ export function showIncomingNotification({ id, title, preview, avatarUrl, type =
     id: id || `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
     title,
     preview,
-    avatarUrl: avatarUrl || '/logo.png',
+    avatarUrl: avatarUrl || '/nexus-logo.svg',
     type,
     url: url || (chatKey ? `/app/chat/${chatKey}` : '/app'),
     tag: tag || chatKey,
@@ -149,7 +149,7 @@ export function showSystemNotification({ title, preview, avatarUrl, type = 'syst
     id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
     title,
     preview,
-    avatarUrl: avatarUrl || '/logo.png',
+    avatarUrl: avatarUrl || '/nexus-logo.svg',
     type,
   }
 

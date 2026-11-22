@@ -29,7 +29,7 @@ export default function NotificationStack() {
         id,
         title: detail.title || 'New activity',
         preview: detail.preview || detail.body || 'You received a new update.',
-        avatarUrl: detail.avatarUrl || '/logo.png',
+        avatarUrl: detail.avatarUrl || '/nexus-logo.svg',
         type: detail.type || 'message',
         url: detail.url,
       }

@@ -3,6 +3,7 @@ import { Camera, IdCard, LoaderCircle, Zap, ShieldCheck } from 'lucide-react'
 import { supabase } from '../../../lib/supabase'
 import { useAuth } from '../../../lib/AuthContext'
 import { appwriteData, isAppwriteAuthEnabled } from '../../../lib/appwrite'
+import { analyzeBlob, detectFace, qualityHint } from '../../../lib/faceDetection'
 import VerificationBadge from '../VerificationBadge'
 
 const MODEL_URL = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api/model'
@@ -29,15 +30,6 @@ async function loadFaceApi() {
   return faceApiPromise
 }
 
-// Returns the face descriptor plus the detector's confidence, or null when no
-// face is present. The confidence doubles as the automated instant-tier score.
-async function detectFace(faceapi, blob) {
-  const img = await faceapi.bufferToImage(blob)
-  const result = await faceapi.detectSingleFace(img).withFaceLandmarks().withFaceDescriptor()
-  if (!result) return null
-  return { descriptor: result.descriptor, score: result.detection?.score ?? 1 }
-}
-
 const EMPTY_FORM = {
   fullLegalName: '',
   dateOfBirth: '',
@@ -54,6 +46,7 @@ export default function VerificationSettings() {
   const [mode, setMode] = useState('instant')
   const [selfie, setSelfie] = useState(null)
   const [selfiePreview, setSelfiePreview] = useState('')
+  const [selfieHint, setSelfieHint] = useState('')
   const [idDoc, setIdDoc] = useState(null)
   const [form, setForm] = useState(EMPTY_FORM)
   const [busy, setBusy] = useState('')
@@ -92,10 +85,26 @@ export default function VerificationSettings() {
     return () => URL.revokeObjectURL(url)
   }, [selfie])
 
+  // Quality pre-check: surface predictable problems (dark, flat, blurred) as
+  // advice the moment the selfie is captured, before detection is even run.
+  useEffect(() => {
+    if (!selfie) { setSelfieHint(''); return undefined }
+    let cancelled = false
+    analyzeBlob(selfie)
+      .then((stats) => { if (!cancelled) setSelfieHint(qualityHint(stats) || '') })
+      .catch(() => { if (!cancelled) setSelfieHint('') })
+    return () => { cancelled = true }
+  }, [selfie])
+
   const startCamera = async () => {
     setError('')
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' } })
+      // Ask for a definition high enough for the detector; the constrained
+      // default (often 640x480) leaves too few pixels on the face.
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } },
+        audio: false,
+      })
       streamRef.current = stream
       videoRef.current.srcObject = stream
       await videoRef.current.play()
@@ -144,7 +153,7 @@ export default function VerificationSettings() {
       setBusy('Checking your selfie…')
       const faceapi = await loadFaceApi()
       const probe = await detectFace(faceapi, selfie)
-      if (!probe) throw new Error('No face found in your selfie. Try again in good light.')
+      if (!probe.found) throw new Error(probe.hint || 'No face found in your selfie. Try again in a good light.')
       const score = Number(probe.score.toFixed(3))
 
       setBusy('Uploading securely…')
@@ -180,12 +189,14 @@ export default function VerificationSettings() {
     try {
       setBusy('Checking your photos…')
       const faceapi = await loadFaceApi()
-      const [selfieFace, idFace] = await Promise.all([
+      const [selfieProbe, idProbe] = await Promise.all([
         detectFace(faceapi, selfie),
         detectFace(faceapi, idDoc),
       ])
-      if (!selfieFace) throw new Error('No face found in your selfie. Try again in good light.')
-      const distance = idFace ? faceapi.euclideanDistance(selfieFace.descriptor, idFace.descriptor) : null
+      if (!selfieProbe.found) throw new Error(selfieProbe.hint || 'No face found in your selfie. Try again in a good light.')
+      const distance = idProbe.found
+        ? faceapi.euclideanDistance(selfieProbe.descriptor, idProbe.descriptor)
+        : null
       const score = distance == null ? null : Math.max(0, Math.min(1, 1 - distance))
 
       setBusy('Uploading securely…')
@@ -240,10 +251,18 @@ export default function VerificationSettings() {
   const SelfieCard = (
     <div className="rounded-2xl border border-border bg-card p-4 space-y-3">
       <p className="flex items-center gap-2 font-semibold text-foreground"><Camera className="w-4 h-4" /> Take a clear selfie</p>
+      <ul className="list-disc space-y-0.5 pl-5 text-xs text-muted-foreground">
+        <li>Face a lamp or window so your face is lit from the front, not behind you.</li>
+        <li>Fill most of the frame with your face and look straight at the camera.</li>
+        <li>Remove sunglasses, masks and hats, and hold the device steady.</li>
+      </ul>
       {selfie ? (
-        <div className="flex items-center gap-3">
-          {selfiePreview && <img src={selfiePreview} alt="Your selfie" className="h-24 rounded-xl" />}
-          <button onClick={() => { setSelfie(null); startCamera() }} className="text-sm text-primary hover:underline">Retake</button>
+        <div className="space-y-2">
+          <div className="flex items-center gap-3">
+            {selfiePreview && <img src={selfiePreview} alt="Your selfie" className="h-24 rounded-xl" />}
+            <button onClick={() => { setSelfie(null); startCamera() }} className="text-sm text-primary hover:underline">Retake</button>
+          </div>
+          {selfieHint && <p className="text-xs text-amber-500">{selfieHint}</p>}
         </div>
       ) : (
         <>

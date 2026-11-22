@@ -16,6 +16,7 @@
     "test:schema": "node --test tests/supabaseSchema.test.mjs",
     "test:e2ee": "node --test tests/e2ee.test.mjs",
     "test:notifications": "node --test tests/notifications.test.mjs",
+    "test:face": "node --test tests/faceDetection.test.mjs",
     "test:native-notifications": "node --test tests/nativeNotifications.test.mjs",
     "supabase:sync": "npm run env:generate && node scripts/setup-supabase.js",
     "supabase:dry-run": "npm run env:generate && node scripts/setup-supabase.js --dry-run",

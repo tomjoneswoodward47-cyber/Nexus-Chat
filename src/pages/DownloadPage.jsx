@@ -11,6 +11,7 @@ import {
 } from '@heroicons/react/24/solid'
 import { Apple } from 'lucide-react'
 import Header from '../components/Header'
+import DownloadBottomNav from '../components/DownloadBottomNav'
 import { useTheme } from '../hooks/useTheme'
 import {
   ANDROID_APK_URL,
@@ -173,10 +174,8 @@ export default function DownloadPage() {
   }
 
   return (
-    <div className="min-h-screen bg-background text-foreground">
-      <div className="mx-auto max-w-7xl px-4 py-4 sm:px-6 lg:px-8 lg:py-6">
-        <Header />
-      </div>
+    <div className="min-h-screen bg-background pb-24 text-foreground sm:pb-20">
+      <Header />
 
       <main className="mx-auto w-full max-w-5xl px-4 pb-16 pt-6 sm:px-6 lg:px-8">
         <Link to="/" className="text-sm font-medium text-primary hover:underline">
@@ -339,6 +338,8 @@ export default function DownloadPage() {
           <Link to="/delete-account" className="transition hover:text-foreground">Delete account</Link>
         </div>
       </footer>
+
+      <DownloadBottomNav />
     </div>
   )
 }

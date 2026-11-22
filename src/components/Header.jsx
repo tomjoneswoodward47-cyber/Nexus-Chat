@@ -30,18 +30,18 @@ export default function Header({ showSignIn = true, children }) {
     <header className="sticky top-0 z-50 mx-auto flex w-full max-w-7xl flex-nowrap items-center justify-between gap-2 border-b border-border bg-card/80 text-foreground shadow-[0_18px_50px_rgba(15,23,42,0.10)] backdrop-blur-xl px-4 py-3 transition-all sm:gap-3 sm:px-6 sm:py-4 lg:px-8">
       <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
         <div className="brand-badge flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-sky-500 via-cyan-400 to-blue-600 p-0.5 shadow-[0_18px_45px_rgba(59,130,246,0.30)] sm:h-[52px] sm:w-[52px] sm:rounded-[18px] sm:p-1">
-          <div className={`flex h-full w-full items-center justify-center rounded-[9px] bg-white sm:rounded-[14px] ${logoStyle}`}>
+          <div className={`flex h-full w-full items-center justify-center overflow-hidden rounded-[9px] bg-slate-950 sm:rounded-[14px] ${logoStyle}`}>
             {logoFailed ? (
-              <span aria-hidden="true" className="select-none text-sm font-black leading-none text-slate-900 sm:text-lg">N</span>
+              <span aria-hidden="true" className="select-none text-sm font-black leading-none text-cyan-300 sm:text-lg">N</span>
             ) : (
               <img
-                src="/logo-mark-128.png"
-                alt="Nexus Chat"
+                src="/nexus-logo.jpg"
+                alt="Nexus Chat logo"
                 width="128"
                 height="128"
                 decoding="async"
                 onError={() => setLogoFailed(true)}
-                className="h-5 w-5 object-contain drop-shadow-[0_1px_2px_rgba(15,23,42,0.25)] sm:h-8 sm:w-8"
+                className="h-full w-full object-cover"
               />
             )}
           </div>

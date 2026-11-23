@@ -1,8 +1,9 @@
 /* eslint-disable react/prop-types */
-import { memo, useMemo, useState } from 'react'
+import { memo, useCallback, useMemo, useState } from 'react'
 import { format } from 'date-fns'
-import { FileText, Download, Film, Music, SmilePlus, Reply, Copy, Check, CheckCheck } from 'lucide-react'
+import { FileText, Film, Music, SmilePlus, Reply, Copy, Check, CheckCheck, Expand } from 'lucide-react'
 import ChatButton from './ChatButton'
+import MediaPreviewModal from './MediaPreviewModal'
 import { useMediaUrl } from '../../hooks/useMediaUrl'
 import { REACTIONS, decodeContent } from '../../lib/chatProtocol'
 
@@ -20,6 +21,8 @@ function formatTime(dateString) {
 
 function MessageBubble({ message, isOwn, userId, onReact, onReply, reacting, receiptsEnabled = true }) {
   const [showReactions, setShowReactions] = useState(false)
+  const [showMediaPreview, setShowMediaPreview] = useState(false)
+  const [mediaError, setMediaError] = useState('')
   const [copied, setCopied] = useState(false)
   const decoded = decodeContent(message.content)
   const groups = REACTIONS.map(emoji => ({ emoji, users: (message.reactions || []).filter(r => r.emoji === emoji).map(r => r.userId) })).filter(r => r.users.length)
@@ -30,7 +33,12 @@ function MessageBubble({ message, isOwn, userId, onReact, onReply, reacting, rec
   const isSticker = message.type === 'sticker'
   // `r2://` attachments resolve to a short-lived signed URL; everything else
   // (Supabase signed URLs, same-origin paths) is returned unchanged.
-  const mediaUrl = useMediaUrl(message.file_url)
+  const handleMediaUrlError = useCallback((error) => {
+    setMediaError(error?.message || 'The attachment could not be loaded.')
+  }, [])
+  const mediaUrl = useMediaUrl(message.file_url, handleMediaUrlError)
+  const openMediaPreview = useCallback(() => setShowMediaPreview(true), [])
+  const closeMediaPreview = useCallback(() => setShowMediaPreview(false), [])
 
   const renderContent = useMemo(() => {
     switch (message.type) {
@@ -39,44 +47,63 @@ function MessageBubble({ message, isOwn, userId, onReact, onReply, reacting, rec
 
       case 'image':
         return (
-          <img
-            src={mediaUrl}
-            alt="Shared image"
-            className="w-full max-w-xs sm:max-w-sm rounded-lg cursor-pointer hover:opacity-90 transition"
-            onClick={() => window.open(mediaUrl, '_blank')}
-          />
+          <button type="button" onClick={openMediaPreview} aria-label={`Preview ${message.file_name || 'shared image'}`} className="block max-w-full rounded-lg text-left">
+            {mediaUrl ? (
+              <img
+                src={mediaUrl}
+                alt={message.file_name || 'Shared image'}
+                onError={() => setMediaError('The image could not be loaded.')}
+                className="w-full max-w-xs rounded-lg transition hover:opacity-90 sm:max-w-sm"
+              />
+            ) : (
+              <span className="block rounded-lg bg-background/10 p-4 text-xs">Preview image</span>
+            )}
+          </button>
         )
 
       case 'video':
         return (
           <div className="max-w-xs sm:max-w-sm">
-            <video
-              src={mediaUrl}
-              controls
-              className="rounded-lg w-full"
-              preload="metadata"
-            />
+            {mediaUrl && (
+              <video
+                src={mediaUrl}
+                controls
+                onError={() => setMediaError('The video could not be played.')}
+                className="w-full rounded-lg"
+                preload="metadata"
+              />
+            )}
             {message.file_name && (
               <p className="text-xs mt-1 opacity-75 flex items-center gap-1">
                 <Film className="w-3 h-3 flex-shrink-0" />
                 <span className="truncate">{message.file_name}</span>
               </p>
             )}
+            <button type="button" onClick={openMediaPreview} className="mt-1 inline-flex items-center gap-1 text-xs underline underline-offset-2">
+              <Expand className="h-3 w-3" /> Open video preview
+            </button>
           </div>
         )
 
+      case 'audio':
       case 'voice':
         return (
-          <div className="flex items-center gap-2 min-w-0 max-w-full">
-            <Music className="w-4 h-4 flex-shrink-0" />
-            <audio
-              src={mediaUrl}
-              controls
-              className="h-8 w-52 max-w-full min-w-0"
-            />
-            {message.duration && (
-              <span className="text-xs opacity-75 flex-shrink-0">{message.duration}s</span>
-            )}
+          <div className="flex min-w-0 max-w-full flex-col gap-1">
+            <div className="flex min-w-0 items-center gap-2">
+              <Music className="h-4 w-4 flex-shrink-0" />
+              {mediaUrl && (
+                <audio
+                  src={mediaUrl}
+                  controls
+                  onError={() => setMediaError('The audio could not be played.')}
+                  className="h-8 w-52 min-w-0 max-w-full"
+                />
+              )}
+              {message.duration && <span className="shrink-0 text-xs opacity-75">{message.duration}s</span>}
+            </div>
+            <button type="button" onClick={openMediaPreview} className="inline-flex items-center gap-1 self-start text-xs underline underline-offset-2">
+              <Expand className="h-3 w-3" /> Open audio preview
+            </button>
           </div>
         )
 
@@ -90,30 +117,23 @@ function MessageBubble({ message, isOwn, userId, onReact, onReply, reacting, rec
       case 'document':
       case 'file':
         return (
-          <a
-            href={mediaUrl}
-            download={message.file_name}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="flex items-center gap-2 sm:gap-3 p-2 sm:p-3 rounded-lg bg-background/10 hover:bg-background/20 transition-colors"
+          <button
+            type="button"
+            onClick={openMediaPreview}
+            className="flex min-w-0 items-center gap-2 rounded-lg bg-background/10 p-2 text-left transition-colors hover:bg-background/20 sm:gap-3 sm:p-3"
           >
-            <FileText className="w-6 h-6 sm:w-8 sm:h-8 flex-shrink-0" />
-            <div className="min-w-0">
-              <p className="text-xs sm:text-sm font-medium truncate">
-                {message.file_name || message.content}
-              </p>
-              <p className="text-xs opacity-75 flex items-center gap-1">
-                <Download className="w-3 h-3 flex-shrink-0" />
-                Tap to download
-              </p>
-            </div>
-          </a>
+            <FileText className="h-6 w-6 flex-shrink-0 sm:h-8 sm:w-8" />
+            <span className="min-w-0">
+              <span className="block truncate text-xs font-medium sm:text-sm">{message.file_name || 'Attachment'}</span>
+              <span className="block text-xs opacity-75">Tap to preview or download</span>
+            </span>
+          </button>
         )
 
       default:
         return <p className="text-xs sm:text-sm">{decoded.text}</p>
     }
-  }, [message.type, message.content, message.file_name, message.duration, decoded.text, mediaUrl])
+  }, [message.type, message.content, message.file_name, message.duration, decoded.text, mediaUrl, openMediaPreview])
 
   return (
     <div id={`message-${message.id}`} className={`chat-enter flex ${isOwn ? 'justify-end' : 'justify-start'} px-0`}>
@@ -130,6 +150,7 @@ function MessageBubble({ message, isOwn, userId, onReact, onReply, reacting, rec
       >
         {decoded.reply && <a href={`#message-${decoded.reply.id}`} className="block border-l-2 border-current bg-background/10 px-2 py-1 mb-2 rounded text-xs opacity-80 max-w-full truncate">{decoded.reply.preview}</a>}
         {renderContent}
+        {mediaError && <p role="alert" className="mt-1 text-xs text-destructive">{mediaError}</p>}
         {!isSticker && (
           <div className={`text-xs mt-1 opacity-70 ${isOwn ? 'text-primary-foreground' : 'text-muted-foreground'}`}>
             <span>{timeLabel}</span>
@@ -152,6 +173,15 @@ function MessageBubble({ message, isOwn, userId, onReact, onReply, reacting, rec
         {showReactions && <div className="flex flex-wrap gap-1 p-1 mt-1 bg-popover text-popover-foreground rounded-lg border border-border chat-enter" aria-label="Choose reaction">{REACTIONS.map(emoji => <ChatButton key={emoji} title={`React ${emoji}`} disabled={reacting} onClick={() => { onReact?.(message, emoji); setShowReactions(false) }} className="w-8 text-lg">{emoji}</ChatButton>)}</div>}
         {groups.length > 0 && <div className="flex flex-wrap gap-1 mt-2">{groups.map(({ emoji, users }) => <ChatButton key={emoji} title={`${emoji}: ${users.length} reaction${users.length > 1 ? 's' : ''}`} aria-pressed={users.includes(String(userId))} disabled={reacting} onClick={() => onReact?.(message, emoji)} className={`!min-h-7 px-2 text-xs border ${users.includes(String(userId)) ? 'bg-accent text-accent-foreground border-accent' : 'bg-card text-card-foreground border-border'}`}>{emoji} {users.length}</ChatButton>)}</div>}
       </div>
+      <MediaPreviewModal
+        open={showMediaPreview}
+        onClose={closeMediaPreview}
+        type={message.type}
+        fileName={message.file_name}
+        mediaUrl={mediaUrl}
+        mediaError={mediaError}
+        hasSource={Boolean(message.file_url)}
+      />
     </div>
   )
 }

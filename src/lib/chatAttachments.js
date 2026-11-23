@@ -66,6 +66,16 @@ export function classifyFileType(mimeType, fallback = 'file') {
   return 'file'
 }
 
+export function attachmentPreviewKind(type, fileName) {
+  if (type === 'image' || type === 'sticker') return 'image'
+  if (type === 'video') return 'video'
+  if (type === 'audio' || type === 'voice') return 'audio'
+  const extension = fileExtension(fileName)
+  if (extension === 'pdf') return 'pdf'
+  if (extension === 'txt') return 'text'
+  return 'download'
+}
+
 export function formatBytes(bytes) {
   const value = Number(bytes) || 0
   if (value >= 1024 * 1024 * 1024) return `${(value / (1024 * 1024 * 1024)).toFixed(2)} GB`

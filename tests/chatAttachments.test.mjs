@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {
   ATTACHMENT_ACCEPT,
   UNSUPPORTED_FILE_MESSAGE,
+  attachmentPreviewKind,
   classifyFileType,
   fileExtension,
   formatBytes,
@@ -81,6 +82,17 @@ test('classifies file types for storage metadata', () => {
   assert.equal(classifyFileType('audio/mpeg'), 'audio')
   assert.equal(classifyFileType('audio/mpeg', 'voice'), 'voice')
   assert.equal(classifyFileType('application/pdf'), 'file')
+})
+
+test('selects safe browser previews for media and common documents', () => {
+  assert.equal(attachmentPreviewKind('image', 'photo.jpg'), 'image')
+  assert.equal(attachmentPreviewKind('video', 'clip.mp4'), 'video')
+  assert.equal(attachmentPreviewKind('audio', 'song.mp3'), 'audio')
+  assert.equal(attachmentPreviewKind('voice', 'note.wav'), 'audio')
+  assert.equal(attachmentPreviewKind('file', 'report.PDF'), 'pdf')
+  assert.equal(attachmentPreviewKind('document', 'notes.txt'), 'text')
+  assert.equal(attachmentPreviewKind('file', 'report.docx'), 'download')
+  assert.equal(attachmentPreviewKind('file', 'archive.zip'), 'download')
 })
 
 test('detects extensions case-insensitively', () => {

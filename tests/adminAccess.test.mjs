@@ -126,6 +126,12 @@ test('the admin session endpoint and route guards exist in the app', () => {
   for (const path of ['/admin/login', '/admin/dashboard', '/admin/users', '/admin/diagnostics']) {
     assert.ok(app.includes(`path="${path}"`), `${path} route is missing`)
   }
+  for (const path of ['/admin/dashboard', '/admin/users', '/admin/diagnostics']) {
+    const start = app.indexOf(`path="${path}"`)
+    const end = app.indexOf('<Route', start + 1)
+    assert.ok(start >= 0 && end > start, `${path} route definition is incomplete`)
+    assert.match(app.slice(start, end), /<AdminGuard>/, `${path} must be protected by AdminGuard`)
+  }
 
   const guard = fs.readFileSync(new URL('../src/components/AdminGuard.jsx', import.meta.url), 'utf8')
   assert.match(guard, /Navigate to="\/admin\/login"/)

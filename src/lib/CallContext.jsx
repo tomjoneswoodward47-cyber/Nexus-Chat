@@ -22,6 +22,11 @@ import {
 } from './callEngine'
 import { createNativeTransport, createWebRtcTransport } from './callTransport'
 import { isNativeCallAvailable, nativeCallBridge } from './nativeCallBridge'
+import {
+  isCallAudioRouteAvailable,
+  resetCallAudioRoute,
+  setCallSpeakerphone,
+} from './callAudioRoute'
 import { CallContext } from './callContextState'
 
 const RING_TIMEOUT_MS = 45000
@@ -131,6 +136,7 @@ export function CallProvider({ children }) {
 
   userIdRef.current = userId
   const videoSupported = useMemo(() => isWebRtcSupported() || isNativeCallAvailable(), [])
+  const speakerphoneSupported = useMemo(() => isCallAudioRouteAvailable(), [])
 
   const setCallState = useCallback((next) => {
     callRef.current = next
@@ -143,6 +149,18 @@ export function CallProvider({ children }) {
     callRef.current = { ...current, ...patch }
     setCall(callRef.current)
   }, [])
+
+  const toggleSpeakerphone = useCallback(async () => {
+    const current = callRef.current
+    if (!current || current.state === 'ended') return
+    const speakerphone = !current.speakerphone
+    await setCallSpeakerphone(speakerphone)
+    if (callRef.current?.id !== current.id || callRef.current.state === 'ended') {
+      await resetCallAudioRoute()
+      return
+    }
+    patchCall({ speakerphone })
+  }, [patchCall])
 
   const clearRemoteMedia = useCallback(() => {
     setRemoteStream(null)
@@ -170,6 +188,7 @@ export function CallProvider({ children }) {
 
     transportRef.current?.close?.()
     transportRef.current = null
+    resetCallAudioRoute().catch((error) => console.error('Could not restore the call audio route.', error))
     setLocalStream(null)
     clearRemoteMedia()
     pendingIceRef.current = []
@@ -304,6 +323,11 @@ export function CallProvider({ children }) {
       return
     }
     if (!stream) return
+    const activeCall = callRef.current
+    if (speakerphoneSupported && activeCall && activeCall.state !== 'ended') {
+      setCallSpeakerphone(activeCall.speakerphone === true)
+        .catch((error) => console.error('Could not apply the selected call audio route.', error))
+    }
     if (typeof document !== 'undefined') {
       const audio = document.getElementById(AUDIO_ELEMENT_ID)
       if (audio) {
@@ -312,7 +336,7 @@ export function CallProvider({ children }) {
       }
     }
     if (stream.getVideoTracks?.().length) setRemoteStream(stream)
-  }, [patchCall])
+  }, [patchCall, speakerphoneSupported])
 
   // Picks the engine (in-app WebRTC, or the native plugin when the in-app stack
   // is unsupported or has failed twice) and builds the transport. Reused for the
@@ -336,9 +360,17 @@ export function CallProvider({ children }) {
       : createWebRtcTransport({ kind, tier: DEFAULT_QUALITY, events })
     transportRef.current = transport
     await transport.start()
+    const activeCall = callRef.current
+    if (speakerphoneSupported && activeCall?.id === callId && activeCall.state !== 'ended') {
+      try {
+        await setCallSpeakerphone(activeCall.speakerphone === true)
+      } catch (error) {
+        console.error('Could not apply the selected call audio route.', error)
+      }
+    }
     patchCall({ engine: transport.engine })
     return transport
-  }, [handleConnectionState, handleRemoteStream, patchCall, sendCall])
+  }, [handleConnectionState, handleRemoteStream, patchCall, sendCall, speakerphoneSupported])
 
   const noteTransportFailure = useCallback(() => {
     const next = nextEngineAfterFailure({
@@ -472,6 +504,7 @@ export function CallProvider({ children }) {
       state: 'ringing',
       error: '',
       muted: false,
+      speakerphone: false,
       localVideo: kind === CALL_KINDS.VIDEO,
       remoteVideo: false,
       remoteMuted: false,
@@ -536,6 +569,7 @@ export function CallProvider({ children }) {
       state: 'ringing',
       error: '',
       muted: false,
+      speakerphone: false,
       // The camera is only switched on when the call is accepted.
       localVideo: false,
       remoteVideo: kind === CALL_KINDS.VIDEO,
@@ -716,6 +750,8 @@ export function CallProvider({ children }) {
     endCall,
     toggleMute,
     toggleCamera,
+    toggleSpeakerphone,
+    speakerphoneSupported,
     switchCamera,
     startVideo,
   }), [
@@ -729,6 +765,8 @@ export function CallProvider({ children }) {
     endCall,
     toggleMute,
     toggleCamera,
+    toggleSpeakerphone,
+    speakerphoneSupported,
     switchCamera,
     startVideo,
   ])

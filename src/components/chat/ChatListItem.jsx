@@ -60,6 +60,8 @@ export default memo(ChatListItem, (prev, next) => {
     prev.chat.last_message === next.chat.last_message &&
     prev.chat.last_message_time === next.chat.last_message_time &&
     prev.chat.last_message_sender_id === next.chat.last_message_sender_id &&
+    prev.chat.last_message_type === next.chat.last_message_type &&
+    prev.chat.last_message_encrypted === next.chat.last_message_encrypted &&
     prev.chat.unread_count === next.chat.unread_count &&
     prev.chat.avatar_url === next.chat.avatar_url &&
     prev.chat.encrypted === next.chat.encrypted &&

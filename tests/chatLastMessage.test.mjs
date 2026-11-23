@@ -79,6 +79,25 @@ test('a new inbound message refreshes the contact-list preview immediately', asy
   assert.equal(events.filter((event) => event.type === 'nexus-chat:updated').length, 1)
 })
 
+test('the latest outgoing encrypted message always appears as "You: Encrypted message"', async () => {
+  const chats = seed([seedChat('chat-0', 'peer-0')])
+
+  await appendMessage(chats[0].id, {
+    id: 'encrypted-outgoing',
+    sender_id: ME,
+    content: 'encrypted-payload',
+    type: 'text',
+    encrypted: true,
+    created_at: at(1),
+  })
+
+  const [updated] = JSON.parse(store.get(CHAT_KEY))
+  const preview = chatListPreview(updated, ME, NOW)
+  assert.equal(preview.snippet, 'Encrypted message')
+  assert.equal(preview.sentByViewer, true)
+  assert.equal(updated.last_message, 'Encrypted message')
+})
+
 test('simultaneous arrivals from several contacts each land on their own row', () => {
   const chats = seed([0, 1, 2, 3].map((index) => seedChat(`chat-${index}`, `peer-${index}`)))
 

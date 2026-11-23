@@ -1,5 +1,5 @@
-import { useEffect, useRef } from 'react'
-import { Phone, PhoneOff, Mic, MicOff, Video, VideoOff, FlipHorizontal } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { Phone, PhoneOff, Mic, MicOff, Video, VideoOff, FlipHorizontal, Volume2 } from 'lucide-react'
 import Avatar from './Avatar'
 import { useCall } from '../../lib/callContextState'
 import { CALL_KINDS } from '../../lib/callSignaling'
@@ -54,14 +54,15 @@ function VideoSurface({ stream, muted = true, mirrored = false, className = '' }
   )
 }
 
-function ControlButton({ onClick, label, className, children }) {
+function ControlButton({ onClick, label, className, disabled = false, children }) {
   return (
     <button
       type="button"
       onClick={onClick}
+      disabled={disabled}
       title={label}
       aria-label={label}
-      className={`rounded-full p-4 text-white transition-colors ${className}`}
+      className={`rounded-full p-4 text-white transition-colors disabled:cursor-wait disabled:opacity-60 ${className}`}
     >
       {children}
     </button>
@@ -77,9 +78,18 @@ export default function VoiceCallOverlay() {
     toggleMute,
     toggleCamera,
     switchCamera,
+    toggleSpeakerphone,
+    speakerphoneSupported,
     localStream,
     remoteStream,
   } = useCall()
+  const [speakerphoneBusy, setSpeakerphoneBusy] = useState(false)
+  const [speakerphoneError, setSpeakerphoneError] = useState('')
+
+  useEffect(() => {
+    setSpeakerphoneBusy(false)
+    setSpeakerphoneError('')
+  }, [call?.id])
 
   if (!call) return null
 
@@ -87,12 +97,36 @@ export default function VoiceCallOverlay() {
   const inCall = call.state === 'connecting' || call.state === 'connected'
   const showVideo = call.kind === CALL_KINDS.VIDEO && inCall
   const showRemoteVideo = showVideo && call.remoteVideo
+  const toggleSpeakerphoneFromUi = async () => {
+    if (speakerphoneBusy) return
+    setSpeakerphoneBusy(true)
+    setSpeakerphoneError('')
+    try {
+      await toggleSpeakerphone()
+    } catch (error) {
+      setSpeakerphoneError(error?.message || 'The audio route could not be changed.')
+    } finally {
+      setSpeakerphoneBusy(false)
+    }
+  }
 
   const controls = call.state !== 'ended' && (
-    <div className="flex items-center justify-center gap-6">
+    <div className="flex items-center justify-center gap-3 sm:gap-6">
       {isIncomingRinging && (
         <ControlButton onClick={acceptCall} label="Accept call" className="bg-green-600 p-5 hover:bg-green-700">
           <Phone className="h-7 w-7" />
+        </ControlButton>
+      )}
+
+      {speakerphoneSupported && (
+        <ControlButton
+          onClick={toggleSpeakerphoneFromUi}
+          disabled={speakerphoneBusy}
+          label={call.speakerphone ? 'Switch to earpiece' : 'Switch to loudspeaker'}
+          className={`flex flex-col items-center gap-1 ${call.speakerphone ? 'bg-primary hover:bg-primary/90' : 'bg-gray-700 hover:bg-gray-600'}`}
+        >
+          <Volume2 className="h-5 w-5" />
+          <span className="text-[10px] leading-none">{call.speakerphone ? 'Loudspeaker' : 'Earpiece'}</span>
         </ControlButton>
       )}
 
@@ -174,6 +208,7 @@ export default function VoiceCallOverlay() {
           </p>
           {indicators}
           {call.error && <p className="text-sm text-red-400">{call.error}</p>}
+          {speakerphoneError && <p className="text-sm text-red-400">{speakerphoneError}</p>}
         </div>
 
         <div className="absolute right-4 top-4 h-40 w-28 overflow-hidden rounded-xl border border-white/20 bg-gray-800 shadow-lg sm:h-44 sm:w-32">
@@ -205,6 +240,7 @@ export default function VoiceCallOverlay() {
         </p>
         <div className="mt-3">{indicators}</div>
         {call.error && <p className="mt-2 text-sm text-red-400">{call.error}</p>}
+        {speakerphoneError && <p className="mt-2 text-sm text-red-400">{speakerphoneError}</p>}
       </div>
 
       {controls && <div className="mt-12">{controls}</div>}

@@ -5,7 +5,6 @@ import Avatar from './Avatar'
 import MessageInput from './MessageInput'
 import MessageBubble from './MessageBubble'
 import { useSetting } from '../../hooks/useSetting'
-import { useSyncStatus } from '../../hooks/useSyncStatus'
 import { getWallpaperById } from '../../lib/wallpapers'
 import { encryptMessage, decryptMessage, NO_PEER_KEY_MESSAGE } from '../../lib/crypto/e2ee'
 import { useCall } from '../../lib/callContextState'
@@ -15,7 +14,6 @@ import { useAuth } from '../../lib/authContextState'
 import { Search, X, MessageCircle, Video } from 'lucide-react'
 import ChatButton from './ChatButton'
 import VerificationBadge from './VerificationBadge'
-import { SyncSpinner } from '../SyncIndicator'
 import { peerIdOf, chatDisplayName } from '../../lib/chatPreview'
 import { requiresE2EEEncryption } from '../../lib/crypto/envelope'
 import { resolveMessages, decodeContent, encodeReply } from '../../lib/chatProtocol'
@@ -45,20 +43,6 @@ export default function ChatView({ chat, onBack, autoStartCall = false }) {
   // refetch never re-acknowledges the same message (which would loop).
   const receiptStateRef = useRef(new Map())
   const [threadVisible, setThreadVisible] = useState(() => typeof document === 'undefined' || document.visibilityState !== 'hidden')
-
-  // A sync that finishes quickly should not flash a blocking overlay over the
-  // thread, so the overlay only appears once syncing has persisted for 250ms.
-  const { keys: syncKeys } = useSyncStatus()
-  const chatSyncing = syncKeys.includes('chat')
-  const [showSyncOverlay, setShowSyncOverlay] = useState(false)
-  useEffect(() => {
-    if (!chatSyncing) {
-      setShowSyncOverlay(false)
-      return undefined
-    }
-    const timer = window.setTimeout(() => setShowSyncOverlay(true), 250)
-    return () => window.clearTimeout(timer)
-  }, [chatSyncing])
 
   const { call, initiateCall, videoSupported } = useCall()
   const { user } = useAuth()
@@ -339,21 +323,8 @@ export default function ChatView({ chat, onBack, autoStartCall = false }) {
       {showSearch && <div className="flex items-center gap-2 chat-page-x py-3 bg-card border-b border-border chat-enter"><Search className="w-4 h-4 text-muted-foreground" /><input autoFocus type="search" enterKeyHint="search" autoComplete="off" spellCheck="false" aria-label="Search messages" value={search} onChange={e => setSearch(e.target.value)} placeholder="Search messages" className="flex-1 min-w-0 bg-muted text-foreground px-3 py-2 rounded-lg focus:outline-none focus:ring-2 focus:ring-ring" /><ChatButton title="Close search" onClick={() => { setSearch(''); setShowSearch(false) }} className="w-9"><X className="w-4 h-4" /></ChatButton></div>}
       <div className="flex-1 min-h-0 min-w-0 relative overflow-hidden" style={wallpaperStyle}>
         <div className="absolute inset-0 bg-card/60 dark:bg-background/70 pointer-events-none" />
-        {showSyncOverlay && (
-          <div
-            className="absolute inset-0 z-20 flex items-center justify-center bg-background/20 backdrop-blur-[1px] transition-all duration-300 animate-in fade-in"
-            aria-hidden="true"
-            data-chat-sync-overlay="true"
-          >
-            <div className="flex flex-col items-center gap-2 rounded-2xl bg-card/90 px-6 py-4 shadow-xl border border-border/50 scale-95 animate-in zoom-in-95 duration-300">
-              <SyncSpinner className="h-6 w-6" label="Syncing messages" />
-              <span className="text-xs font-semibold text-foreground tracking-tight">Syncing…</span>
-            </div>
-          </div>
-        )}
-
         <div className="relative h-full flex flex-col min-h-0">
-          <div aria-busy={showSyncOverlay || undefined} className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden chat-page-x py-5 space-y-3 sm:space-y-4 scroll-smooth">
+          <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden chat-page-x py-5 space-y-3 sm:space-y-4 scroll-smooth">
             {visibleMessages.length === 0 ? (
               <div className="h-full flex items-center justify-center">
                 <div className="text-center">

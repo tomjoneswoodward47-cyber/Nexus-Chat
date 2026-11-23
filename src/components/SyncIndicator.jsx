@@ -1,16 +1,14 @@
 import { useSyncStatus } from '../hooks/useSyncStatus'
+import { getVisibleSyncKeys } from '../lib/syncStatus'
 
 const SYNC_LABELS = {
   contacts: 'Syncing contacts…',
-  chat: 'Syncing messages…',
-  chats: 'Syncing chats…',
-  realtime: 'Updating…',
 }
 
 // Several keys are usually in flight at once (the sidebar refetches the chat list
 // whenever a conversation refetches). Report the most specific one so the label
 // is deterministic instead of depending on which request happened to start first.
-const SYNC_PRIORITY = ['chat', 'contacts', 'chats', 'realtime']
+const SYNC_PRIORITY = ['contacts']
 
 // Single, consistent spinner used by every sync surface (global indicator, chat
 // page, sidebar, contacts) so the loading language stays uniform across the app.
@@ -28,9 +26,10 @@ export function SyncSpinner({ className = 'h-4 w-4', label = 'Loading' }) {
 // fixed indeterminate bar above the header plus a floating, click-through pill.
 // Neither element participates in layout, so it never causes a layout shift.
 export default function SyncIndicator() {
-  const { syncing, keys } = useSyncStatus()
-  if (!syncing) return null
-  const activeKey = SYNC_PRIORITY.find((key) => keys.includes(key)) || keys[0]
+  const { keys } = useSyncStatus()
+  const visibleKeys = getVisibleSyncKeys(keys)
+  if (!visibleKeys.length) return null
+  const activeKey = SYNC_PRIORITY.find((key) => visibleKeys.includes(key)) || visibleKeys[0]
   const label = SYNC_LABELS[activeKey] || 'Syncing…'
   return (
     <>

@@ -1,11 +1,11 @@
-// Framework-agnostic store that tracks in-flight data synchronization so a single
-// shared indicator can reflect contact syncing, chat/content loading, and realtime
-// updates. Counts are reference-counted per key so overlapping requests never clear
-// the indicator before the last one settles.
+// Framework-agnostic store for in-flight data synchronization. Message fetches and
+// realtime updates are tracked for coordination and timing, but stay silent in the UI.
+// Counts are reference-counted per key so overlapping requests never clear a key early.
 
 const activeCounts = new Map()
 const listeners = new Set()
 let snapshot = []
+const SILENT_SYNC_KEYS = new Set(['chat', 'chats', 'realtime'])
 
 // Emitted on `window` after every tracked sync operation settles, carrying its
 // duration. Lets the app (and the performance harness) measure the real sync
@@ -34,6 +34,10 @@ export function getSyncSnapshot() {
   return snapshot
 }
 
+export function getVisibleSyncKeys(keys) {
+  return keys.filter((key) => !SILENT_SYNC_KEYS.has(key))
+}
+
 export function subscribeToSync(listener) {
   listeners.add(listener)
   return () => listeners.delete(listener)
@@ -54,8 +58,7 @@ export function trackSync(key) {
   }
 }
 
-// Runs `operation` while the indicator is active for the whole duration, and
-// reports how long the sync actually took.
+// Runs `operation` while the key is tracked and reports the sync duration.
 export async function withSync(key, operation) {
   const release = trackSync(key)
   const started = nowMs()
@@ -63,11 +66,10 @@ export async function withSync(key, operation) {
     return await operation()
   } finally {
     const elapsed = nowMs() - started
-    // Keep the indicator on screen long enough to be perceivable on fast
-    // devices and Supabase responses. This prevents loading states from flashing
-    // or disappearing before the browser can paint them.
+    // Visible sync states should not flash on fast responses. Silent message
+    // syncs skip this delay so tracking does not slow down delivery.
     const minimumMs = 300
-    if (elapsed < minimumMs) {
+    if (!SILENT_SYNC_KEYS.has(key) && elapsed < minimumMs) {
       await new Promise((resolve) => setTimeout(resolve, minimumMs - elapsed))
     }
     release()

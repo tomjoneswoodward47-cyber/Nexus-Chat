@@ -540,3 +540,24 @@ test('the call UI renders both video surfaces and the camera control', () => {
   assert.ok(chatView.includes('startCall(true)'))
   assert.ok(chatView.includes('Start video call'))
 })
+
+test('speakerphone routing is available before acceptance and registered on both native platforms', () => {
+  const overlay = sourceOf('../src/components/chat/VoiceCallOverlay.jsx')
+  const speakerControl = overlay.indexOf('{speakerphoneSupported && (')
+  const connectedControls = overlay.indexOf('{inCall && (')
+  assert.ok(speakerControl >= 0 && speakerControl < connectedControls)
+  assert.ok(overlay.includes('Switch to loudspeaker'))
+  assert.ok(overlay.includes('Switch to earpiece'))
+
+  const context = sourceOf('../src/lib/CallContext.jsx')
+  assert.ok((context.match(/speakerphone: false/g) || []).length >= 2)
+
+  const android = sourceOf('../android/app/src/main/java/com/nexus/chat/app/MainActivity.java')
+  assert.ok(android.includes('registerPlugin(CallAudioRoutePlugin.class)'))
+  assert.ok(sourceOf('../android/app/src/main/java/com/nexus/chat/app/CallAudioRoutePlugin.java').includes('setSpeakerphoneOn'))
+
+  const iosController = sourceOf('../ios/App/App/BridgeViewController.swift')
+  assert.ok(iosController.includes('registerPluginInstance(CallAudioRoutePlugin())'))
+  assert.ok(sourceOf('../ios/App/App/CallAudioRoutePlugin.swift').includes('overrideOutputAudioPort'))
+  assert.ok(sourceOf('../ios/App/App.xcodeproj/project.pbxproj').includes('CallAudioRoutePlugin.swift in Sources'))
+})

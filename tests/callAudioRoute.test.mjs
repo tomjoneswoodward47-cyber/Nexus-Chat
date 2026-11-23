@@ -9,13 +9,14 @@ import {
 test('speakerphone routing delegates to the native plugin', async () => {
   const previous = globalThis.Capacitor
   const calls = []
+  const nativePlugin = {
+    async setSpeakerphone(options) { calls.push(['setSpeakerphone', options]) },
+    async reset() { calls.push(['reset']) },
+  }
   globalThis.Capacitor = {
-    Plugins: {
-      CallAudioRoute: {
-        async setSpeakerphone(options) { calls.push(['setSpeakerphone', options]) },
-        async reset() { calls.push(['reset']) },
-      },
-    },
+    isNativePlatform: () => true,
+    isPluginAvailable: (name) => name === 'CallAudioRoute',
+    registerPlugin: (name) => name === 'CallAudioRoute' ? nativePlugin : null,
   }
 
   try {
@@ -34,7 +35,10 @@ test('speakerphone routing delegates to the native plugin', async () => {
 
 test('unsupported platforms fail explicitly instead of pretending to change routes', async () => {
   const previous = globalThis.Capacitor
-  delete globalThis.Capacitor
+  globalThis.Capacitor = {
+    isNativePlatform: () => false,
+    isPluginAvailable: () => false,
+  }
   try {
     assert.equal(isCallAudioRouteAvailable(), false)
     await assert.rejects(setCallSpeakerphone(true), /not available on this device/)

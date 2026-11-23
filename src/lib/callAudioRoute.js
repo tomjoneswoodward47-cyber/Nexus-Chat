@@ -1,7 +1,22 @@
 const PLUGIN_NAME = 'CallAudioRoute'
+let cachedPlugin
+let cachedCapacitor
 
 function plugin() {
-  return globalThis.Capacitor?.Plugins?.[PLUGIN_NAME] || null
+  const capacitor = globalThis.Capacitor
+  if (!capacitor?.isNativePlatform?.() || !capacitor.isPluginAvailable?.(PLUGIN_NAME)) return null
+  if (cachedPlugin && cachedCapacitor === capacitor) return cachedPlugin
+
+  const existingPlugin = capacitor.Plugins?.[PLUGIN_NAME]
+  if (existingPlugin) {
+    cachedPlugin = existingPlugin
+  } else if (typeof capacitor.registerPlugin === 'function') {
+    cachedPlugin = capacitor.registerPlugin(PLUGIN_NAME)
+  } else {
+    return null
+  }
+  cachedCapacitor = capacitor
+  return cachedPlugin || null
 }
 
 export function isCallAudioRouteAvailable() {

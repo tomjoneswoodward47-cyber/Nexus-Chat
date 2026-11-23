@@ -8,8 +8,10 @@ import pg from 'pg'
 
 const { Pool } = pg
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-const migrationFile = '20261123090121_workflow_session_management.sql'
-const migrationVersion = migrationFile.slice(0, 14)
+const migrationFiles = [
+  '20261123090121_workflow_session_management.sql',
+  '20261123103000_workflow_cli_handoff_dispatch.sql',
+]
 
 function readEnvFile(fileName) {
   const filePath = path.join(root, fileName)
@@ -65,68 +67,118 @@ function digest(value) {
   return createHash('sha256').update(value).digest('hex')
 }
 
-async function applyMigration(client) {
-  const sql = fs.readFileSync(path.join(root, 'supabase', 'migrations', migrationFile), 'utf8').trim()
-  await client.query('begin')
-  try {
-    await client.query("select pg_advisory_xact_lock(hashtext('nexus-chat-supabase-migrations'))")
-    const { rows: historyTable } = await client.query(
-      "select to_regclass('supabase_migrations.schema_migrations') as table_name",
-    )
-    if (!historyTable[0]?.table_name) {
-      throw new Error('Supabase migration history is not initialized on the staging database.')
+async function recordApplicationHistory(client, migrationFile, migrationVersion, sql) {
+  const { rows: ledger } = await client.query(
+    "select to_regclass('public.nexus_schema_migrations') as table_name",
+  )
+  if (!ledger[0]?.table_name) return
+
+  const checksum = digest(sql)
+  const { rows } = await client.query(
+    'select checksum from public.nexus_schema_migrations where version = $1',
+    [migrationVersion],
+  )
+  if (rows.length) {
+    if (rows[0].checksum !== checksum) {
+      throw new Error(`Application migration checksum mismatch for ${migrationFile}.`)
     }
-
-    const { rows: existing } = await client.query(
-      'select version from supabase_migrations.schema_migrations where version = $1',
-      [migrationVersion],
-    )
-    if (existing.length) {
-      const { rows } = await client.query(
-        "select to_regclass('public.workflow_sessions') as sessions, to_regprocedure('public.manage_workflow_session(uuid,text,text,uuid,text,uuid,text,uuid,uuid,text)') as manager",
-      )
-      if (!rows[0]?.sessions || !rows[0]?.manager) {
-        throw new Error('The staging migration history conflicts with the installed workflow schema.')
-      }
-      await client.query('commit')
-      return false
-    }
-
-    const { rows: partial } = await client.query(`
-      select
-        to_regclass('public.workflow_sessions') as sessions,
-        to_regclass('public.workflow_session_roles') as roles,
-        to_regprocedure('public.manage_workflow_session(uuid,text,text,uuid,text,uuid,text,uuid,uuid,text)') as manager
-    `)
-    if (partial[0]?.sessions || partial[0]?.roles || partial[0]?.manager) {
-      throw new Error('Workflow objects exist without a matching migration history record; refusing to reapply.')
-    }
-
-    await client.query(sql)
-    await client.query(
-      `insert into supabase_migrations.schema_migrations (version, name, statements)
-       values ($1, $2, $3::text[])`,
-      [migrationVersion, migrationFile.slice(15, -4), [sql]],
-    )
-
-    const { rows: checks } = await client.query(`
-      select
-        to_regclass('public.workflow_sessions') is not null as sessions,
-        to_regclass('public.workflow_session_roles') is not null as roles,
-        to_regclass('public.workflow_session_approvals') is not null as approvals,
-        to_regclass('public.workflow_session_handoffs') is not null as handoffs,
-        to_regclass('public.workflow_cli_sessions') is not null as cli_sessions,
-        to_regclass('public.workflow_session_audit') is not null as audit,
-        to_regprocedure('public.manage_workflow_session(uuid,text,text,uuid,text,uuid,text,uuid,uuid,text)') is not null as manager,
-        coalesce((select relrowsecurity from pg_class where oid = 'public.workflow_sessions'::regclass), false) as rls
-    `)
-    assert.ok(Object.values(checks[0]).every(Boolean), 'Migration post-conditions failed.')
-    await client.query('commit')
-    return true
-  } catch (error) {
-    try { await client.query('rollback') } catch { /* preserve the migration failure */ }
-    throw error
+    return
   }
+  await client.query(
+    `insert into public.nexus_schema_migrations (version, name, checksum)
+     values ($1, $2, $3)`,
+    [migrationVersion, migrationFile.slice(15, -4), checksum],
+  )
+}
+
+async function applyMigration(client) {
+  const applied = []
+  for (const migrationFile of migrationFiles) {
+    const migrationVersion = migrationFile.slice(0, 14)
+    const sql = fs.readFileSync(path.join(root, 'supabase', 'migrations', migrationFile), 'utf8').trim()
+    await client.query('begin')
+    try {
+      await client.query("select pg_advisory_xact_lock(hashtext('nexus-chat-supabase-migrations'))")
+      const { rows: historyTable } = await client.query(
+        "select to_regclass('supabase_migrations.schema_migrations') as table_name",
+      )
+      if (!historyTable[0]?.table_name) {
+        throw new Error('Supabase migration history is not initialized on the staging database.')
+      }
+
+      const { rows: existing } = await client.query(
+        'select version from supabase_migrations.schema_migrations where version = $1',
+        [migrationVersion],
+      )
+      if (existing.length) {
+        const { rows } = await client.query(`
+          select
+            to_regclass('public.workflow_sessions') is not null as sessions,
+            to_regprocedure('public.manage_workflow_session(uuid,text,text,uuid,text,uuid,text,uuid,uuid,text)') is not null as manager,
+            to_regprocedure('public.issue_workflow_cli_handoff(uuid,uuid,text)') is not null as cli_handoff
+        `)
+        if (!rows[0]?.sessions || !rows[0]?.manager
+          || (migrationFile === migrationFiles[1] && !rows[0]?.cli_handoff)) {
+          throw new Error(`Migration history conflicts with installed objects for ${migrationFile}.`)
+        }
+        await recordApplicationHistory(client, migrationFile, migrationVersion, sql)
+        await client.query('commit')
+        continue
+      }
+
+      if (migrationFile === migrationFiles[0]) {
+        const { rows: partial } = await client.query(`
+          select
+            to_regclass('public.workflow_sessions') as sessions,
+            to_regclass('public.workflow_session_roles') as roles,
+            to_regprocedure('public.manage_workflow_session(uuid,text,text,uuid,text,uuid,text,uuid,uuid,text)') as manager
+        `)
+        if (partial[0]?.sessions || partial[0]?.roles || partial[0]?.manager) {
+          throw new Error('Workflow objects exist without a matching migration history record; refusing to reapply.')
+        }
+      } else {
+        const { rows: dispatchState } = await client.query(`
+          select
+            to_regprocedure('public.manage_workflow_session(uuid,text,text,uuid,text,uuid,text,uuid,uuid,text)') as manager,
+            to_regprocedure('public.manage_workflow_session_legacy(uuid,text,text,uuid,text,uuid,text,uuid,uuid,text)') as legacy,
+            to_regprocedure('public.issue_workflow_cli_handoff(uuid,uuid,text)') as cli_handoff
+        `)
+        if (!dispatchState[0]?.manager || dispatchState[0]?.legacy || dispatchState[0]?.cli_handoff) {
+          throw new Error('The staging workflow schema is not in the expected pre-fix state.')
+        }
+      }
+
+      await client.query(sql)
+      await client.query(
+        `insert into supabase_migrations.schema_migrations (version, name, statements)
+         values ($1, $2, $3::text[])`,
+        [migrationVersion, migrationFile.slice(15, -4), [sql]],
+      )
+      await recordApplicationHistory(client, migrationFile, migrationVersion, sql)
+
+      const { rows: checks } = await client.query(`
+        select
+          to_regclass('public.workflow_sessions') is not null as sessions,
+          to_regclass('public.workflow_session_roles') is not null as roles,
+          to_regclass('public.workflow_session_approvals') is not null as approvals,
+          to_regclass('public.workflow_session_handoffs') is not null as handoffs,
+          to_regclass('public.workflow_cli_sessions') is not null as cli_sessions,
+          to_regclass('public.workflow_session_audit') is not null as audit,
+          to_regprocedure('public.manage_workflow_session(uuid,text,text,uuid,text,uuid,text,uuid,uuid,text)') is not null as manager,
+          to_regprocedure('public.issue_workflow_cli_handoff(uuid,uuid,text)') is not null as cli_handoff,
+          coalesce((select relrowsecurity from pg_class where oid = 'public.workflow_sessions'::regclass), false) as rls
+      `)
+      const postConditions = Object.entries(checks[0])
+        .filter(([name]) => migrationFile === migrationFiles[1] || name !== 'cli_handoff')
+      assert.ok(postConditions.every(([, passed]) => passed), `Post-conditions failed for ${migrationFile}.`)
+      await client.query('commit')
+      applied.push(migrationFile)
+    } catch (error) {
+      try { await client.query('rollback') } catch { /* preserve the migration failure */ }
+      throw error
+    }
+  }
+  return applied
 }
 
 async function runDatabaseLifecycleTests(client) {
@@ -355,9 +407,10 @@ async function main() {
     const client = await pool.connect()
     try {
       const applied = await applyMigration(client)
-      console.log(applied
-        ? `APPLIED  ${migrationFile} (staging)`
-        : `ALREADY APPLIED  ${migrationFile} (staging)`)
+      for (const migration of applied) console.log(`APPLIED  ${migration} (staging)`)
+      for (const migration of migrationFiles.filter((file) => !applied.includes(file))) {
+        console.log(`ALREADY APPLIED  ${migration} (staging)`)
+      }
       await runDatabaseLifecycleTests(client)
     } finally {
       client.release()

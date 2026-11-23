@@ -949,5 +949,6 @@ grant execute on function public.list_member_profiles(uuid[]) to authenticated, 
 -- ===========================================================================
 -- Workflow session management
 -- Apply supabase/migrations/20261123090121_workflow_session_management.sql
--- after this base schema. It adds server-only QA/vault roles, expiring vault
+-- and supabase/migrations/20261123103000_workflow_cli_handoff_dispatch.sql
+-- after this base schema. They add server-only QA/vault roles, expiring vault
 -- approvals, isolated workflow sessions, one-time CLI handoffs, and audit events.

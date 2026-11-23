@@ -208,6 +208,7 @@ export async function redeemWorkflowCliHandoff({ baseUrl, code, fetchImpl = fetc
 
 async function authorizeVaultCli(rootDir) {
   const baseUrl = resolveWorkflowApiUrl(rootDir)
+  console.log(`[credentials] Open ${baseUrl}/workflow-cli-handoff in a signed-in browser and create a code.`)
   const code = await promptHandoffCode()
   return redeemWorkflowCliHandoff({ baseUrl, code })
 }

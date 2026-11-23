@@ -57,7 +57,7 @@ HttpOnly and calls these routes:
 
 The `qa` and `vault_operator` roles are server-managed. An admin grants or
 revokes them through the API helper; an operator cannot grant a role to themself.
-The The encrypted credential vault remains local. A vault operator can issue a
+The encrypted credential vault remains local. A vault operator can issue a
 single-use, 256-bit CLI handoff from [`/workflow-cli-handoff`](../src/pages/WorkflowCliHandoff.jsx)
 while an approved vault session and recent AAL2 proof are active. The code is
 SHA-256 hashed in the database, expires after one minute, and can be redeemed
@@ -70,13 +70,15 @@ operations fail closed when no valid handoff is available.
 
 ## Staging validation and deployment
 
-The migration is
-[`20261123090121_workflow_session_management.sql`](../supabase/migrations/20261123090121_workflow_session_management.sql).
+The workflow schema is introduced by
+[`20261123090121_workflow_session_management.sql`](../supabase/migrations/20261123090121_workflow_session_management.sql)
+and completed by
+[`20261123103000_workflow_cli_handoff_dispatch.sql`](../supabase/migrations/20261123103000_workflow_cli_handoff_dispatch.sql).
 Run `node scripts/staging-workflow-sessions.mjs --confirm-staging` to apply
-only this migration to the configured isolated staging database, record it in
-Supabase migration history, and run database-backed lifecycle tests inside a
-rolled-back transaction. The command requires an explicit staging flag and
-rejects non-Supabase database hosts.
+only these workflow migrations to the configured isolated staging database,
+record them in Supabase migration history, and run database-backed lifecycle
+tests inside a rolled-back transaction. The command requires an explicit
+staging flag and rejects non-Supabase database hosts.
 
 Set `WORKFLOW_SESSION_API_URL` in the local environment to the authorized app
 origin before using the credential CLI. To sync runtime values for staging,
@@ -94,3 +96,18 @@ arguments, Vercel logs, or audit details.
 Appwrite-authenticated users cannot use these workflows: privileged session
 operations require a verified Supabase token with AAL2, which Appwrite does not
 provide.
+
+## Validation record
+
+On 2026-11-23, the two workflow migrations were applied to the confirmed
+isolated staging database. Database-backed lifecycle checks passed for QA role
+enforcement, session owner/auth-session isolation, expiry, owner termination,
+separate-admin vault approval and one-time consumption, role revocation,
+single-use CLI handoff/redeem/validation, audit persistence, and table/RPC
+privileges. Test identities and lifecycle rows were rolled back.
+
+`npm run test:workflow-sessions` passed all 25 tests; `npm run db:verify`,
+`npm run lint`, and `npm run build` passed. The build reports the existing
+large face-detection chunk warning. The Vercel Preview environment sync also
+completed after its staging-project dry run; no Production environment or
+database was changed. A new Preview deployment was not started.

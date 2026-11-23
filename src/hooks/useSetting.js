@@ -1,1 +1,1 @@
-export { useSetting } from '../lib/SettingsContext.jsx'
+export { useSetting } from '../lib/settingsContextState.jsx'

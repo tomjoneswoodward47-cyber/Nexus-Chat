@@ -2,7 +2,7 @@ import ChatButton from '../components/chat/ChatButton'
 import { useState, useEffect } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Eye, EyeOff } from 'lucide-react'
-import { useAuth } from '../lib/AuthContext'
+import { useAuth } from '../lib/authContextState'
 import AuthShell from '../components/AuthShell'
 
 export default function Register() {
@@ -98,8 +98,9 @@ export default function Register() {
             </div>
             <div className="grid gap-4 sm:grid-cols-2">
               <div>
-                <label className={`mb-2 block text-sm font-medium ${themeClasses.muted}`}>First name</label>
+                <label htmlFor="first-name" className={`mb-2 block text-sm font-medium ${themeClasses.muted}`}>First name</label>
                 <input
+                  id="first-name"
                   type="text"
                   value={firstName}
                   onChange={(e) => setFirstName(e.target.value)}
@@ -109,8 +110,9 @@ export default function Register() {
                 />
               </div>
               <div>
-                <label className={`mb-2 block text-sm font-medium ${themeClasses.muted}`}>Last name</label>
+                <label htmlFor="last-name" className={`mb-2 block text-sm font-medium ${themeClasses.muted}`}>Last name</label>
                 <input
+                  id="last-name"
                   type="text"
                   value={lastName}
                   onChange={(e) => setLastName(e.target.value)}

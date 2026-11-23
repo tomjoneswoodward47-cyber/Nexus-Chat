@@ -10,7 +10,7 @@ import {
   ShieldCheckIcon,
   UserPlusIcon,
 } from '@heroicons/react/24/solid'
-import { useAuth } from '../lib/AuthContext'
+import { useAuth } from '../lib/authContextState'
 
 // Public entry points for visitors who are not signed in: branding home, the
 // download surface itself, and the two account entry points.

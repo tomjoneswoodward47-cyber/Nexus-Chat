@@ -87,6 +87,7 @@ export default defineConfig(({ mode }) => {
             if (id.includes('react-hook-form') || id.includes('@hookform') || id.includes('zod') || id.includes('input-otp')) return 'forms'
             if (id.includes('date-fns') || id.includes('class-variance-authority') || id.includes('clsx') || id.includes('tailwind-merge')) return 'util'
             if (id.includes('@radix-ui')) return 'radix'
+            if (id.includes('@emoji-mart') || id.includes('emoji-mart')) return 'emoji'
             // Heavy, feature-specific libraries get their own chunks so a screen
             // that needs them does not inflate the entry bundle or first paint.
             if (id.includes('@vladmandic/face-api')) return 'face'

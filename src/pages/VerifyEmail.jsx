@@ -2,7 +2,7 @@ import ChatButton from '../components/chat/ChatButton'
 import { useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import AuthShell from '../components/AuthShell'
-import { useAuth } from '../lib/AuthContext'
+import { useAuth } from '../lib/authContextState'
 
 const PENDING_EMAIL_KEY = 'nexus-pending-verification-email'
 const PENDING_PURPOSE_KEY = 'nexus-pending-verification-purpose'

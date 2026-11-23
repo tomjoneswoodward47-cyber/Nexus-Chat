@@ -3,7 +3,7 @@
 ## Overview
 Nexus Chat is a modern messaging and community experience built with React, Vite, Tailwind CSS, and a Supabase-ready persistence layer. The app now combines a polished landing experience, secure member authentication, a protected chat shell, and a private messaging hub.
 
-## Current Status (2026-07-14)
+## Current Status (2026-11-23)
 - ✅ Reworked the app from a mock preview into a branded multi-page experience
 - ✅ Added a public landing page with animated branding, theme switching, and stronger download CTA elements
 - ✅ Implemented polished auth routes for login, registration, password recovery, and reset flows
@@ -31,6 +31,11 @@ Nexus Chat is a modern messaging and community experience built with React, Vite
 - ✅ Added "oily blue" gradient style to Nexus wording
 - ✅ Added Corel Draw-style artistic text effects (bold weight, letter spacing, text shadow)
 - ✅ Ensured all components use the unified theme system
+- ✅ Supabase Auth uses native accounts plus 4-digit server-issued email codes for signup, sign-in, and recovery
+- ✅ Real-time chat, encrypted text/file attachments, calls, feeds, moderation, and identity-review flows are implemented
+- ✅ Identity verification includes device-side face detection, quality hints, confidence cascading, and live blink/movement liveness checks
+- ✅ ESLint and project-rule validation pass with zero warnings
+- ✅ Face detection and emoji assets are split into independently lazy-loaded production chunks
 
 ## Main Experience Areas
 - Landing and auth: [src/pages/AuthLanding.jsx](src/pages/AuthLanding.jsx), [src/pages/Login.jsx](src/pages/Login.jsx), [src/pages/Register.jsx](src/pages/Register.jsx), [src/pages/ForgotPassword.jsx](src/pages/ForgotPassword.jsx), [src/pages/ResetPassword.jsx](src/pages/ResetPassword.jsx), [src/components/AuthShell.jsx](src/components/AuthShell.jsx)
@@ -40,7 +45,7 @@ Nexus Chat is a modern messaging and community experience built with React, Vite
 - Visual system and branding: [src/index.css](src/index.css), [index.html](index.html), [public/manifest.webmanifest](public/manifest.webmanifest)
 
 ## Key Implementation Notes
-- The app uses a hybrid persistence strategy: Supabase is the preferred backend for member accounts, while localStorage remains a fallback for local development and offline resilience.
+- Supabase is the production auth, database, storage, and realtime provider. `VITE_AUTH_PROVIDER=supabase` remains mandatory until every enabled surface is migrated.
 - The theme system is persistent via localStorage and applies across the public and authenticated experience.
 - The UI uses CSS-driven animations instead of package-heavy motion libraries for stability.
 - Supabase schema is maintained as versioned migrations under [supabase/migrations](supabase/migrations); database changes are applied only with the explicit operator CLI, never during a web build.

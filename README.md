@@ -11,7 +11,23 @@ A privacy-first real-time chat app.
 
 ## Authentication setup
 
-Supabase Auth handles account credentials and password recovery. Follow [the Supabase Auth and Resend setup guide](docs/supabase-auth-setup.md) before deploying the auth migration.
+Supabase handles account credentials and password recovery. Signup, sign-in, and recovery
+use native server-issued 4-digit email codes with HMAC-only code storage. Follow
+[the Supabase Auth and Resend setup guide](docs/supabase-auth-setup.md) before deploying
+the auth migration.
+
+## Validation
+
+```sh
+npm run lint
+node --test tests/*.test.mjs
+npm run build
+npm run verify:live
+npm run audit:responsive
+```
+
+Additional focused suites cover notifications, E2EE, face detection, live credentials,
+storage, schema, identity review, and chat performance.
 
 ## Vercel environment variables
 

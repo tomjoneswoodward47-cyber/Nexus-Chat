@@ -2,7 +2,7 @@ import ChatButton from '../components/chat/ChatButton'
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import AuthShell from '../components/AuthShell'
-import { useAuth } from '../lib/AuthContext'
+import { useAuth } from '../lib/authContextState'
 
 export default function ForgotPassword() {
   const [email, setEmail] = useState('')
@@ -26,7 +26,7 @@ export default function ForgotPassword() {
       } catch {
         // Route state carries the recovery email for this visit.
       }
-      navigate('/verify-email?purpose=recovery', {
+      navigate('/verify-email', {
         replace: true,
         state: { email: email.trim().toLowerCase(), purpose: 'recovery' },
       })
@@ -56,7 +56,7 @@ export default function ForgotPassword() {
               placeholder="you@example.com"
             />
           </div>
-          {error && <p className="text-center text-sm text-destructive">{error}</p>}
+          {error && <p role="alert" className="text-center text-sm text-destructive">{error}</p>}
           <ChatButton
             type="submit"
             disabled={loading}

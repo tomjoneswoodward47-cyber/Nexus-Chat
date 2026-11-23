@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { useAuth } from '../lib/AuthContext'
+import { useAuth } from '../lib/authContextState'
 import { supabase } from '../lib/supabase'
 import { appwriteData, isAppwriteAuthEnabled } from '../lib/appwrite'
 import Header from '../components/Header'

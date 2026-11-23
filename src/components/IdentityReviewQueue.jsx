@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { sendIdentityReviewEmail } from '../lib/supabase'
 import { appwriteData, isAppwriteAuthEnabled } from '../lib/appwrite'
-import { clearVerificationBadgeCache } from './chat/VerificationBadge'
+import { clearVerificationBadgeCache } from './chat/verificationBadgeState'
 
 export default function IdentityReviewQueue() {
   const [rows, setRows] = useState([])

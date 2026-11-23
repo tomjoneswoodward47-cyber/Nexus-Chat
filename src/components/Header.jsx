@@ -2,7 +2,7 @@ import { SunIcon, MoonIcon } from '@heroicons/react/24/solid'
 import { Link, useNavigate } from 'react-router-dom'
 import { useEffect, useState } from 'react'
 import { useTheme } from '../hooks/useTheme'
-import { useAuth } from '../lib/AuthContext'
+import { useAuth } from '../lib/authContextState'
 import Avatar from './chat/Avatar'
 
 function randomChoice(arr) {

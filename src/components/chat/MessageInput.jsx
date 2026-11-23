@@ -6,7 +6,7 @@ import VoiceNoteDialog from './VoiceNoteDialog'
 import ChatButton from './ChatButton'
 import { uploadChatFile, ATTACHMENT_ACCEPT } from '../../lib/storageManager'
 import { extractWaveformPeaks } from '../../lib/audioWaveform'
-import { useAuth } from '../../lib/AuthContext'
+import { useAuth } from '../../lib/authContextState'
 
 // The emoji set is a sizeable payload only needed once the picker is opened, so
 // it is fetched on demand instead of loading with every conversation.

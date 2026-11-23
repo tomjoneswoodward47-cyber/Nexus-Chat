@@ -1,5 +1,5 @@
 import { Navigate } from 'react-router-dom'
-import { useAuth } from '../lib/AuthContext'
+import { useAuth } from '../lib/authContextState'
 
 export default function ProtectedRoute({ children }) {
   const { user, loading } = useAuth()

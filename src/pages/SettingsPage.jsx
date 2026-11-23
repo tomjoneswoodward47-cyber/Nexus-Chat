@@ -9,7 +9,7 @@ import VerificationSettings from '../components/chat/settings/VerificationSettin
 import AccountSettings from '../components/chat/settings/AccountSettings'
 import Avatar from '../components/chat/Avatar'
 import VerificationBadge from '../components/chat/VerificationBadge'
-import { useAuth } from '../lib/AuthContext'
+import { useAuth } from '../lib/authContextState'
 import { ChevronRight, ArrowLeft, Bell, Database, HardDrive, LogOut, Palette, ScrollText, ShieldCheck, Trash2, UserCircle } from 'lucide-react'
 import { useNavigate, useLocation } from 'react-router-dom'
 

@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import ChatView from '../components/chat/ChatView'
 import { SyncSpinner } from '../components/SyncIndicator'
 import { getChatById } from '../lib/persistence'
-import { useAuth } from '../lib/AuthContext'
+import { useAuth } from '../lib/authContextState'
 
 export default function ChatPage() {
   const { chatId } = useParams()

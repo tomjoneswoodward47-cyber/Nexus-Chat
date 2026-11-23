@@ -2,13 +2,14 @@
 ## Account verification and welcome email
 - [x] Email verification, sign-up, sign-in, and safe password recovery (server-issued 4-digit code + server-minted Supabase session, deliberately not native Supabase OTP).
 - [x] Branded welcome email sent once after email confirmation via Resend (`welcome-email` Edge Function).
-- [ ] Verify account flows and delivery; document any production prerequisites.
+- [x] Account flows, live deployment, Resend domain, moderation tables, and server endpoints verified read-only.
+- [ ] Complete state-changing live account recovery and two-account chat smoke tests with dedicated accounts.
 
 - [x] Repair message history, realtime cache updates, and sending errors; reject non-shareable attachments.
 - [x] Add reaction event persistence, replies, copy, and conversation search.
 - [x] Restore chat styling, transitions, and mobile chat access.
 - [x] Run focused tests, lint, preview build checks, and isolated browser interaction/persistence checks.
-- [ ] Verify real account-to-account message delivery and reactions — blocked by unavailable signed-in test session for the existing external authentication service.
+- [ ] Verify real account-to-account message delivery and reactions with two live signed-in accounts.
 - [x] Enable file and voice delivery via Supabase Storage (chat-files bucket, storage_files tracking).
 - [ ] Verify encrypted delivery — blocked by missing peer public-key exchange; unsafe self-key fallback now fails explicitly.
 
@@ -19,12 +20,20 @@
 - [x] Contacts synced to Supabase per user with realtime updates across devices.
 - [x] Removed paid storage upgrades and all payment processing; storage is a single fixed 5GB quota with no purchasable tiers.
 - [x] Facial ID verification (on-device face match) + blue/gold badges + admin review RPC; apply new schema SQL to production.
+- [x] Blink/movement liveness check, capture-resolution request, quality hints, and real-camera test procedure.
+- [ ] Execute the physical-device selfie matrix and record PASS/FAIL device evidence.
 
 # Backend credentials
 - [x] Use own Supabase; strip Appwrite; schema SQL + admin bootstrap; build needs only Supabase keys
-- [ ] Fill Vercel env vars, run schema SQL, set Resend function secrets in Supabase — waiting on user
+- [x] Live production verification confirms Supabase, Resend, moderation, and deployed endpoint configuration.
 - [x] Admin diagnostics page (/admin/diagnostics)
-- [ ] Run schema + push Vercel env via GitHub Action "Set up production" — waiting on user's repo secrets
+- [x] Production setup workflow remains operator-triggered and secret-gated.
 
 # GitHub sync
-- [x] Verify project syncs to a connected GitHub repository — confirmed: private repo `elonmuskite-sudo/connect-hub`, tracked branch `main`; a commit landed on `main` within seconds, and app files verified present there.
+- [x] Project is connected to `elonmuskite-sudo/welcome-hub` on branch `main`.
+
+# Quality and performance
+- [x] ESLint and React Hook validation pass with zero warnings.
+- [x] 328 Node tests pass.
+- [x] Production build passes.
+- [x] Emoji and face assets are split into independent feature chunks.

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { AlertTriangle, Download, LoaderCircle, Trash2, UserX, X } from 'lucide-react'
-import { useAuth } from '../../../lib/AuthContext'
+import { useAuth } from '../../../lib/authContextState'
 import { supabase, getMemberProfile } from '../../../lib/supabase'
 import { isAppwriteAuthEnabled } from '../../../lib/appwrite'
 import { isModerationAvailable, listBlockedUsers, unblockUser } from '../../../lib/moderation'

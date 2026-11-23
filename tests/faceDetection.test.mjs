@@ -8,6 +8,7 @@ import {
   qualityHint,
   relightFrame,
   runDetectionPasses,
+  eyeAspectRatio,
 } from '../src/lib/faceDetection.js'
 
 // ---- Synthetic frames -----------------------------------------------------
@@ -224,6 +225,22 @@ test('runDetectionPasses: reports every attempt when no face is present', async 
   assert.equal(outcome.attempts.length, withRelit.length * SSD_PASSES.length)
   assert.ok(outcome.attempts.every((a) => a.found === false && a.score === null))
   assert.equal(faceapi.calls.length, withRelit.length * SSD_PASSES.length)
+})
+
+test('eyeAspectRatio: open eyes score higher than closed eyes', () => {
+  const open = Array.from({ length: 68 }, () => ({ x: 0, y: 0 }))
+  for (const [index, x, y] of [
+    [36, 0, 0], [37, 1, -2], [38, 3, -2], [39, 4, 0], [40, 3, 2], [41, 1, 2],
+    [42, 6, 0], [43, 7, -2], [44, 9, -2], [45, 10, 0], [46, 9, 2], [47, 7, 2],
+  ]) { open[index] = { x, y } }
+  const closed = open.map((position, index) => ({
+    x: position.x,
+    y: index === 37 || index === 40 || index === 43 || index === 46 ? position.y * 0.15 : position.y,
+  }))
+  const openScore = eyeAspectRatio({ getPositions: () => open })
+  const closedScore = eyeAspectRatio({ getPositions: () => closed })
+  assert.ok(openScore > closedScore)
+  assert.ok(openScore > 0.22)
 })
 
 // ---- Component wiring -----------------------------------------------------

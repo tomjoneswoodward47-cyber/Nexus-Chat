@@ -203,6 +203,83 @@ export async function runDetectionPasses(faceapi, inputs, passes = SSD_PASSES) {
   return { result: null, attempts }
 }
 
+export function eyeAspectRatio(landmarks) {
+  const positions = landmarks?.getPositions?.()
+  if (!positions || positions.length < 68) return null
+  const eyeRatio = (points) => {
+    const p = points.map((index) => positions[index])
+    const verticalOne = Math.hypot(p[1].x - p[5].x, p[1].y - p[5].y)
+    const verticalTwo = Math.hypot(p[2].x - p[4].x, p[2].y - p[4].y)
+    const horizontal = Math.hypot(p[0].x - p[3].x, p[0].y - p[3].y)
+    return horizontal ? (verticalOne + verticalTwo) / (2 * horizontal) : 0
+  }
+  const left = eyeRatio([36, 37, 38, 39, 40, 41])
+  const right = eyeRatio([42, 43, 44, 45, 46, 47])
+  return (left + right) / 2
+}
+
+function sampleLiveFace(faceapi, video) {
+  if (typeof document === 'undefined') return Promise.resolve(null)
+  const canvas = document.createElement('canvas')
+  canvas.width = video.videoWidth
+  canvas.height = video.videoHeight
+  const context = canvas.getContext('2d', { willReadFrequently: true })
+  if (!canvas.width || !canvas.height) return Promise.resolve(null)
+  context.drawImage(video, 0, 0, canvas.width, canvas.height)
+  return faceapi
+    .detectSingleFace(canvas, new faceapi.SsdMobilenetv1Options({ inputSize: 512, minConfidence: 0.25 }))
+    .withFaceLandmarks()
+    .withFaceDescriptor()
+}
+
+export async function runLivenessCheck(faceapi, video, options = {}) {
+  const sampleCount = options.sampleCount || 7
+  const intervalMs = options.intervalMs || 180
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+  const samples = []
+
+  for (let index = 0; index < sampleCount; index += 1) {
+    const result = await sampleLiveFace(faceapi, video)
+    if (result) {
+      const ear = eyeAspectRatio(result.landmarks)
+      const box = result.detection?.box
+      samples.push({
+        ear,
+        descriptor: result.descriptor,
+        centerX: box ? box.x + box.width / 2 : null,
+        centerY: box ? box.y + box.height / 2 : null,
+      })
+    }
+    if (index < sampleCount - 1) await wait(intervalMs)
+  }
+
+  if (samples.length < 4) {
+    return { passed: false, reason: 'Keep your whole face in frame and look directly at the camera, then try again.' }
+  }
+
+  const earValues = samples.map((sample) => sample.ear).filter((value) => Number.isFinite(value))
+  const blinked = earValues.length >= 4 &&
+    earValues.some((value) => value < 0.22) &&
+    earValues.some((value) => value > 0.28)
+
+  const centers = samples.filter((sample) => Number.isFinite(sample.centerX))
+  let movement = 0
+  if (centers.length >= 2) {
+    const first = centers[0]
+    const last = centers[centers.length - 1]
+    movement = Math.hypot(last.centerX - first.centerX, last.centerY - first.centerY)
+  }
+
+  if (!blinked && movement < 12) {
+    return {
+      passed: false,
+      reason: 'Blink naturally once or move your face slightly while the camera check is running.',
+    }
+  }
+
+  return { passed: true, blinked, movement, samples: samples.length }
+}
+
 // ---- Browser adapters -----------------------------------------------------
 
 function drawScaled(source, maxEdge) {
@@ -266,6 +343,7 @@ export async function detectFace(faceapi, blob) {
   return {
     found: true,
     descriptor: outcome.result.descriptor,
+    landmarks: outcome.result.landmarks,
     score: outcome.score,
     stats,
     input: outcome.input,

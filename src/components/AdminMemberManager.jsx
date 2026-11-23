@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
-import { useAuth } from '../lib/AuthContext'
+import { useAuth } from '../lib/authContextState'
 import { appwriteData, isAppwriteAuthEnabled } from '../lib/appwrite'
-import { clearVerificationBadgeCache } from './chat/VerificationBadge'
+import { clearVerificationBadgeCache } from './chat/verificationBadgeState'
 
 export default function AdminMemberManager() {
   const { user } = useAuth()

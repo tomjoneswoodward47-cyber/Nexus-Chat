@@ -4,7 +4,7 @@ import { MagnifyingGlassIcon, ChatBubbleLeftRightIcon, PhoneIcon, UserPlusIcon, 
 import ChatListItem from './ChatListItem'
 import Avatar from './Avatar'
 import UnsavedContactPrompt from './UnsavedContactPrompt'
-import { useAuth } from '../../lib/AuthContext'
+import { useAuth } from '../../lib/authContextState'
 import { useSyncStatus } from '../../hooks/useSyncStatus'
 import { useNow } from '../../lib/useNow'
 import { SyncSpinner } from '../SyncIndicator'

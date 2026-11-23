@@ -1,7 +1,6 @@
-import { createContext, useContext, useState, useEffect, useMemo, useCallback } from 'react'
-export function isAdminRole(role) {
-  return role === 'admin' || role === 'supabase_admin'
-}
+import { useState, useEffect, useMemo, useCallback } from 'react'
+import { AuthContext } from './authContextState'
+import { formatNexusIdForDisplay, isAdminRole } from './authUtils'
 import { clearAdminSession } from './adminSession'
 import {
   getMemberProfile,
@@ -29,15 +28,6 @@ import {
 import { isE2EEEnabled, provisionE2EEForNewAccount } from './crypto/e2ee'
 import { syncE2EEStatus } from './persistence'
 
-const noopAsync = async () => { throw new Error('Account services are still loading. Please try again.') }
-const DEFAULT_AUTH = {
-  user: null, loading: true, login: noopAsync, logout: async () => {}, register: noopAsync,
-  verifyEmailCode: noopAsync, resendVerificationCode: noopAsync, updateProfile: async () => {},
-  requestPasswordReset: noopAsync, resetPassword: noopAsync, deleteAccount: noopAsync,
-}
-// Reuse one context across hot reloads so the provider and consumers never split
-const AuthContext = globalThis.__nexusAuthContext || (globalThis.__nexusAuthContext = createContext(DEFAULT_AUTH))
-
 function normalizeUser(user) {
   const rawRole = user.role || user.user_role || user.profile_role || 'user'
   return {
@@ -55,21 +45,6 @@ function normalizeUser(user) {
     interests: user.interests || [],
     createdAt: user.created_at || user.createdAt || user.$createdAt
   }
-}
-
-function formatNexusIdForDisplay(raw) {
-  const s = String(raw || '').replace(/\D/g, '')
-  if (s.length >= 2) {
-    let formatted = s.slice(0, 2)
-    if (s.length >= 6) {
-      formatted += '-' + s.slice(2, 6)
-      if (s.length >= 10) {
-        formatted += '-' + s.slice(6, 10)
-      }
-    }
-    return formatted
-  }
-  return s
 }
 
 function generateNexusId() {
@@ -306,8 +281,3 @@ export function AuthProvider({ children }) {
   )
 }
 
-export function useAuth() {
-  return useContext(AuthContext) || DEFAULT_AUTH
-}
-
-export { formatNexusIdForDisplay }

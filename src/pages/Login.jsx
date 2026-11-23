@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react'
 import { Link, useNavigate, useLocation } from 'react-router-dom'
 import { Eye, EyeOff } from 'lucide-react'
-import { useAuth } from '../lib/AuthContext'
+import { useAuth } from '../lib/authContextState'
 import { establishAdminSession } from '../lib/adminSession'
 import ChatButton from '../components/chat/ChatButton'
 import { startSignInEmailCode } from '../lib/supabase'

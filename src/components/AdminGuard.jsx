@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Navigate, useLocation } from 'react-router-dom'
-import { useAuth } from '../lib/AuthContext'
+import { useAuth } from '../lib/authContextState'
 import { supabase } from '../lib/supabase'
 import { isAppwriteAuthEnabled } from '../lib/appwrite'
 import { establishAdminSession } from '../lib/adminSession'

@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import { useNavigate, useLocation } from 'react-router-dom'
-import { useFilteredTabs, getActiveTabFromPath } from './AppBottomNav'
+import { getActiveTabFromPath, useFilteredTabs } from './appBottomNavState'
 
 export default function AppTopNav({ className = '' }) {
   const navigate = useNavigate()

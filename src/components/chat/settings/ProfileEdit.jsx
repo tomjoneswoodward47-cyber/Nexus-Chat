@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from 'react'
-import { useAuth } from '../../../lib/AuthContext'
+import { useAuth } from '../../../lib/authContextState'
 import Avatar from '../Avatar'
 import BioWriter from './BioWriter'
 import { Camera, Copy, Check, Save } from 'lucide-react'

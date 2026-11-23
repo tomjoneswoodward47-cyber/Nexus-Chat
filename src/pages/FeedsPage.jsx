@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from 'react'
+import { lazy, Suspense, useState, useEffect, useCallback, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
   ArrowLeftIcon,
@@ -20,12 +20,12 @@ import {
 import Avatar from '../components/chat/Avatar'
 import FeedTimestamp from '../components/FeedTimestamp'
 import ReportDialog from '../components/ReportDialog'
-import { useAuth } from '../lib/AuthContext'
+import { useAuth } from '../lib/authContextState'
 import { encryptMessage } from '../lib/crypto/e2ee'
 import { useNow } from '../lib/useNow'
 import { blockUser } from '../lib/moderation'
 import { createChat, getChats, sendChatMessage, getContacts, searchUserByNexusId } from '../lib/persistence'
-import UniversalEmojiPicker from '../components/chat/UniversalEmojiPicker'
+const UniversalEmojiPicker = lazy(() => import('../components/chat/UniversalEmojiPicker'))
 import {
   listFeed,
   createFeedPost,
@@ -826,13 +826,15 @@ export default function FeedsPage() {
       )}
 
       {pickerTarget && (
-        <UniversalEmojiPicker
-          onSelect={(emoji) => {
-            if (pickerTarget.kind === 'post') reactToPost(pickerTarget.id, emoji)
-            else reactToComment(pickerTarget.id, emoji)
-          }}
-          onClose={() => setPickerTarget(null)}
-        />
+        <Suspense fallback={<div role="status" aria-label="Loading emoji picker" className="fixed inset-0 z-50" />}>
+          <UniversalEmojiPicker
+            onSelect={(emoji) => {
+              if (pickerTarget.kind === 'post') reactToPost(pickerTarget.id, emoji)
+              else reactToComment(pickerTarget.id, emoji)
+            }}
+            onClose={() => setPickerTarget(null)}
+          />
+        </Suspense>
       )}
 
       {reportTarget && (

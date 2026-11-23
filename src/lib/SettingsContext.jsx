@@ -1,6 +1,5 @@
-import { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react'
-
-const SettingsContext = createContext()
+import { useState, useEffect, useCallback, useMemo } from 'react'
+import { SettingsContext } from './settingsContextState'
 
 function hexToHsl(hex) {
   const m = typeof hex === 'string' && hex.match(/^#([0-9a-f]{6})$/i)
@@ -39,14 +38,17 @@ export function SettingsProvider({ children }) {
     readReceipts: readFromStorage('readReceipts', true),
   }))
 
+  const badgeBlue = settings.badgeBlue
+  const badgeGold = settings.badgeGold
+
   useEffect(() => {
     const root = document.documentElement
-    for (const [key, cssVar] of [['badgeBlue', '--badge-blue'], ['badgeGold', '--badge-gold']]) {
-      const hsl = hexToHsl(settings[key])
+    for (const [value, cssVar] of [[badgeBlue, '--badge-blue'], [badgeGold, '--badge-gold']]) {
+      const hsl = hexToHsl(value)
       if (hsl) root.style.setProperty(cssVar, hsl)
       else root.style.removeProperty(cssVar)
     }
-  }, [settings.badgeBlue, settings.badgeGold])
+  }, [badgeBlue, badgeGold])
 
   useEffect(() => {
     const entries = Object.entries(settings)
@@ -85,21 +87,3 @@ export function SettingsProvider({ children }) {
   )
 }
 
-export function useSettings() {
-  const ctx = useContext(SettingsContext)
-  if (!ctx) {
-    throw new Error('useSettings must be used within SettingsProvider')
-  }
-  return ctx
-}
-
-export function useSetting(key, defaultValue) {
-  const { settings, setSetting } = useSettings()
-  const value = settings[key] !== undefined ? settings[key] : defaultValue
-
-  const setValue = useCallback((v) => {
-    setSetting(key, v)
-  }, [key, setSetting])
-
-  return [value, setValue]
-}

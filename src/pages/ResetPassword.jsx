@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Eye, EyeOff } from 'lucide-react'
 import AuthShell from '../components/AuthShell'
-import { useAuth } from '../lib/AuthContext'
+import { useAuth } from '../lib/authContextState'
 
 export default function ResetPassword() {
   const [password, setPassword] = useState('')
@@ -46,7 +46,7 @@ export default function ResetPassword() {
       <div className="mx-auto w-full max-w-md">
         <form onSubmit={handleSubmit} className="space-y-6">
           <div>
-            <label className={`mb-2 block text-sm font-medium ${themeClasses.muted}`}>
+            <label htmlFor="password" className={`mb-2 block text-sm font-medium ${themeClasses.muted}`}>
               New Password
             </label>
             <div className="relative">
@@ -73,11 +73,12 @@ export default function ResetPassword() {
             </div>
           </div>
           <div>
-            <label className={`mb-2 block text-sm font-medium ${themeClasses.muted}`}>
+            <label htmlFor="confirm-password" className={`mb-2 block text-sm font-medium ${themeClasses.muted}`}>
               Confirm New Password
             </label>
             <div className="relative">
               <input
+                id="confirm-password"
                 type={confirmPasswordVisible ? 'text' : 'password'}
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
@@ -98,7 +99,7 @@ export default function ResetPassword() {
               </ChatButton>
             </div>
           </div>
-          {error && <p className="text-center text-sm text-destructive">{error}</p>}
+          {error && <p role="alert" className="text-center text-sm text-destructive">{error}</p>}
           <ChatButton
             type="submit"
             disabled={loading}

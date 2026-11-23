@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { Camera, IdCard, LoaderCircle, Zap, ShieldCheck } from 'lucide-react'
 import { supabase } from '../../../lib/supabase'
-import { useAuth } from '../../../lib/AuthContext'
+import { useAuth } from '../../../lib/authContextState'
 import { appwriteData, isAppwriteAuthEnabled } from '../../../lib/appwrite'
-import { analyzeBlob, detectFace, qualityHint } from '../../../lib/faceDetection'
+import { analyzeBlob, detectFace, qualityHint, runLivenessCheck } from '../../../lib/faceDetection'
 import VerificationBadge from '../VerificationBadge'
 
 const MODEL_URL = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api/model'
@@ -47,6 +47,7 @@ export default function VerificationSettings() {
   const [selfie, setSelfie] = useState(null)
   const [selfiePreview, setSelfiePreview] = useState('')
   const [selfieHint, setSelfieHint] = useState('')
+  const [livenessStatus, setLivenessStatus] = useState('')
   const [idDoc, setIdDoc] = useState(null)
   const [form, setForm] = useState(EMPTY_FORM)
   const [busy, setBusy] = useState('')
@@ -118,14 +119,31 @@ export default function VerificationSettings() {
     streamRef.current = null
   }
 
-  const capture = () => {
+  const capture = async () => {
     const v = videoRef.current
     if (!v?.videoWidth) return
-    const canvas = document.createElement('canvas')
-    canvas.width = v.videoWidth; canvas.height = v.videoHeight
-    canvas.getContext('2d').drawImage(v, 0, 0)
-    canvas.toBlob((blob) => setSelfie(blob), 'image/jpeg', 0.92)
-    stopCamera()
+    setBusy('Running live face check…')
+    setError('')
+    try {
+      const faceapi = await loadFaceApi()
+      const liveness = await runLivenessCheck(faceapi, v)
+      if (!liveness.passed) {
+        setLivenessStatus('')
+        setError(liveness.reason)
+        return
+      }
+      setLivenessStatus(liveness.blinked ? 'Blink check passed.' : 'Live movement check passed.')
+      const canvas = document.createElement('canvas')
+      canvas.width = v.videoWidth
+      canvas.height = v.videoHeight
+      canvas.getContext('2d').drawImage(v, 0, 0)
+      canvas.toBlob((blob) => setSelfie(blob), 'image/jpeg', 0.92)
+      stopCamera()
+    } catch {
+      setError('The live face check could not complete. Hold the camera steady and try again.')
+    } finally {
+      setBusy('')
+    }
   }
 
   const uploadIdentityFile = async (blob, fileName, mimeType) => {
@@ -268,9 +286,12 @@ export default function VerificationSettings() {
         <>
           <video ref={videoRef} playsInline muted className="w-full max-w-sm rounded-xl bg-muted" />
           <div className="flex gap-2">
-            <button onClick={startCamera} className="rounded-full border border-border px-4 py-2 text-sm">Start camera</button>
-            <button onClick={capture} className="rounded-full bg-primary px-4 py-2 text-sm text-primary-foreground">Capture</button>
+            <button type="button" onClick={startCamera} className="rounded-full border border-border px-4 py-2 text-sm">Start camera</button>
+            <button type="button" onClick={capture} disabled={!!busy} className="rounded-full bg-primary px-4 py-2 text-sm text-primary-foreground disabled:opacity-50">
+              {busy ? 'Checking live face…' : 'Blink or move, then capture'}
+            </button>
           </div>
+          {livenessStatus && <p role="status" className="text-xs text-primary">{livenessStatus}</p>}
         </>
       )}
     </div>

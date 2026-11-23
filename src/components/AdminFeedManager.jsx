@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { PhotoIcon, VideoCameraIcon, XMarkIcon } from '@heroicons/react/24/solid'
-import { useAuth } from '../lib/AuthContext'
+import { useAuth } from '../lib/authContextState'
 import { useNow } from '../lib/useNow'
 import {
   listFeed,

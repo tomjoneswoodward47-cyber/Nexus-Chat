@@ -7,7 +7,7 @@ against Appwrite before it can act for a user in Supabase.
 
 When `VITE_AUTH_PROVIDER=appwrite`, the client uses Appwrite for email/password
 sign-in and OTP password recovery. Email verification is not link-based: signup
-codes are delivered as six-digit OTPs through Resend, never as verification links.
+codes are delivered as four-digit server-issued codes through Resend, never as browser-readable verification state.
 After Appwrite confirms the session, the gateway creates a Supabase Auth identity
 with a random inaccessible password for new accounts, relying on the existing
 auth trigger to create the corresponding member profile. Existing Supabase

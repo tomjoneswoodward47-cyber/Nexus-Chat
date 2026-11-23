@@ -1,6 +1,6 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from './supabase'
-import { useAuth } from './AuthContext'
+import { useAuth } from './authContextState'
 import {
   CALL_EVENTS,
   CALL_KINDS,
@@ -22,6 +22,7 @@ import {
 } from './callEngine'
 import { createNativeTransport, createWebRtcTransport } from './callTransport'
 import { isNativeCallAvailable, nativeCallBridge } from './nativeCallBridge'
+import { CallContext } from './callContextState'
 
 const RING_TIMEOUT_MS = 45000
 const ENDED_DISMISS_MS = 2500
@@ -36,27 +37,6 @@ const RECONNECT_GIVE_UP_MS = 15000
 
 const ENGINE_PREFERENCE = import.meta.env?.VITE_CALL_ENGINE || ''
 
-const INACTIVE_CALL_API = {
-  call: null,
-  isAvailable: false,
-  videoSupported: false,
-  localStream: null,
-  remoteStream: null,
-  initiateCall: async () => {},
-  acceptCall: async () => {},
-  declineCall: () => {},
-  endCall: () => {},
-  toggleMute: () => {},
-  toggleCamera: () => {},
-  startVideo: async () => {},
-}
-
-// Reuse one context across hot reloads so the provider and consumers never split.
-const CallContext = globalThis.__nexusCallContext || (globalThis.__nexusCallContext = createContext(INACTIVE_CALL_API))
-
-export function useCall() {
-  return useContext(CallContext) || INACTIVE_CALL_API
-}
 
 function deniedMessage(kind) {
   return kind === CALL_KINDS.VIDEO

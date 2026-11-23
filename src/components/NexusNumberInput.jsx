@@ -41,4 +41,3 @@ export default function NexusNumberInput({ value, onChange, className, placehold
   )
 }
 
-export { formatSuffixForDisplay as formatNexusIdForInput }

@@ -3,7 +3,7 @@ import Avatar from './Avatar'
 import { Lock } from 'lucide-react'
 import ChatButton from './ChatButton'
 import VerificationBadge from './VerificationBadge'
-import { useAuth } from '../../lib/AuthContext'
+import { useAuth } from '../../lib/authContextState'
 import { chatListPreview, peerIdOf } from '../../lib/chatPreview'
 
 function ChatListItem({ chat, selected, now, onClick }) {

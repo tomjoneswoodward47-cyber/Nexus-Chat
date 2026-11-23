@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { HardDrive, Image, Video, Mic, Music, FileText, Sticker, Trash2, RefreshCw, LoaderCircle } from 'lucide-react'
-import { useAuth } from '../../../lib/AuthContext'
+import { useAuth } from '../../../lib/authContextState'
 import { getStorageUsage, deleteStorageFiles, formatBytes } from '../../../lib/storageManager'
 import ChatButton from '../ChatButton'
 

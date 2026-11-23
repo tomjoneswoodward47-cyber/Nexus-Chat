@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { Phone, PhoneOff, Mic, MicOff, Video, VideoOff } from 'lucide-react'
 import Avatar from './Avatar'
-import { useCall } from '../../lib/CallContext'
+import { useCall } from '../../lib/callContextState'
 import { CALL_KINDS } from '../../lib/callSignaling'
 
 // Calls can run past an hour, so unlike the voice-note timer this includes hours.

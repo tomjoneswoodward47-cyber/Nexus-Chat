@@ -3,12 +3,13 @@ import { useNavigate } from 'react-router-dom'
 import { ChatBubbleLeftIcon, UserGroupIcon, PlusIcon, XMarkIcon, PhoneIcon, UserPlusIcon } from '@heroicons/react/24/solid'
 import Avatar from './Avatar'
 import UnsavedContactPrompt from './UnsavedContactPrompt'
-import { useAuth } from '../../lib/AuthContext'
+import { useAuth } from '../../lib/authContextState'
 import { useSyncStatus } from '../../hooks/useSyncStatus'
 import { SyncSpinner } from '../SyncIndicator'
 import { createChat, getChats, getContacts, addContact, formatNexusId, searchUserByNexusId, isContactSaved } from '../../lib/persistence'
 import { applyNexusIdFormat } from '../../lib/nexusIdFormat'
-import { VerificationBadgeIcon, fetchVerificationBadges, BADGE_REFRESH_EVENT } from './VerificationBadge'
+import VerificationBadgeIcon from './VerificationBadgeIcon'
+import { fetchVerificationBadges, BADGE_REFRESH_EVENT } from './verificationBadgeState'
 
 const nexusDigits = (value) => String(value || '').replace(/\D/g, '')
 

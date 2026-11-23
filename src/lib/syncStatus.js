@@ -62,6 +62,14 @@ export async function withSync(key, operation) {
   try {
     return await operation()
   } finally {
+    const elapsed = nowMs() - started
+    // Keep the indicator on screen long enough to be perceivable on fast
+    // devices and Supabase responses. This prevents loading states from flashing
+    // or disappearing before the browser can paint them.
+    const minimumMs = 300
+    if (elapsed < minimumMs) {
+      await new Promise((resolve) => setTimeout(resolve, minimumMs - elapsed))
+    }
     release()
     recordSyncTiming(key, nowMs() - started)
   }

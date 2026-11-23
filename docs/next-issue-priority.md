@@ -1,153 +1,114 @@
 # Next Issue Priority
 
-**Review date:** 2026-11-22
+**Review date:** 2026-11-23
 **Repository:** `elonmuskite-sudo/welcome-hub`
-**Branch:** `main`
-**Scope:** repository state, automated tests, production build, live read-only verification, responsive browser audit, and existing project backlog
+**Branch:** `main` at `c98a75f`
+**Working tree:** package and schema cleanup in progress
+**Scope:** git history, in-repo issue tracking, Node tests, ESLint, project-rule lint, and code/schema inspection
 
-## Executive Summary
+GitHub issue lookup was not available: `gh` is not installed in this environment. Tracking used for this review is `roadmap.md`, `docs/fix-assessment-report.md`, `docs/camera-device-test-report.md`, `docs/identity-verification-validation.md`, `docs/workflow-sessions.md`, and this file.
 
-The project is healthy at the automated baseline:
+## Baseline that is currently healthy
 
-- Complete Node suite: **327 passed, 0 failed**
-- Production build: **passed**
-- Live read-only verification: **16 passed, 0 skipped**
-- Responsive audit: Chromium 72/72, Chrome 72/72, Edge 72/72; Firefox and WebKit skipped because browser executables are not installed
-- Project-rule lint: **all four rules pass**
-- ESLint: **0 errors, 18 React/Fast Refresh or Hook warnings**
+| Check | Result |
+| --- | --- |
+| `node --test tests/*.test.mjs` | **358 passed, 0 failed** (re-run 2026-11-23) |
+| `npx eslint . --max-warnings 0` | **Passed, 0 warnings** |
+| `node scripts/check-project-rules.mjs` | **All four AGENTS.md rules pass** |
+| Payments, UGC report/block, Supabase auth default, service-role client proxy | **Pass** |
 
-The highest-priority unresolved work is live user-flow verification. The rest is technical-debt reduction and two browser-quality items that can be completed independently.
+`roadmap.md` still says 328 tests. The 2026-11-23 camera report says 333. Both counts are behind the suite run for this review. Bare `node --test` still discovers root `test-npm.js`, which is CommonJS and fails discovery before the real suite runs.
 
-Existing issue tracking evidence includes `docs/fix-assessment-report.md`, `PROJECT_SUMMARY.md`, and the project master prompt. The GitHub issue API could not resolve `elonmuskite-sudo/welcome-hub` during this review, so this document does not treat GitHub as an available source of issue labels or assignments.
+Items closed since the 2026-11-22 ranking: React Hook dependency warnings, Fast Refresh mixed exports, emoji/face chunks on the initial route, and leftover payment surfaces. The face-detection chunk remains about 1.3 MB and is loaded only when identity verification runs. That size is accepted until a smaller detector is chosen. Workflow-session unit tests and the documented staging lifecycle checks are in place; they are not production-user defects.
 
-## Priority Ranking
+## Priority ranking
 
-### 1. Complete live authentication and verification journeys
+### 1. Stop client-trusted instant identity approval
+
+- **Severity:** Critical
+- **User impact:** A signed-in member can receive the verified badge without a reviewed document. If the later KYC migration is applied as written, the same button fails because the approval function is removed and no replacement client exists.
+- **Problem:** `VerificationSettings.submitInstant` detects a face in the browser and calls `submit_instant_identity_verification` with that score. The same score is accepted by `server/appwriteGateway.js` action `verification.instant`, which runs `SET LOCAL ROLE authenticated` as the caller and invokes the same function. The function, still defined in `docs/supabase-schema.sql` and `supabase/migrations/20261017030000_identity_verification_tiers.sql`, inserts the caller’s row as `approved`. Direct table policies do not allow a member to set `status = 'approved'`; the security-definer function is the hole. Production setup applies `docs/supabase-schema.sql` (`.github/workflows/setup-production.yml`). `tests/identityVerificationTiers.test.mjs` requires this function to stay. A later migration, `20261108090000_gate_instant_kyc_approval.sql`, drops it and approves only from `kyc_sessions.status = 'APPROVED'`, but there is no Idswyft webhook or `/api/kyc` in the app. `20261106195234_idswyft_kyc_sessions.sql` also lets the signed-in user insert and update their own session, including `status` and `session_token`, so applying that gate without locking the table would let a later service-role poll trust a forged `APPROVED` row.
+- **Recommended fix:**
+  1. Choose one authority: admin manual review, or a server-verified provider decision.
+  2. Remove browser self-approval from the client, the canonical schema, and the tests.
+  3. Do not apply the KYC gate until a server endpoint checks the provider and writes status with the service role.
+  4. Change `kyc_sessions` so members can read their own row and cannot set `status`, tokens, or provider result fields.
+- **Implementation steps:**
+  1. Read the live database for `submit_instant_identity_verification` and `kyc_sessions` before changing production.
+  2. Point instant UI at manual review, or at a server route that never accepts a client match score as approval.
+  3. Add a forward migration that drops the self-approve function if it is still present, and replace the KYC write policy.
+  4. Fold the chosen end state into `docs/supabase-schema.sql` so the production workflow and the migrations agree.
+  5. Rewrite `tests/identityVerificationTiers.test.mjs` so it rejects client-supplied approval.
+- **Testing requirements:**
+  - Authenticated call to the old RPC is rejected or the function is absent.
+  - A member cannot update `kyc_sessions.status` to `APPROVED`.
+  - Manual submission still creates `pending` and only an admin review flips it to `approved`.
+  - Badge RPC stays `authenticated` only for an approved row.
+  - Schema test, email tests, and `npm run build`.
+- **Expected outcome:** The verified badge is issued only after server-side review or a provider decision the member cannot forge. The instant button either explains the manual path or completes through that server decision.
+
+### 2. Prove live account recovery and two-account encrypted chat
 
 - **Severity:** High
-- **Critical-path impact:** Registration, sign-in, password recovery, email-code delivery, session issuance, account deletion, identity verification, and real chat delivery remain only partially proven.
-- **Problem:** The live verifier proves deployment reachability and configuration, but deliberately sends no email and performs no authenticated state-changing journey. Unit tests use mocks and therefore cannot prove Resend delivery, Supabase token minting, browser session persistence, or peer-to-peer chat behavior.
-- **Recommended fix approach:**
-  1. Use dedicated test accounts and enable cleanup so test state can be removed.
-  2. Exercise registration, email-code send, wrong-code rejection, valid-code verification, sign-in, refresh/reload, sign-out, forgot-password, reset-password, and account deletion.
-  3. Exercise identity verification in camera-enabled Chromium and Chrome mobile layouts.
-  4. Test two signed-in accounts exchanging encrypted text and attachments.
-  5. Record provider status codes and correlate Edge Function/Vercel logs without exposing secrets.
+- **User impact:** Sign-up, code delivery, session restore, password reset, account deletion, and message delivery can fail in production while every mock test stays green.
+- **Problem:** `roadmap.md` still leaves state-changing account recovery and two live accounts unchecked. `npm run verify:live` is read-only. Peer key lookup is implemented (`publish_e2ee_public_key`, `list_chat_public_keys`); the roadmap line that says exchange is missing is stale. What is unproven is that two real accounts publish keys, exchange text and a file, and that a third account cannot read them. Private keys stay on one device, so a second device on the same account cannot decrypt. That limitation is documented and should be part of the smoke record.
+- **Recommended fix:** Add an opt-in live smoke script that uses dedicated accounts and an allowlisted mailbox. Keep it separate from read-only `verify:live`.
 - **Implementation steps:**
-  1. Create a repeatable live smoke script under `scripts/`.
-  2. Require explicit opt-in and a dedicated test-recipient allowlist.
-  3. Add assertions for account state, code expiry, single use, session refresh, and peer message delivery.
-  4. Keep read-only `verify:live` behavior separate from state-changing smoke testing.
-- **Testing requirements:**
-  - A real mailbox and Resend sender
-  - A live Supabase project with the current migrations applied
-  - Two browser profiles/accounts
-  - Camera permission and representative mobile/desktop devices
-- **Verification criteria:**
-  - Wrong codes return no session
-  - Valid codes create one persistent session and cannot be reused
-  - Expired codes fail closed
-  - Password reset works once and invalidates the old session according to policy
-  - Two-account chat and file transfer succeed and remain blocked for unauthorized readers
+  1. Register, reject a wrong code, accept a valid code once, reload, sign out, recover the password, and delete the account.
+  2. Sign in two accounts, publish keys, send text, a reply, a reaction, and an attachment.
+  3. Confirm a non-member cannot read the chat file or plaintext.
+  4. Record provider status codes without storing codes, tokens, or passwords.
+- **Testing requirements:** Live Supabase, Resend, two browser profiles, cleanup of the test accounts.
+- **Expected outcome:** Wrong, reused, and expired codes create no session. A valid code creates one session. Two accounts deliver encrypted text and an authorized file. The smoke log cites redacted session ids only.
 
-### 2. Validate the new face-detection change against real browser captures
+### 3. Run the physical camera matrix and correct the safety-number display
 
-- **Severity:** High
-- **User-impact description:** Invalid or misleading selfie rejection blocks users from identity verification. Conversely, an overly permissive detector could reduce assurance quality.
-- **Problem:** The face-detection implementation is new and has 18 unit/wiring tests plus the production build, but no real-camera or live-ID evidence is included. The detection cascade relaxes box confidence down to 0.15 while retaining landmark and descriptor stages.
-- **Recommended fix approach:**
-  1. Test well-lit, dim, backlit, blurry, flat, masked, sunglassed, and no-face captures.
-  2. Verify instant and manual flows use the same detector outcome.
-  3. Verify the result and score cannot be spoofed by changing browser-controlled code.
-  4. Add server-side recording and thresholds appropriate for the current `match_score` policy.
+- **Severity:** High for camera capture; Medium for the displayed security code
+- **User impact:** Feed video, avatar capture, call camera switching, and identity selfies are implemented against mocked tracks. Permission denial, the 45-second cap, torch, focus, and iOS playback are untested on hardware. The Privacy screen tells people to compare a “Security Code” that is a 6-digit reduction of one public key (`generateSecurityCode`), so equal codes do not show that both devices share the same key.
+- **Problem:** `docs/camera-device-test-report.md` records Android camera metadata for an Infinix NOTE 50 PRO and marks every app capture scenario NOT RUN. No iPhone session was available. The blink check is documented as a presence hint, not presentation-attack detection. `PrivacySettings.jsx` renders `generateSecurityCode(publicKey)` beside copy that says to compare the code with a contact. The function sums one string (the viewer’s own public key) into six digits. Each person therefore sees a code from a different input, and a match would not show that both devices hold the same key.
+- **Recommended fix:**
+  1. Execute the 11-step matrix already written in the camera report on the authorized Android device and an iPhone.
+  2. Replace the displayed code with a safety number derived from both participants’ public keys, or remove the comparison claim until that exists.
 - **Implementation steps:**
-  1. Run a real-device browser matrix with camera permission.
-  2. Compare strict-pass, relaxed-pass, rescue-pass, and re-lit outcomes.
-  3. Add observed cases to `tests/faceDetection.test.mjs` only where deterministic fixtures are available.
-  4. Add a live-assisted verification report, not a synthetic screenshot-only report.
-- **Testing requirements:**
-  - Android and iOS camera sessions
-  - Desktop webcam fallback
-  - Manual-review submission
-  - Instant-tier gating
-- **Verification criteria:**
-  - Legitimate well-lit, dim, and backlit captures produce actionable outcomes
-  - No-face, sunglasses, mask, and blurry captures do not pass incorrectly
-  - Camera captures use at least 1280x720 when supported
-  - Server state does not regress from browser-only presentation changes
+  1. Capture grant, deny, front/rear, photo, 5-second and 45-second video, torch/focus where advertised, in-call lens switch, and track stop on close and sign-out.
+  2. For identity, record front-lit, dim, backlit, partial face, mask, sunglasses, no face, still photo, and screen replay. Treat replay success as a product limit until a real liveness vendor exists.
+  3. Add a unit test that the safety number changes when either peer key changes and collides far less often than a character-sum.
+- **Testing requirements:** The device matrix in `docs/camera-device-test-report.md`, plus `npm run test:camera` and a Privacy settings browser check.
+- **Expected outcome:** Each device has a pass/fail row with actual resolution and failure text. The settings screen no longer asks users to trust a single-key checksum.
 
-### 3. Remove the remaining React lint debt and stale Hook dependency
+### 4. Make the production schema file match the migrations that are allowed to ship
 
 - **Severity:** Medium
-- **User-impact description:** Low immediately, but lint warnings allow real React state or refresh regressions to ship unnoticed.
-- **Problem:** ESLint reports 18 warnings. The `SettingsContext` badge effect reads `settings[key]` but does not list `settings` in the dependency array. Fast Refresh also warns across several components that mix components with hooks/constants.
-- **Recommended fix approach:**
-  1. Change the badge effect to depend on `settings.badgeBlue` and `settings.badgeGold`, or compute named values before the effect.
-  2. Move hooks and constants out of Fast Refresh component modules where practical.
-  3. Preserve intentional mixed exports behind explicit lint boundaries only when separation would cause disproportionate churn.
+- **User impact:** Operators following the production workflow can miss workflow tables or re-apply an identity function the migrations folder later drops. Fresh databases built by running every migration file reach a different identity schema than databases built from `docs/supabase-schema.sql`.
+- **Problem:** The canonical file is what `setup-production.yml` executes. It includes email codes, encrypted-message checks, and owner-scoped chat-file reads. It does not include the KYC gate. Workflow sessions are a comment telling the operator to apply two later files. Staging has applied those two files; production application of the same files is not recorded in this review.
+- **Recommended fix:** After issue 1 chooses the identity end state, regenerate or patch `docs/supabase-schema.sql` from the migrations that production is supposed to have, including workflow sessions only if those tables are meant for the production project.
 - **Implementation steps:**
-  1. Address the `SettingsContext` dependency first.
-  2. Sort remaining warnings by file and remove only clear mixed-export and hook issues.
-  3. Keep `npm run lint` in CI; the existing workflow already runs it.
-- **Testing requirements:**
-  - `npm run lint`
-  - Settings persistence tests or a browser pass for badges, wallpaper, volume, and read receipts
-  - Fast Refresh development-mode smoke test
-- **Verification criteria:**
-  - No Hook or React Refresh warnings attributable to the touched files
-  - Badge CSS variables update without stale values
-  - Settings continue to persist across reload
+  1. Diff migration objects against the canonical file.
+  2. Add missing safe objects and remove the client-trusted instant function.
+  3. Record which project received which versions.
+- **Testing requirements:** `npm run test:schema`, a dry-run of `scripts/setup-supabase.js`, and a read-only object check against the target database.
+- **Expected outcome:** One apply path produces the same identity, chat-file, email-code, and workflow objects as the migration set intended for that environment.
 
-### 4. Reduce oversized production bundles
+### 5. Clear local and tracker drift before the next release
 
-- **Severity:** Medium
-- **User-impact description:** Slower initial load, especially on mobile networks, and increased memory use for users who never open the verification or emoji features.
-- **Problem:** The production build passes but emits large chunks: face detection is about 1.315 MB, emoji picker about 506 KB, and the Supabase bundle is split at 214 KB. Build output reports chunks over the 1000 KB warning threshold.
-- **Recommended fix approach:**
-  1. Dynamically import face-api only from the verification route/action.
-  2. Lazy-load emoji and sticker UI data when opened.
-  3. Use route-based chunks and inspect actual gzip and compressed transfer sizes.
-- **Implementation steps:**
-  1. Establish baselines for total JS, first contentful paint, and verification-route load.
-  2. Split the face-api dependency behind the verification dialog.
-  3. Split emoji data and models where the existing UI supports lazy loading.
-  4. Set a build chunk budget after measuring real bundles.
-- **Testing requirements:**
-  - `npm run build`
-  - Throttled browser load
-  - Verification route load
-  - Emoji and sticker interaction
-- **Verification criteria:**
-  - Face-api code is absent from the initial app chunk
-  - Initial route and core chat load below the agreed chunk budget
-  - Build has no unreviewed >1000 KB warning for core route chunks
-  - Lazy-loaded features work offline when cached or fail with a clear retry state
+- **Severity:** Low
+- **User impact:** None for signed-in users. The dirty `package.json` version `ls` can leak into npm script banners and any release that reads `version`. Stale roadmap counts send the next pass toward work that already landed.
+- **Problem:** Uncommitted `package.json` sets `"version": "ls"`. `roadmap.md` says 328 tests and that encrypted delivery is blocked on missing key exchange. `test-npm.js` breaks unqualified `node --test`.
+- **Recommended fix:** Restore version `0.0.0` or set a real semver. Update the roadmap counts and the encryption line. Exclude `test-npm.js` from the test runner or move it out of the default discovery path.
+- **Implementation steps:** Revert the version hunk, edit the two roadmap lines, and point the documented suite command at `tests/*.test.mjs`.
+- **Testing requirements:** `git diff package.json` is empty or intentional; `node --test tests/*.test.mjs` still passes.
+- **Expected outcome:** The branch version is valid, and the roadmap matches the 358-test suite and the existing peer-key lookup.
 
-### 5. Reconcile project documentation and stale backlog
+## Suggested execution order
 
-- **Severity:** Low to Medium
-- **User-impact description:** Indirect. Incorrect status can send contributors into already-completed work or away from live blockers.
-- **Problem:** `PROJECT_SUMMARY.md` is dated 2026-07-14 and describes fallback and feature status older than current migrations and live setup. `docs/fix-assessment-report.md` includes historical remediation claims and should not be mistaken for the live-state source of truth.
-- **Recommended fix approach:**
-  1. Update `PROJECT_SUMMARY.md` current status, experience areas, and next priorities against this review.
-  2. Move superseded assessment findings into a dated archive section or mark the report historical.
-  3. Keep only active blockers in roadmap/backlog documents.
-- **Implementation steps:**
-  1. Add a "Last reviewed" date and source links for live verification.
-  2. List live-auth verification and live face-camera testing as active items.
-  3. Remove stale reference to mock/localStorage-only behavior where the app is now Supabase-backed.
-- **Testing requirements:**
-  - Link and file-reference check
-  - Rule lint and documentation review
-- **Verification criteria:**
-  - Project summary agrees with the current branch and scripts
-  - Roadmap does not mark live-verified items as complete without evidence
-  - Contributors can identify active critical-path work in one place
+1. Confirm the live identity function, then remove client-trusted approval and lock the KYC table down.
+2. Run the opt-in live account and two-account encryption smoke.
+3. Record the physical camera matrix and fix the security-code claim.
+4. Reconcile `docs/supabase-schema.sql` with the migrations production should actually have.
+5. Restore `package.json` version and refresh the roadmap counters.
 
-## Suggested Execution Order
+## Explicitly not next
 
-1. Live authentication and encrypted chat smoke journeys.
-2. Real-camera face-verification matrix.
-3. Settings and lint cleanup.
-4. Bundle splitting and performance budgets.
-5. Project-status and backlog reconciliation.
+- ESLint warnings and payment leftovers: cleared; project-rule lint passes.
+- Initial-route bundle split: emoji and face code are lazy. Further face-model shrinking is optional.
+- Appwrite gateway completion: production default remains `VITE_AUTH_PROVIDER=supabase`. Privileged Appwrite admin and identity actions already fail closed. Finish that gateway only when a provider switch is actually planned.

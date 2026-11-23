@@ -11,7 +11,7 @@
 - [x] Run focused tests, lint, preview build checks, and isolated browser interaction/persistence checks.
 - [ ] Verify real account-to-account message delivery and reactions with two live signed-in accounts.
 - [x] Enable file and voice delivery via Supabase Storage (chat-files bucket, storage_files tracking).
-- [ ] Verify encrypted delivery — blocked by missing peer public-key exchange; unsafe self-key fallback now fails explicitly.
+- [x] Verify peer public-key exchange and reject unsafe self-key fallback; live cross-device delivery remains a separate smoke test.
 
 # Spec: attachments, identity, sessions, sync
 - [x] 5GB per-user storage quota with real-time upload validation (45s video cap, format checks, quota blocking).

@@ -18,7 +18,7 @@ function functionBody(sql, marker) {
 
 test('the canonical schema mirrors the identity verification tiers migration', () => {
   assert.match(schema, /-- 20261017030000_identity_verification_tiers\.sql/)
-  assert.match(schema, /submit_instant_identity_verification\(_selfie_path text, _match_score numeric/)
+  assert.match(schema, /Client-trusted instant approval is intentionally not provisioned/)
 })
 
 test('identity verification carries the structured manual-submission fields', () => {
@@ -34,23 +34,16 @@ test('identity verification carries the structured manual-submission fields', ()
   }
 })
 
-test('instant verification is a security-definer RPC that only approves the caller', () => {
-  for (const sql of [migration, schema]) {
-    const body = functionBody(sql, 'public.submit_instant_identity_verification(_selfie_path')
-    assert.match(body, /security definer/)
-    assert.match(body, /auth\.uid\(\)/)
-    assert.match(body, /insert into public\.identity_verifications \(user_id, status, tier, match_score, selfie_path, id_document_path, reviewed_at\)/)
-    assert.match(body, /'approved', 'instant'/)
-    // The caller cannot target another member: there is no user-id parameter.
-    assert.doesNotMatch(body, /_user_id/)
-  }
-})
-
-test('instant verification cannot be called by anonymous users', () => {
-  for (const sql of [migration, schema]) {
-    assert.match(sql, /revoke execute on function public\.submit_instant_identity_verification\(text, numeric\) from public, anon/)
-    assert.match(sql, /grant execute on function public\.submit_instant_identity_verification\(text, numeric\) to authenticated, service_role/)
-  }
+test('client-trusted instant self-approval is retired', () => {
+  const retirement = fs.readFileSync(
+    new URL('../supabase/migrations/20261123140000_retire_client_identity_approval.sql', import.meta.url),
+    'utf8',
+  )
+  assert.doesNotMatch(schema, /submit_instant_identity_verification|approve_identity_from_kyc/)
+  assert.match(retirement, /drop function if exists public\.submit_instant_identity_verification/)
+  assert.match(retirement, /drop function if exists public\.approve_identity_from_kyc/)
+  assert.match(retirement, /grant select on public\.kyc_sessions to authenticated/)
+  assert.doesNotMatch(retirement, /grant (all|select, insert, update) on public\.kyc_sessions to authenticated/)
 })
 
 test('both identity tiers resolve to the same approved badge level', () => {

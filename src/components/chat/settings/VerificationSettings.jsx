@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Camera, IdCard, LoaderCircle, Zap, ShieldCheck } from 'lucide-react'
+import { Camera, IdCard, LoaderCircle, ShieldCheck } from 'lucide-react'
 import { supabase } from '../../../lib/supabase'
 import { useAuth } from '../../../lib/authContextState'
 import { appwriteData, isAppwriteAuthEnabled } from '../../../lib/appwrite'
@@ -43,7 +43,6 @@ export default function VerificationSettings() {
   const videoRef = useRef(null)
   const streamRef = useRef(null)
   const [record, setRecord] = useState(null)
-  const [mode, setMode] = useState('instant')
   const [selfie, setSelfie] = useState(null)
   const [selfiePreview, setSelfiePreview] = useState('')
   const [selfieHint, setSelfieHint] = useState('')
@@ -166,39 +165,6 @@ export default function VerificationSettings() {
     return path
   }
 
-  // Tier 1 — Instant: an on-device face check auto-approves the caller's own row.
-  const submitInstant = async () => {
-    if (!selfie || busy) return
-    setError(''); setInfo('')
-    try {
-      setBusy('Checking your selfie…')
-      const faceapi = await loadFaceApi()
-      const probe = await detectFace(faceapi, selfie)
-      if (!probe.found) throw new Error(probe.hint || 'No face found in your selfie. Try again in a good light.')
-      const score = Number(probe.score.toFixed(3))
-
-      setBusy('Uploading securely…')
-      const selfiePath = await uploadIdentityFile(selfie, `selfie-${Date.now()}.jpg`, 'image/jpeg')
-
-      if (isAppwriteAuthEnabled()) {
-        const { record: result } = await appwriteData('verification.instant', { selfiePath, matchScore: score })
-        setRecord(result)
-      } else {
-        const { error: rpcError } = await supabase.rpc('submit_instant_identity_verification', {
-          _selfie_path: selfiePath, _match_score: score,
-        })
-        if (rpcError) throw rpcError
-        setRecord({ status: 'approved', tier: 'instant', match_score: score })
-      }
-      setSelfie(null)
-      setInfo('Identity verified instantly.')
-    } catch (err) {
-      setError(err.message || 'Instant verification could not be completed.')
-    } finally {
-      setBusy('')
-    }
-  }
-
   // Tier 2 — Manual: structured form + government ID + selfie, held for admin review.
   const submitManual = async () => {
     if (!selfie || !idDoc || busy) return
@@ -317,24 +283,17 @@ export default function VerificationSettings() {
                 ? 'Your documents were received and are waiting for admin review. The blue verified check appears once an admin approves them; this page updates automatically.'
                 : status === 'rejected'
                   ? `Your documents were not accepted${record.reviewer_note ? ` — reason: ${record.reviewer_note}` : ''}. Please submit again.`
-                  : 'Verify your identity to earn the blue verified check. Instant verification is automatic; manual verification is reviewed by an admin.'}
+                  : 'Verify your identity to earn the blue verified check. Government ID submissions are reviewed by an admin.'}
           </p>
         </div>
       </div>
 
       {canSubmit && (
         <>
-          <div className="grid grid-cols-2 gap-2">
+          <div>
             <button
-              onClick={() => { setMode('instant'); setError('') }}
-              className={`flex flex-col items-start gap-1 rounded-2xl border p-3 text-left transition ${mode === 'instant' ? 'border-primary bg-primary/10' : 'border-border bg-card hover:bg-muted/40'}`}
-            >
-              <span className="flex items-center gap-2 text-sm font-semibold text-foreground"><Zap className="w-4 h-4 text-primary" /> Instant</span>
-              <span className="text-xs text-muted-foreground">Automated selfie check. Verified immediately.</span>
-            </button>
-            <button
-              onClick={() => { setMode('manual'); setError('') }}
-              className={`flex flex-col items-start gap-1 rounded-2xl border p-3 text-left transition ${mode === 'manual' ? 'border-primary bg-primary/10' : 'border-border bg-card hover:bg-muted/40'}`}
+              type="button"
+              className="flex w-full flex-col items-start gap-1 rounded-2xl border border-primary bg-primary/10 p-3 text-left"
             >
               <span className="flex items-center gap-2 text-sm font-semibold text-foreground"><ShieldCheck className="w-4 h-4 text-primary" /> Manual</span>
               <span className="text-xs text-muted-foreground">Government ID + selfie. Reviewed by an admin.</span>
@@ -343,7 +302,7 @@ export default function VerificationSettings() {
 
           {SelfieCard}
 
-          {mode === 'manual' && (
+          <div>
             <div className="rounded-2xl border border-border bg-card p-4 space-y-3">
               <p className="font-semibold text-foreground">Identity details</p>
               <div className="grid gap-3 sm:grid-cols-2">
@@ -376,30 +335,21 @@ export default function VerificationSettings() {
                 </label>
               </div>
             </div>
-          )}
+          </div>
 
-          {mode === 'manual' && (
-            <div className="rounded-2xl border border-border bg-card p-4 space-y-3">
-              <p className="flex items-center gap-2 font-semibold text-foreground"><IdCard className="w-4 h-4" /> Upload your government ID</p>
-              <input type="file" accept={ACCEPTED_IMAGE_TYPES} onChange={(e) => setIdDoc(e.target.files?.[0] || null)} className="text-sm" />
-              <p className="text-xs text-muted-foreground">A clear photo of the photo page of your passport, national ID or driving licence.</p>
-            </div>
-          )}
+          <div className="rounded-2xl border border-border bg-card p-4 space-y-3">
+            <p className="flex items-center gap-2 font-semibold text-foreground"><IdCard className="w-4 h-4" /> Upload your government ID</p>
+            <input type="file" accept={ACCEPTED_IMAGE_TYPES} onChange={(e) => setIdDoc(e.target.files?.[0] || null)} className="text-sm" />
+            <p className="text-xs text-muted-foreground">A clear photo of the photo page of your passport, national ID or driving licence.</p>
+          </div>
 
           {error && <p className="text-sm text-destructive">{error}</p>}
           {info && <p className="text-sm text-primary">{info}</p>}
 
-          {mode === 'instant' ? (
-            <button onClick={submitInstant} disabled={!selfie || !!busy}
-              className="w-full inline-flex items-center justify-center gap-2 rounded-2xl bg-primary px-4 py-3 text-sm font-semibold text-primary-foreground disabled:opacity-50">
-              {busy ? <><LoaderCircle className="w-4 h-4 animate-spin" /> {busy}</> : 'Verify instantly'}
-            </button>
-          ) : (
-            <button onClick={submitManual} disabled={!selfie || !idDoc || !!busy}
-              className="w-full inline-flex items-center justify-center gap-2 rounded-2xl bg-primary px-4 py-3 text-sm font-semibold text-primary-foreground disabled:opacity-50">
-              {busy ? <><LoaderCircle className="w-4 h-4 animate-spin" /> {busy}</> : 'Submit for admin review'}
-            </button>
-          )}
+          <button onClick={submitManual} disabled={!selfie || !idDoc || !!busy}
+            className="w-full inline-flex items-center justify-center gap-2 rounded-2xl bg-primary px-4 py-3 text-sm font-semibold text-primary-foreground disabled:opacity-50">
+            {busy ? <><LoaderCircle className="w-4 h-4 animate-spin" /> {busy}</> : 'Submit for admin review'}
+          </button>
           <p className="text-xs text-muted-foreground">
             Face matching runs on your device. Your photos are stored privately and only reviewers (for manual submissions) can see them.
           </p>

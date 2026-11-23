@@ -587,27 +587,7 @@ exception when duplicate_object then null; end $$;
 
 -- Instant automated verification. security definer so the member cannot mark
 -- arbitrary rows approved: the function only ever writes the caller's own row.
-create or replace function public.submit_instant_identity_verification(_selfie_path text, _match_score numeric default null)
-returns void language plpgsql security definer set search_path = public as $$
-begin
-  if auth.uid() is null then raise exception 'Sign in to verify your identity'; end if;
-  if coalesce(trim(_selfie_path), '') = '' then raise exception 'A selfie is required for instant verification'; end if;
-
-  insert into public.identity_verifications (user_id, status, tier, match_score, selfie_path, id_document_path, reviewed_at)
-  values (auth.uid(), 'approved', 'instant', _match_score, _selfie_path, null, now())
-  on conflict (user_id) do update
-    set status = 'approved',
-        tier = 'instant',
-        match_score = excluded.match_score,
-        selfie_path = excluded.selfie_path,
-        id_document_path = null,
-        reviewer_note = null,
-        reviewed_by = null,
-        reviewed_at = now(),
-        updated_at = now();
-end $$;
-revoke execute on function public.submit_instant_identity_verification(text, numeric) from public, anon;
-grant execute on function public.submit_instant_identity_verification(text, numeric) to authenticated, service_role;
+-- Client-trusted instant approval is intentionally not provisioned.
 
 -- 20261017040000_social_feed.sql
 -- APPLIED to production woavhlkgylarngqyvphf ("Nexus Next") on 2026-10-17. See the deployment record at the end of this file.
@@ -784,9 +764,8 @@ grant execute on function public.set_my_e2ee_status(boolean, boolean) to authent
 --           - identity_verifications gained tier, full_legal_name, date_of_birth,
 --             document_type, document_number, issuing_country (all nullable);
 --             id_document_path is now nullable; identity_verifications_tier_check
---             enforces tier in ('instant','manual'); submit_instant_identity_verification
---             (text, numeric) is SECURITY DEFINER with search_path pinned, and is
---             executable by authenticated and service_role but not by anon.
+--             enforces tier in ('instant','manual'). Client-trusted instant
+--             self-approval has been retired and must not be provisioned.
 --           - feed_posts, feed_comments, feed_reactions and feed_comment_reactions
 --             created with RLS enabled, 12 policies, 4 indexes, 2 updated_at
 --             triggers, 4 ON DELETE CASCADE foreign keys, grants for

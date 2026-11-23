@@ -110,6 +110,7 @@ export default function VerificationSettings() {
       videoRef.current.srcObject = stream
       await videoRef.current.play()
     } catch {
+      stopCamera()
       setError('Camera access was blocked. Allow camera access and try again.')
     }
   }
@@ -137,7 +138,9 @@ export default function VerificationSettings() {
       canvas.width = v.videoWidth
       canvas.height = v.videoHeight
       canvas.getContext('2d').drawImage(v, 0, 0)
-      canvas.toBlob((blob) => setSelfie(blob), 'image/jpeg', 0.92)
+      const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.92))
+      if (!blob) throw new Error('The selfie photo could not be captured. Try again.')
+      setSelfie(blob)
       stopCamera()
     } catch {
       setError('The live face check could not complete. Hold the camera steady and try again.')
@@ -286,7 +289,7 @@ export default function VerificationSettings() {
         <>
           <video ref={videoRef} playsInline muted className="w-full max-w-sm rounded-xl bg-muted" />
           <div className="flex gap-2">
-            <button type="button" onClick={startCamera} className="rounded-full border border-border px-4 py-2 text-sm">Start camera</button>
+            <button type="button" onClick={startCamera} disabled={!!busy} className="rounded-full border border-border px-4 py-2 text-sm disabled:opacity-50">Start camera</button>
             <button type="button" onClick={capture} disabled={!!busy} className="rounded-full bg-primary px-4 py-2 text-sm text-primary-foreground disabled:opacity-50">
               {busy ? 'Checking live face…' : 'Blink or move, then capture'}
             </button>

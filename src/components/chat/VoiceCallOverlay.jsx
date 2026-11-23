@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import { Phone, PhoneOff, Mic, MicOff, Video, VideoOff } from 'lucide-react'
+import { Phone, PhoneOff, Mic, MicOff, Video, VideoOff, FlipHorizontal } from 'lucide-react'
 import Avatar from './Avatar'
 import { useCall } from '../../lib/callContextState'
 import { CALL_KINDS } from '../../lib/callSignaling'
@@ -76,6 +76,7 @@ export default function VoiceCallOverlay() {
     endCall,
     toggleMute,
     toggleCamera,
+    switchCamera,
     localStream,
     remoteStream,
   } = useCall()
@@ -102,6 +103,12 @@ export default function VoiceCallOverlay() {
           className={call.muted ? 'bg-red-600 hover:bg-red-700' : 'bg-gray-700 hover:bg-gray-600'}
         >
           {call.muted ? <MicOff className="h-6 w-6" /> : <Mic className="h-6 w-6" />}
+        </ControlButton>
+      )}
+
+      {inCall && call.kind === CALL_KINDS.VIDEO && call.localVideo && (
+        <ControlButton onClick={switchCamera} label="Switch camera" className="bg-gray-700 hover:bg-gray-600">
+          <FlipHorizontal className="h-6 w-6" />
         </ControlButton>
       )}
 

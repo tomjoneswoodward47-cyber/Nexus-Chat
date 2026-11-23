@@ -31,7 +31,13 @@ import {
   rollbackCredential,
   runRotationPlan,
 } from './lib/credential-rotation.js'
-import { loadVault, resolveVaultKey, saveVault, VAULT_KEY_ENV } from './lib/credential-vault.js'
+import {
+  loadVault,
+  readLocalEnvValue,
+  resolveVaultKey,
+  saveVault,
+  VAULT_KEY_ENV,
+} from './lib/credential-vault.js'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -114,6 +120,98 @@ function parseArgs(argv) {
   }
 }
 
+function promptHandoffCode() {
+  const input = process.stdin
+  if (!input.isTTY || typeof input.setRawMode !== 'function') {
+    throw new Error('Run this command in an interactive terminal to enter the one-time vault authorization code.')
+  }
+
+  return new Promise((resolve, reject) => {
+    let code = ''
+    const finish = (error) => {
+      input.removeListener('data', onData)
+      input.setRawMode(false)
+      input.pause()
+      process.stdout.write('\n')
+      if (error) reject(error)
+      else resolve(code)
+    }
+    const onData = (chunk) => {
+      for (const character of chunk) {
+        if (character === '\u0003') return finish(new Error('Vault authorization was cancelled.'))
+        if (character === '\r' || character === '\n') {
+          if (code.length !== 43) return finish(new Error('The one-time vault authorization code is malformed.'))
+          return finish()
+        }
+        if (character === '\u007f' || character === '\b') {
+          code = code.slice(0, -1)
+        } else if (/^[A-Za-z0-9_-]$/.test(character) && code.length < 43) {
+          code += character
+        }
+      }
+    }
+    input.setRawMode(true)
+    input.setEncoding('utf8')
+    input.resume()
+    input.on('data', onData)
+    process.stdout.write('One-time vault authorization code (input hidden): ')
+  })
+}
+
+function resolveWorkflowApiUrl(rootDir) {
+  const value = String(
+    process.env.WORKFLOW_SESSION_API_URL
+    || readLocalEnvValue(rootDir, 'WORKFLOW_SESSION_API_URL')
+    || '',
+  ).trim()
+  if (!value) {
+    throw new Error('Set WORKFLOW_SESSION_API_URL to the authorized app origin before using the credential CLI.')
+  }
+  let url
+  try {
+    url = new URL(value)
+  } catch {
+    throw new Error('WORKFLOW_SESSION_API_URL must be an HTTPS app origin.')
+  }
+  if (url.protocol !== 'https:' && !['localhost', '127.0.0.1'].includes(url.hostname)) {
+    throw new Error('WORKFLOW_SESSION_API_URL must use HTTPS.')
+  }
+  if (url.username || url.password || url.search || url.hash) {
+    throw new Error('WORKFLOW_SESSION_API_URL must not contain credentials, query parameters, or a fragment.')
+  }
+  return url.origin
+}
+
+export async function redeemWorkflowCliHandoff({ baseUrl, code, fetchImpl = fetch }) {
+  const redemption = await fetchImpl(`${baseUrl}/api/workflow-sessions`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action: 'redeem_cli_handoff', code }),
+  })
+  const redeemed = await redemption.json().catch(() => ({}))
+  if (!redemption.ok || !/^[A-Za-z0-9_-]{43}$/.test(String(redeemed.token || ''))) {
+    throw new Error(redeemed.error || 'The vault authorization handoff could not be redeemed.')
+  }
+
+  const token = redeemed.token
+  const validation = await fetchImpl(`${baseUrl}/api/workflow-cli-session`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+  })
+  redeemed.token = ''
+  const validated = await validation.json().catch(() => ({}))
+  if (!validation.ok || validated.session?.kind !== 'vault' || validated.session?.status !== 'active') {
+    throw new Error(validated.error || 'The CLI vault session is not active.')
+  }
+  return { expiresAt: validated.session.expiresAt }
+}
+
+async function authorizeVaultCli(rootDir) {
+  const baseUrl = resolveWorkflowApiUrl(rootDir)
+  const code = await promptHandoffCode()
+  return redeemWorkflowCliHandoff({ baseUrl, code })
+}
+
 function describe(result) {
   const from = result.previousFingerprint ? `sha256:${result.previousFingerprint}` : '(none)'
   const to = result.nextFingerprint ? `sha256:${result.nextFingerprint}` : '(none)'
@@ -143,10 +241,13 @@ async function main() {
   const args = parseArgs(process.argv.slice(2))
   if (args.help) {
     console.log('Usage: node scripts/rotate-credentials.js [--status|--rollback KEY] [--key KEY] [--apply] [--due DAYS] [--json]')
+    console.log('All vault operations require an approved browser session and a one-time code entered at the hidden prompt.')
     return
   }
 
   const rootDir = process.env.CREDENTIALS_ROOT || ROOT
+  const authorization = await authorizeVaultCli(rootDir)
+  console.log(`[credentials] Vault authorization verified until ${authorization.expiresAt}.`)
   const passphrase = resolveVaultKey(rootDir)
   const providers = createCredentialProviders({ rootDir })
   const selected = args.keys.length ? providers.filter((item) => args.keys.includes(item.key)) : providers

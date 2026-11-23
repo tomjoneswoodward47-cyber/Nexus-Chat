@@ -1,12 +1,16 @@
 #!/usr/bin/env node
 import fs from 'node:fs'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const runtimeConfigPath = path.join(rootDir, '.vercel-runtime-env.json')
 const linkedProjectPath = path.join(rootDir, '.vercel', 'project.json')
 const dryRun = process.argv.includes('--dry-run')
+const args = process.argv.slice(2)
+const targetIndex = args.indexOf('--target')
+const target = targetIndex >= 0 ? args[targetIndex + 1] : ''
+const confirmProduction = args.includes('--confirm-production')
 const localEnvPath = path.join(rootDir, '.env.local')
 
 // Vercel credentials may live in the gitignored .env.local so they survive
@@ -183,38 +187,81 @@ async function request(pathname, { method = 'GET', body } = {}) {
   return result
 }
 
-function getProductionMatch(envs, key) {
-  const matches = envs.filter((item) => item.key === key && item.target?.includes('production'))
-  if (matches.length > 1) throw new Error(`Multiple Production variables exist for ${key}; resolve duplicates in Vercel first.`)
+export function getTargetMatch(envs, key, targetName) {
+  const matches = envs.filter((item) => item.key === key && item.target?.includes(targetName))
+  const displayTarget = targetName[0].toUpperCase() + targetName.slice(1)
+  if (matches.length > 1) throw new Error(`Multiple ${displayTarget} variables exist for ${key}; resolve duplicates in Vercel first.`)
   if (!matches.length) return null
 
   const targets = [...(matches[0].target || [])].sort()
-  if (targets.length !== 1 || targets[0] !== 'production') {
-    throw new Error(`${key} is shared with other Vercel targets; make it Production-only before syncing.`)
+  if (targets.length !== 1 || targets[0] !== targetName) {
+    throw new Error(`${key} is shared with other Vercel targets; make it ${displayTarget}-only before syncing.`)
   }
   return matches[0]
 }
 
-async function upsertProductionVariables(values, projectId, envs) {
+function projectRefFromApiUrl(value) {
+  try {
+    const url = new URL(value)
+    return url.hostname.match(/^([a-z0-9-]+)\.supabase\.co$/i)?.[1] || ''
+  } catch {
+    return ''
+  }
+}
+
+function projectRefFromDatabaseUrl(value) {
+  try {
+    const url = new URL(value)
+    const direct = url.hostname.match(/^db\.([a-z0-9-]+)\.supabase\.co$/i)?.[1]
+    if (direct) return direct
+    const username = decodeURIComponent(url.username)
+    return username.match(/^postgres\.([a-z0-9-]+)$/i)?.[1] || ''
+  } catch {
+    return ''
+  }
+}
+
+export function validatePreviewSupabaseTarget(values, databaseUrl) {
+  const apiRef = projectRefFromApiUrl(values.SUPABASE_URL)
+  const viteRef = projectRefFromApiUrl(values.VITE_SUPABASE_URL)
+  const databaseRef = projectRefFromDatabaseUrl(databaseUrl)
+  if (!apiRef || !viteRef || !databaseRef || apiRef !== viteRef || apiRef !== databaseRef) {
+    throw new Error('Preview Supabase URLs do not all identify the configured staging database; no Vercel changes were made.')
+  }
+  const serviceKey = String(values.SUPABASE_SERVICE_ROLE_KEY || '')
+  const jwtPayload = serviceKey.split('.')[1]
+  if (jwtPayload) {
+    try {
+      const claims = JSON.parse(Buffer.from(jwtPayload, 'base64url').toString('utf8'))
+      if (claims.ref && claims.ref !== apiRef) {
+        throw new Error('The Preview service-role key belongs to a different Supabase project; no Vercel changes were made.')
+      }
+    } catch (error) {
+      if (error.message.includes('different Supabase project')) throw error
+    }
+  }
+}
+
+async function upsertTargetVariables(values, projectId, envs, targetName) {
   const projectPath = `/v10/projects/${encodeURIComponent(projectId)}/env`
   for (const key of Object.keys(values)) {
     const variable = {
       value: values[key],
       type: PUBLIC_KEYS.has(key) ? 'plain' : 'encrypted',
-      target: ['production'],
+      target: [targetName],
     }
-    const existing = getProductionMatch(envs, key)
+    const existing = getTargetMatch(envs, key, targetName)
 
     if (existing) {
       try {
         await request(`/v9/projects/${encodeURIComponent(projectId)}/env/${encodeURIComponent(existing.id)}`, {
           method: 'PATCH',
-          body: { value: values[key], target: ['production'] },
+          body: { value: values[key], target: [targetName] },
         })
       } catch (error) {
         throw new Error(`Failed to update ${key}: ${error.message}`)
       }
-      console.log(`[vercel-env] Updated ${key} (production)`)
+      console.log(`[vercel-env] Updated ${key} (${targetName})`)
     } else {
       let created
       try {
@@ -226,18 +273,21 @@ async function upsertProductionVariables(values, projectId, envs) {
         throw new Error(`Failed to create ${key}: ${error.message}`)
       }
       if (created.id) envs.push({ key, ...variable, id: created.id })
-      console.log(`[vercel-env] Added ${key} (production)`)
+      console.log(`[vercel-env] Added ${key} (${targetName})`)
     }
   }
 }
 
-async function removeLegacyPublicSecrets(projectId, envs) {
-  const oldEntries = envs.filter((item) => LEGACY_PUBLIC_SECRETS.includes(item.key))
+async function removeLegacyPublicSecrets(projectId, envs, targetName) {
+  const oldEntries = envs.filter((item) =>
+    LEGACY_PUBLIC_SECRETS.includes(item.key) && item.target?.includes(targetName)
+  )
   for (const entry of oldEntries) {
+    getTargetMatch(envs, entry.key, targetName)
     await request(`/v9/projects/${encodeURIComponent(projectId)}/env/${encodeURIComponent(entry.id)}`, {
       method: 'DELETE',
     })
-    console.log(`[vercel-env] Removed obsolete ${entry.key}`)
+    console.log(`[vercel-env] Removed obsolete ${entry.key} (${targetName})`)
   }
 }
 
@@ -245,11 +295,22 @@ let token = ''
 let teamId = ''
 
 async function main() {
+  if (!['preview', 'production', 'development'].includes(target)) {
+    throw new Error('Specify --target preview, production, or development. Production also requires --confirm-production.')
+  }
+  if (target === 'production' && !confirmProduction) {
+    throw new Error('Production sync requires the explicit --confirm-production flag.')
+  }
   const values = loadValues()
   for (const key of Object.keys(values)) console.log(`[vercel-env] ${key}: ready`)
+  if (target === 'preview') {
+    const databaseUrl = resolveSetting('SUPABASE_STAGING_DB_URL') || resolveSetting('SUPABASE_DB_URL')
+    validatePreviewSupabaseTarget(values, databaseUrl)
+    console.log('[vercel-env] Preview Supabase values match the configured staging database.')
+  }
 
   if (dryRun) {
-    console.log('[vercel-env] Dry run complete; no Vercel changes were made.')
+    console.log(`[vercel-env] ${target} dry run complete; no Vercel changes were made.`)
     return
   }
 
@@ -272,12 +333,14 @@ async function main() {
   const response = await request(`/v9/projects/${projectId}/env?limit=100`)
   const envs = Array.isArray(response.envs) ? response.envs : []
 
-  await upsertProductionVariables(values, projectConfig.projectId, envs)
-  await removeLegacyPublicSecrets(projectConfig.projectId, envs)
-  console.log('[vercel-env] Production environment sync complete.')
+  await upsertTargetVariables(values, projectConfig.projectId, envs, target)
+  await removeLegacyPublicSecrets(projectConfig.projectId, envs, target)
+  console.log(`[vercel-env] ${target[0].toUpperCase()}${target.slice(1)} environment sync complete.`)
 }
 
-main().catch((error) => {
-  console.error(`[vercel-env] ${error.message}`)
-  process.exitCode = 1
-})
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main().catch((error) => {
+    console.error(`[vercel-env] ${error.message}`)
+    process.exitCode = 1
+  })
+}

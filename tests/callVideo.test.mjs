@@ -32,6 +32,7 @@ function fakeTrack(kind) {
     kind,
     enabled: true,
     stopped: false,
+    getSettings: () => ({ facingMode: 'user' }),
     stop() { this.stopped = true },
   }
 }
@@ -43,6 +44,7 @@ function fakeStream(tracks = []) {
     getAudioTracks: () => list.filter((track) => track.kind === 'audio'),
     getVideoTracks: () => list.filter((track) => track.kind === 'video'),
     addTrack: (track) => { list.push(track) },
+    removeTrack: (track) => { const index = list.indexOf(track); if (index >= 0) list.splice(index, 1) },
   }
 }
 
@@ -70,6 +72,7 @@ function makePeerConnectionFactory() {
         return {
           getParameters: () => ({ encodings: [{}] }),
           setParameters: async (params) => { pc.lastParameters = params },
+          replaceTrack: async (track) => { pc.replacedTrack = track },
         }
       },
       createOffer: async (options) => {
@@ -344,6 +347,20 @@ test('mute, camera toggle and quality adaptation act on the local tracks', async
   const transport = createWebRtcTransport({
     createPeerConnection: factory, getUserMedia: makeGetUserMedia(), kind: 'video',
   })
+
+  test('switching a video camera replaces and stops the previous local track', async () => {
+    const { factory, created } = makePeerConnectionFactory()
+    const getUserMedia = makeGetUserMedia()
+    const transport = createWebRtcTransport({ createPeerConnection: factory, getUserMedia, kind: 'video' })
+    await transport.start()
+    const oldTrack = transport.getLocalStream().getVideoTracks()[0]
+    const facing = await transport.switchCamera()
+    assert.equal(facing, 'environment')
+    assert.equal(getUserMedia.calls[1].video.facingMode, 'environment')
+    assert.equal(oldTrack.stopped, true)
+    assert.equal(created[0].replacedTrack.kind, 'video')
+    assert.equal(transport.getLocalStream().getVideoTracks().length, 1)
+  })
   await transport.start()
   const pc = created[0]
   const stream = transport.getLocalStream()
@@ -470,7 +487,10 @@ test('the native bridge is inert until the Capacitor plugin is present', () => {
     }
     assert.equal(isNativeCallAvailable(), true)
     const facade = nativeCallBridge()
-    assert.equal(typeof facade.enableVideo, 'function')
+    assert.equal(typeof facade.createPeerConnection, 'function')
+    assert.equal(typeof facade.close, 'function')
+    assert.equal(facade.enableVideo, undefined)
+    assert.equal(facade.switchCamera, undefined)
     return Promise.all([
       facade.createPeerConnection({ video: true }),
       facade.close(),

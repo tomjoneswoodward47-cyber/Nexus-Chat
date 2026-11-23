@@ -177,6 +177,34 @@ export function createWebRtcTransport(deps = {}) {
       applyQualityToSender()
     },
 
+    async switchCamera() {
+      if (callKind !== CALL_KINDS.VIDEO) throw new Error('Turn on video before switching cameras.')
+      const currentTrack = localStream?.getVideoTracks?.()[0]
+      if (!currentTrack || typeof videoSender?.replaceTrack !== 'function') {
+        throw new Error('Camera switching is not supported by this browser.')
+      }
+      const currentFacing = currentTrack.getSettings?.().facingMode
+      const facingMode = currentFacing === 'environment' ? 'user' : 'environment'
+      let nextStream
+      try {
+        nextStream = await getUserMedia({
+          video: buildVideoConstraints(tier, { facingMode }),
+          audio: false,
+        })
+        const nextTrack = nextStream.getVideoTracks?.()[0]
+        if (!nextTrack) throw new Error('The selected camera did not provide a video track.')
+        await videoSender.replaceTrack(nextTrack)
+        localStream.removeTrack?.(currentTrack)
+        localStream.addTrack?.(nextTrack)
+        currentTrack.stop?.()
+        emit(events, 'local', localStream)
+        return facingMode
+      } catch (error) {
+        nextStream?.getTracks?.().forEach((track) => track.stop?.())
+        throw error
+      }
+    },
+
     getVideoSender: () => videoSender,
 
     setMuted(next) {
@@ -294,6 +322,13 @@ export function createNativeTransport(deps = {}) {
       await bridge.enableVideo({ renegotiate: false })
       callKind = CALL_KINDS.VIDEO
       videoEnabled = true
+    },
+
+    async switchCamera() {
+      if (typeof bridge.switchCamera !== 'function') {
+        throw new Error('Camera switching is not supported by this native app version.')
+      }
+      await bridge.switchCamera()
     },
 
     setMuted(next) {

@@ -692,6 +692,18 @@ export function CallProvider({ children }) {
     }))
   }, [patchCall, sendCall, startVideo])
 
+  const switchCamera = useCallback(async () => {
+    const transport = transportRef.current
+    const current = callRef.current
+    if (!transport || current?.kind !== CALL_KINDS.VIDEO || !current.localVideo) return
+    try {
+      await transport.switchCamera()
+      patchCall({ error: '' })
+    } catch (error) {
+      patchCall({ error: error?.message || 'The camera could not be switched.' })
+    }
+  }, [patchCall])
+
   const value = useMemo(() => ({
     call,
     isAvailable: Boolean(supabase),
@@ -704,6 +716,7 @@ export function CallProvider({ children }) {
     endCall,
     toggleMute,
     toggleCamera,
+    switchCamera,
     startVideo,
   }), [
     call,
@@ -716,6 +729,7 @@ export function CallProvider({ children }) {
     endCall,
     toggleMute,
     toggleCamera,
+    switchCamera,
     startVideo,
   ])
 

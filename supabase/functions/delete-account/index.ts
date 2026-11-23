@@ -67,6 +67,15 @@ Deno.serve(async (req) => {
     const user = data.user
     if (error || !user) return json(401, { error: 'Session expired' })
 
+    const { error: sessionError } = await admin.rpc('manage_workflow_session', {
+      p_actor_id: user.id,
+      p_action: 'revoke_user_sessions',
+    })
+    if (sessionError) {
+      console.error(`Workflow session revocation failed for ${user.id}: ${sessionError.message}`)
+      return json(503, { error: 'Your active workflow sessions could not be revoked. Please try again.' })
+    }
+
     const failures = await purgeMemberData(admin, user.id)
 
     // The auth record is removed last. The members, user_roles, e2ee_public_keys

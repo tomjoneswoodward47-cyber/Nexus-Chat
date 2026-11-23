@@ -60,11 +60,15 @@ Record for every run:
 
 ## Spoof and edge-case acceptance
 
-Fail closed for no-face, sunglasses, masks, strong backlight, severe blur, and
-camera denial. Reject a still photograph or monitor replay unless a real blink or
-face movement is detected. Never expose stored biometric descriptors or document
-files through public URLs. Manual review remains the fallback for inconclusive
-identity matches.
+The current blink/movement heuristic is not certified liveness or
+presentation-attack detection. It may reject a static still frame, but a blink
+or apparent motion alone cannot establish that the camera is seeing a live
+person. Do not treat this check as robust protection against replayed video,
+animated displays, or other spoof attempts. Physical-device trials and a
+security-grade liveness assessment remain required before relying on it for
+identity assurance. Never expose stored biometric descriptors or document files
+through public URLs. Manual review remains the fallback for inconclusive identity
+matches.
 
 ## Measured performance
 

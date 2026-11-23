@@ -26,6 +26,7 @@ import { useNow } from '../lib/useNow'
 import { blockUser } from '../lib/moderation'
 import { createChat, getChats, sendChatMessage, getContacts, searchUserByNexusId } from '../lib/persistence'
 const UniversalEmojiPicker = lazy(() => import('../components/chat/UniversalEmojiPicker'))
+const CameraCapture = lazy(() => import('../components/chat/CameraCapture'))
 import {
   listFeed,
   createFeedPost,
@@ -120,6 +121,7 @@ export default function FeedsPage() {
   const [composerMedia, setComposerMedia] = useState([])
   const [composerBusy, setComposerBusy] = useState(false)
   const [composerProgress, setComposerProgress] = useState(null)
+  const [cameraOpen, setCameraOpen] = useState(false)
   const fileInputRef = useRef(null)
 
   const [activeCommentFeedId, setActiveCommentFeedId] = useState(null)
@@ -204,17 +206,15 @@ export default function FeedsPage() {
     setMenuFeedId(null)
   }
 
-  const addMedia = async (event) => {
-    const files = Array.from(event.target.files || [])
-    event.target.value = ''
+  const addMediaFiles = async (files) => {
     if (!files.length) return
     setComposerBusy(true)
     setError('')
     setNotice('')
     const unscanned = []
     try {
-      for (const file of files) {
-        if (composerMedia.length >= MAX_MEDIA) throw new Error(`You can attach up to ${MAX_MEDIA} items.`)
+      for (const [index, file] of files.entries()) {
+        if (composerMedia.length + index >= MAX_MEDIA) throw new Error(`You can attach up to ${MAX_MEDIA} items.`)
         const uploaded = await uploadFeedMedia({
           userId: user?.id,
           file,
@@ -234,6 +234,12 @@ export default function FeedsPage() {
       setComposerBusy(false)
       setComposerProgress(null)
     }
+  }
+
+  const addMedia = async (event) => {
+    const files = Array.from(event.target.files || [])
+    event.target.value = ''
+    await addMediaFiles(files)
   }
 
   const publish = async () => {
@@ -707,6 +713,9 @@ export default function FeedsPage() {
                 <button onClick={() => fileInputRef.current?.click()} disabled={composerBusy} className="flex items-center gap-1.5 rounded-lg border border-border px-3 py-2 text-sm disabled:opacity-50">
                   <VideoCameraIcon className="h-4 w-4" /> Video
                 </button>
+                <button type="button" onClick={() => setCameraOpen(true)} disabled={composerBusy} className="flex items-center gap-1.5 rounded-lg border border-border px-3 py-2 text-sm disabled:opacity-50">
+                  <PhotoIcon className="h-4 w-4" /> Use camera
+                </button>
                 <input ref={fileInputRef} type="file" multiple accept={MEDIA_ACCEPT} className="hidden" onChange={addMedia} />
               </div>
               <button
@@ -719,6 +728,16 @@ export default function FeedsPage() {
             </div>
           </div>
         </div>
+      )}
+
+      {cameraOpen && (
+        <Suspense fallback={<div role="status" className="fixed inset-0 z-[80] bg-black/70 p-6 text-center text-white">Loading camera…</div>}>
+          <CameraCapture
+            allowVideo
+            onCapture={(file) => addMediaFiles([file])}
+            onClose={() => setCameraOpen(false)}
+          />
+        </Suspense>
       )}
 
       {/* Comments modal */}

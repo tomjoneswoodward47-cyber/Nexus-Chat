@@ -947,3 +947,7 @@ grant execute on function public.list_member_profiles(uuid[]) to authenticated, 
 --           demo2 now renders "Demo Reviewer Two" instead of the
 --           "Nexus member" fallback produced by the previous direct table read.
 -- ===========================================================================
+-- Workflow session management
+-- Apply supabase/migrations/20261123090121_workflow_session_management.sql
+-- after this base schema. It adds server-only QA/vault roles, expiring vault
+-- approvals, isolated workflow sessions, one-time CLI handoffs, and audit events.

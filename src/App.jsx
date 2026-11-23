@@ -31,6 +31,7 @@ const AdminLogin = lazy(() => import("./pages/AdminLogin.jsx"));
 const AdminDashboard = lazy(() => import("./pages/AdminDashboard.jsx"));
 const AdminUsers = lazy(() => import("./pages/AdminUsers.jsx"));
 const AdminDiagnostics = lazy(() => import("./pages/AdminDiagnostics.jsx"));
+const WorkflowCliHandoff = lazy(() => import("./pages/WorkflowCliHandoff.jsx"));
 
 // Minimal, dependency-free fallback so a route split never flashes an empty shell.
 function RouteFallback() {
@@ -64,6 +65,16 @@ function App() {
             <Route path="/terms" element={<Suspense fallback={<RouteFallback />}><LegalPage doc="terms" /></Suspense>} />
             <Route path="/delete-account" element={<Suspense fallback={<RouteFallback />}><DeleteAccountPage /></Suspense>} />
             <Route path="/download" element={<Suspense fallback={<RouteFallback />}><DownloadPage /></Suspense>} />
+            <Route
+              path="/workflow-cli-handoff"
+              element={
+                <ProtectedRoute>
+                  <Suspense fallback={<RouteFallback />}>
+                    <WorkflowCliHandoff />
+                  </Suspense>
+                </ProtectedRoute>
+              }
+            />
             <Route
               path="/app"
               element={

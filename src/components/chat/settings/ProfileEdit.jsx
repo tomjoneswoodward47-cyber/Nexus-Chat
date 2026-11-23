@@ -1,8 +1,10 @@
-import { useState, useRef, useEffect } from 'react'
+import { lazy, Suspense, useState, useRef, useEffect } from 'react'
 import { useAuth } from '../../../lib/authContextState'
 import Avatar from '../Avatar'
 import BioWriter from './BioWriter'
 import { Camera, Copy, Check, Save } from 'lucide-react'
+
+const CameraCapture = lazy(() => import('../CameraCapture'))
 
 export default function ProfileEdit() {
   const { user, updateProfile } = useAuth()
@@ -12,6 +14,7 @@ export default function ProfileEdit() {
   const [interests, setInterests] = useState(user?.interests || [])
   const [copied, setCopied] = useState(false)
   const [saved, setSaved] = useState(false)
+  const [cameraOpen, setCameraOpen] = useState(false)
   const [avatarPreview, setAvatarPreview] = useState(user?.avatarUrl || null)
   const fileInputRef = useRef(null)
 
@@ -29,8 +32,7 @@ export default function ProfileEdit() {
     fileInputRef.current?.click()
   }
 
-  const handleFileChange = (e) => {
-    const file = e.target.files?.[0]
+  const handleAvatarFile = (file) => {
     if (file) {
       const reader = new FileReader()
       reader.onload = (event) => {
@@ -41,6 +43,11 @@ export default function ProfileEdit() {
       }
       reader.readAsDataURL(file)
     }
+  }
+
+  const handleFileChange = (event) => {
+    handleAvatarFile(event.target.files?.[0])
+    event.target.value = ''
   }
 
   const handleCopyNexusId = () => {
@@ -92,7 +99,10 @@ export default function ProfileEdit() {
           onClick={handleAvatarClick}
           className="text-xs font-semibold text-primary hover:underline"
         >
-          Change Profile Photo
+          Choose Profile Photo
+        </button>
+        <button type="button" onClick={() => setCameraOpen(true)} className="text-xs font-semibold text-primary hover:underline">
+          Take Profile Photo
         </button>
         <input 
           type="file" 
@@ -102,6 +112,16 @@ export default function ProfileEdit() {
           className="hidden" 
         />
       </div>
+
+      {cameraOpen && (
+        <Suspense fallback={<div role="status" className="fixed inset-0 z-[80] bg-black/70 p-6 text-center text-white">Loading camera…</div>}>
+          <CameraCapture
+            onCapture={handleAvatarFile}
+            onClose={() => setCameraOpen(false)}
+            facingMode="user"
+          />
+        </Suspense>
+      )}
 
       {/* Copiable Nexus ID */}
       <div className="space-y-1.5">

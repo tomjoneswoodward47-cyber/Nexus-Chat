@@ -45,7 +45,9 @@ export function nativeCallBridge() {
   if (!plugin) return null
   const facade = {}
   for (const method of DELEGATED) {
-    facade[method] = (...args) => plugin[method](...args)
+    if (typeof plugin[method] === 'function') {
+      facade[method] = (...args) => plugin[method](...args)
+    }
   }
   return facade
 }

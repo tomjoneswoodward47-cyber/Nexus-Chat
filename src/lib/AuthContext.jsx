@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo, useCallback } from 'react'
 import { AuthContext } from './authContextState'
 import { formatNexusIdForDisplay, isAdminRole } from './authUtils'
 import { clearAdminSession } from './adminSession'
+import { terminateWorkflowSessions } from './workflowSessions'
 import {
   getMemberProfile,
   sendWelcomeEmail,
@@ -199,6 +200,7 @@ export function AuthProvider({ children }) {
   }, [])
 
   const logout = useCallback(async () => {
+    await terminateWorkflowSessions().catch((error) => console.error('Workflow session termination failed during sign-out', error))
     await clearAdminSession()
     await signOutFromSupabase()
     setUser(null)
@@ -235,6 +237,7 @@ export function AuthProvider({ children }) {
   }, [])
 
   const resetPassword = useCallback(async (newPassword) => {
+    await terminateWorkflowSessions().catch((error) => console.error('Workflow session termination failed during password reset', error))
     if (isAppwriteAuthEnabled()) {
       await completeAppwriteRecovery(newPassword)
     } else {
@@ -252,6 +255,7 @@ export function AuthProvider({ children }) {
   // can only ever delete the account that is currently signed in.
   const deleteAccount = useCallback(async () => {
     if (!isSupabaseConfigured()) throw new Error('Account deletion is not configured.')
+    await terminateWorkflowSessions().catch((error) => console.error('Workflow session termination failed during account deletion', error))
     await deleteAccountViaApi()
     await clearAdminSession()
     await signOutFromSupabase().catch(() => {})

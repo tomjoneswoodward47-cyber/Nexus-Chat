@@ -10,6 +10,7 @@
     "lint:eslint": "eslint .",
     "lint:rules": "node scripts/check-project-rules.mjs",
     "verify:live": "node scripts/live-verify.mjs",
+    "smoke:live": "node scripts/live-smoke.mjs",
     "env:generate": "node scripts/generate-runtime-env.js",
     "env:validate": "node scripts/validate-production-env.js",
     "test:email": "node --test tests/resendEmailApi.test.mjs",

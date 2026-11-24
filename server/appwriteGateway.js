@@ -171,7 +171,7 @@ export async function executeUserDataOperation(client, identity, body, admin, ac
       if (!chats[0]) return { chat: null }
       const { rows: messages } = await client.query(
         `select id, chat_id, sender_id, content, type, file_url, file_name,
-                duration, encrypted, created_at
+                file_size, duration, encrypted, created_at
            from public.messages
           where chat_id = $1
           order by created_at asc
@@ -236,12 +236,14 @@ export async function executeUserDataOperation(client, identity, body, admin, ac
       const messageId = validUuid(body.id) ? body.id : undefined
       const duration = body.duration == null ? null : Number(body.duration)
       if (duration !== null && (!Number.isFinite(duration) || duration < 0)) throw new GatewayError('Message duration is invalid.')
+      const fileSize = body.fileSize == null ? null : Number(body.fileSize)
+      if (fileSize !== null && (!Number.isInteger(fileSize) || fileSize < 0)) throw new GatewayError('Message file size is invalid.')
       const { rows } = await client.query(
         `insert into public.messages
-           (id, chat_id, sender_id, content, type, file_url, file_name, duration, encrypted, created_at)
+           (id, chat_id, sender_id, content, type, file_url, file_name, duration, encrypted, created_at, file_size)
          values
-           (coalesce($1::uuid, gen_random_uuid()), $2, $3, $4, $5, $6, $7, $8, $9, coalesce($10::timestamptz, now()))
-         returning id, chat_id, sender_id, content, type, file_url, file_name, duration, encrypted, created_at`,
+           (coalesce($1::uuid, gen_random_uuid()), $2, $3, $4, $5, $6, $7, $8, $9, coalesce($10::timestamptz, now()), $11)
+         returning id, chat_id, sender_id, content, type, file_url, file_name, duration, encrypted, created_at, file_size`,
         [
           messageId || null,
           chatId,
@@ -253,6 +255,7 @@ export async function executeUserDataOperation(client, identity, body, admin, ac
           duration,
           body.encrypted === true,
           body.createdAt || null,
+          fileSize,
         ],
       )
       return { message: rows[0] }
@@ -264,7 +267,7 @@ export async function executeUserDataOperation(client, identity, body, admin, ac
       if (!validUuid(afterId)) throw new GatewayError('The event cursor is invalid.')
       const { rows } = await client.query(
         `select m.id, m.chat_id, m.sender_id, m.content, m.type, m.file_url, m.file_name,
-                m.duration, m.encrypted, m.created_at
+                m.file_size, m.duration, m.encrypted, m.created_at
            from public.messages m
           where (m.created_at, m.id) > ($1::timestamptz, $2::uuid)
           order by m.created_at asc, m.id asc

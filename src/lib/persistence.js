@@ -65,6 +65,7 @@ function mapMessage(row) {
   return {
     id: String(row.id), sender_id: row.sender_id ? String(row.sender_id) : 'other', content: row.content,
     type: row.type || 'text', file_url: row.file_url || null, file_name: row.file_name || null,
+    file_size: row.file_size ?? null,
     duration: row.duration || null, encrypted: Boolean(row.encrypted), created_at: row.created_at,
   }
 }
@@ -260,6 +261,7 @@ export async function sendChatMessage(chatId, message) {
       type,
       fileUrl: message.file_url || null,
       fileName: message.file_name || null,
+      fileSize: message.file_size ?? null,
       duration: message.duration || null,
       encrypted: Boolean(message.encrypted),
       createdAt: message.created_at || new Date().toISOString(),
@@ -275,6 +277,7 @@ export async function sendChatMessage(chatId, message) {
   const { error } = await supabase.from('messages').insert({
     id, chat_id: String(chatId), sender_id: String(message.sender_id), content: message.content,
     type, file_url: message.file_url || null, file_name: message.file_name || null,
+    file_size: message.file_size ?? null,
     duration: message.duration || null, encrypted: Boolean(message.encrypted),
     created_at: message.created_at || new Date().toISOString(),
   })

@@ -269,7 +269,7 @@ create table public.chat_members (
 create table public.messages (
   id uuid primary key default gen_random_uuid(), chat_id uuid not null references public.chats(id) on delete cascade,
   sender_id uuid, content text not null check (char_length(content) between 1 and 65535), type text not null default 'text',
-  file_url text, file_name text, duration numeric, encrypted boolean not null default false, created_at timestamptz not null default now(),
+  file_url text, file_name text, file_size bigint, duration numeric, encrypted boolean not null default false, created_at timestamptz not null default now(),
   constraint messages_text_requires_encryption check (
     type in ('reaction', 'receipt', 'image', 'video', 'voice', 'file', 'document') or (
       encrypted is true

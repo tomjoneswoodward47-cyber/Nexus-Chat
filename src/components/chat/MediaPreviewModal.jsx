@@ -4,6 +4,8 @@ import { createPortal } from 'react-dom'
 import { Download, ExternalLink, X } from 'lucide-react'
 import { attachmentPreviewKind } from '../../lib/chatAttachments'
 
+const EXIT_ANIMATION_MS = 180
+
 function isSafeMediaUrl(value) {
   if (!value) return false
   try {
@@ -18,9 +20,28 @@ export default function MediaPreviewModal({ open, onClose, type, fileName, media
   const closeButtonRef = useRef(null)
   const previousFocusRef = useRef(null)
   const [previewError, setPreviewError] = useState('')
+  // The modal stays mounted briefly after `open` flips to false so the exit
+  // animation can play before the node is removed.
+  const [mounted, setMounted] = useState(open)
+  const [closing, setClosing] = useState(false)
   const previewKind = attachmentPreviewKind(type, fileName)
   const safeUrl = isSafeMediaUrl(mediaUrl) ? mediaUrl : null
   const title = fileName || 'Attachment preview'
+
+  useEffect(() => {
+    if (open) {
+      setMounted(true)
+      setClosing(false)
+      return undefined
+    }
+    if (!mounted) return undefined
+    setClosing(true)
+    const timer = setTimeout(() => {
+      setMounted(false)
+      setClosing(false)
+    }, EXIT_ANIMATION_MS)
+    return () => clearTimeout(timer)
+  }, [open, mounted])
 
   // The modal is portaled to <body> because message rows carry a retained
   // transform (the `chat-enter` animation keeps `translateY(0)` via
@@ -55,7 +76,7 @@ export default function MediaPreviewModal({ open, onClose, type, fileName, media
     if (open) setPreviewError('')
   }, [open, mediaUrl])
 
-  if (!open || typeof document === 'undefined') return null
+  if (!mounted || typeof document === 'undefined') return null
 
   const failed = mediaError
     || previewError
@@ -64,13 +85,19 @@ export default function MediaPreviewModal({ open, onClose, type, fileName, media
 
   const dialog = (
     <div
-      className="fixed inset-0 z-[90] flex items-center justify-center bg-black/80 p-3 backdrop-blur-sm sm:p-6"
+      className={`fixed inset-0 z-[90] flex items-center justify-center bg-black/80 p-3 backdrop-blur-sm sm:p-6 ${
+        closing ? 'animate-out fade-out duration-150' : 'animate-in fade-in duration-200'
+      }`}
       role="dialog"
       aria-modal="true"
       aria-labelledby="media-preview-title"
       onClick={(event) => { if (event.target === event.currentTarget) onClose() }}
     >
-      <div className="flex max-h-full w-full max-w-5xl flex-col overflow-hidden rounded-xl border border-border bg-card text-foreground shadow-2xl">
+      <div
+        className={`flex max-h-full w-full max-w-5xl flex-col overflow-hidden rounded-xl border border-border bg-card text-foreground shadow-2xl ${
+          closing ? 'animate-out zoom-out-95 duration-150' : 'animate-in zoom-in-95 duration-200'
+        }`}
+      >
         <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-3">
           <h2 id="media-preview-title" className="min-w-0 truncate text-sm font-semibold sm:text-base">{title}</h2>
           <div className="flex shrink-0 items-center gap-2">
@@ -80,10 +107,11 @@ export default function MediaPreviewModal({ open, onClose, type, fileName, media
                 download={fileName || undefined}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex min-h-9 items-center gap-2 rounded-lg border border-border px-3 text-sm hover:bg-muted"
+                aria-label={`Download ${title}`}
+                className="inline-flex min-h-9 items-center gap-2 whitespace-nowrap rounded-lg border border-border px-3 text-sm hover:bg-muted"
               >
                 <Download className="h-4 w-4" />
-                <span className="hidden sm:inline">Download</span>
+                <span>Download</span>
               </a>
             )}
             <button
@@ -123,17 +151,6 @@ export default function MediaPreviewModal({ open, onClose, type, fileName, media
               onError={() => setPreviewError('The video could not be played.')}
               className="max-h-[75dvh] max-w-full rounded"
             />
-          ) : previewKind === 'audio' ? (
-            <div className="w-full max-w-xl rounded-xl bg-background p-5 text-center">
-              <p className="mb-4 text-sm text-muted-foreground">Audio preview</p>
-              <audio
-                src={safeUrl}
-                controls
-                preload="metadata"
-                onError={() => setPreviewError('The audio could not be played.')}
-                className="w-full"
-              />
-            </div>
           ) : previewKind === 'pdf' || previewKind === 'text' ? (
             <iframe
               src={safeUrl}

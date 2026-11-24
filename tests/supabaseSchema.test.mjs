@@ -99,6 +99,19 @@ test('chat-files reads are scoped to the owner folder and admins', () => {
   }
 })
 
+test('attachment sizes are persisted so the list can render a compact preview', () => {
+  const schema = fs.readFileSync(path.join(root, 'docs', 'supabase-schema.sql'), 'utf8')
+  const migrationsDir = path.join(root, 'supabase', 'migrations')
+  const sizeMigration = fs.readdirSync(migrationsDir)
+    .find((file) => file.endsWith('_add_message_file_size.sql'))
+
+  assert.ok(sizeMigration, 'expected a forward migration to add messages.file_size')
+  const migration = fs.readFileSync(path.join(migrationsDir, sizeMigration), 'utf8')
+  assert.match(migration, /alter table public\.messages add column if not exists file_size bigint/i)
+  // The canonical schema stays in step with the migration.
+  assert.match(schema, /file_size bigint/i)
+})
+
 test('schema dry-run rejects non-PostgreSQL URLs', () => {
   assert.throws(
     () => inspectSupabaseSchema({ databaseUrl: 'https://example.invalid/database', root }),

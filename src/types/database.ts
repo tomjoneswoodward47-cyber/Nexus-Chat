@@ -87,6 +87,7 @@ export interface Database {
           file_url: string | null;
           duration: number | null;
           file_name: string | null;
+          file_size: number | null;
           reply_to_id: string | null;
           reply_preview: string | null;
           status: "sent" | "delivered" | "read" | null;
@@ -101,6 +102,7 @@ export interface Database {
           content: string;
           type: "text" | "image" | "file" | "voice" | "sticker" | "video" | "system";
           file_url?: string | null;
+          file_size?: number | null;
           duration?: number | null;
           file_name?: string | null;
           reply_to_id?: string | null;
@@ -117,6 +119,7 @@ export interface Database {
           content?: string;
           type?: "text" | "image" | "file" | "voice" | "sticker" | "video" | "system";
           file_url?: string | null;
+          file_size?: number | null;
           duration?: number | null;
           file_name?: string | null;
           reply_to_id?: string | null;

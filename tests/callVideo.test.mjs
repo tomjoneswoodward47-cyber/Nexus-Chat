@@ -582,6 +582,23 @@ test('the speaker control renders on the connecting screen for voice and video c
   assert.ok(overlay.includes('<Volume1 className="h-5 w-5" />'))
 })
 
+test('the outgoing pre-connection screen exposes the audio route and mute controls', () => {
+  const overlay = sourceOf('../src/components/chat/VoiceCallOverlay.jsx')
+  // While the callee's phone is ringing the transport and microphone already
+  // exist, so mute is available before the call connects.
+  assert.ok(overlay.includes("const isOutgoingRinging = call.direction === 'outgoing' && call.state === 'ringing'"))
+  assert.ok(overlay.includes('const showMute = inCall || isOutgoingRinging'))
+  assert.ok(overlay.includes('{showMute && ('))
+  // The speaker/earpiece toggle comes first, then mute, on the same control bar.
+  const speakerControl = overlay.indexOf('{speakerphoneSupported && (')
+  const muteControl = overlay.indexOf('{showMute && (')
+  assert.ok(speakerControl >= 0 && muteControl > speakerControl)
+  // Both controls reflect their toggled state visually and to assistive tech.
+  assert.ok(overlay.includes("pressed={call.muted === true}"))
+  assert.ok(overlay.includes('<MicOff className="h-5 w-5" />'))
+  assert.ok(overlay.includes('<Mic className="h-5 w-5" />'))
+})
+
 test('the inactive call API exposes every control the overlay reads', () => {
   const api = sourceOf('../src/lib/callContextState.jsx')
   for (const method of [

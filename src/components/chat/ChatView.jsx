@@ -216,6 +216,7 @@ export default function ChatView({ chat, onBack, autoStartCall = false }) {
       encrypted,
       file_url: messageData.file_url || null,
       file_name: messageData.file_name || null,
+      file_size: messageData.file_size || null,
       duration: messageData.duration || null,
       created_at: new Date().toISOString(),
     }

@@ -1,11 +1,12 @@
 /* eslint-disable react/prop-types */
 import { memo, useCallback, useMemo, useState } from 'react'
 import { format } from 'date-fns'
-import { FileText, Film, Music, SmilePlus, Reply, Copy, Check, CheckCheck, Expand } from 'lucide-react'
+import { Check, CheckCheck, Copy, Expand, File, FileText, Image as ImageIcon, Music, Reply, SmilePlus, Video } from 'lucide-react'
 import ChatButton from './ChatButton'
 import MediaPreviewModal from './MediaPreviewModal'
 import { useMediaUrl } from '../../hooks/useMediaUrl'
 import { REACTIONS, decodeContent } from '../../lib/chatProtocol'
+import { formatBytes } from '../../lib/chatAttachments'
 
 function formatTime(dateString) {
   try {
@@ -41,69 +42,61 @@ function MessageBubble({ message, isOwn, userId, onReact, onReply, reacting, rec
   const closeMediaPreview = useCallback(() => setShowMediaPreview(false), [])
 
   const renderContent = useMemo(() => {
+    const sizeLabel = message.file_size ? formatBytes(message.file_size) : ''
+    const tapLabel = sizeLabel ? `${sizeLabel} · Tap to preview` : 'Tap to preview'
+    // Attachments render as a compact tile (type icon, file name, size) instead
+    // of their full content; clicking the tile opens the dedicated preview modal.
+    const tile = (icon, fallbackLabel, ariaLabel) => (
+      <button
+        type="button"
+        onClick={openMediaPreview}
+        aria-label={ariaLabel}
+        className="flex w-full min-w-0 items-center gap-2 rounded-lg bg-background/10 p-2 text-left transition-colors hover:bg-background/20 sm:gap-3 sm:p-3"
+      >
+        <span className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-md bg-background/20 sm:h-10 sm:w-10">
+          {icon}
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-xs font-medium sm:text-sm">{message.file_name || fallbackLabel}</span>
+          <span className="block text-xs opacity-75">{tapLabel}</span>
+        </span>
+        <Expand className="h-3.5 w-3.5 flex-shrink-0 opacity-60" aria-hidden="true" />
+      </button>
+    )
+
     switch (message.type) {
       case 'text':
         return <p className="text-xs sm:text-sm whitespace-pre-wrap break-words leading-relaxed">{decoded.text}</p>
 
       case 'image':
-        return (
-          <button type="button" onClick={openMediaPreview} aria-label={`Preview ${message.file_name || 'shared image'}`} className="block max-w-full rounded-lg text-left">
-            {mediaUrl ? (
-              <img
-                src={mediaUrl}
-                alt={message.file_name || 'Shared image'}
-                onError={() => setMediaError('The image could not be loaded.')}
-                className="w-full max-w-xs rounded-lg transition hover:opacity-90 sm:max-w-sm"
-              />
-            ) : (
-              <span className="block rounded-lg bg-background/10 p-4 text-xs">Preview image</span>
-            )}
-          </button>
+        return tile(
+          <ImageIcon className="h-5 w-5 sm:h-6 sm:w-6" aria-hidden="true" />,
+          'Shared image',
+          `Preview ${message.file_name || 'shared image'}`,
         )
 
       case 'video':
-        return (
-          <div className="max-w-xs sm:max-w-sm">
-            {mediaUrl && (
-              <video
-                src={mediaUrl}
-                controls
-                onError={() => setMediaError('The video could not be played.')}
-                className="w-full rounded-lg"
-                preload="metadata"
-              />
-            )}
-            {message.file_name && (
-              <p className="text-xs mt-1 opacity-75 flex items-center gap-1">
-                <Film className="w-3 h-3 flex-shrink-0" />
-                <span className="truncate">{message.file_name}</span>
-              </p>
-            )}
-            <button type="button" onClick={openMediaPreview} className="mt-1 inline-flex items-center gap-1 text-xs underline underline-offset-2">
-              <Expand className="h-3 w-3" /> Open video preview
-            </button>
-          </div>
+        return tile(
+          <Video className="h-5 w-5 sm:h-6 sm:w-6" aria-hidden="true" />,
+          'Shared video',
+          `Preview ${message.file_name || 'shared video'}`,
         )
 
       case 'audio':
       case 'voice':
+        // Audio stays playable inline and never opens the preview modal.
         return (
-          <div className="flex min-w-0 max-w-full flex-col gap-1">
-            <div className="flex min-w-0 items-center gap-2">
-              <Music className="h-4 w-4 flex-shrink-0" />
-              {mediaUrl && (
-                <audio
-                  src={mediaUrl}
-                  controls
-                  onError={() => setMediaError('The audio could not be played.')}
-                  className="h-8 w-52 min-w-0 max-w-full"
-                />
-              )}
-              {message.duration && <span className="shrink-0 text-xs opacity-75">{message.duration}s</span>}
-            </div>
-            <button type="button" onClick={openMediaPreview} className="inline-flex items-center gap-1 self-start text-xs underline underline-offset-2">
-              <Expand className="h-3 w-3" /> Open audio preview
-            </button>
+          <div className="flex min-w-0 max-w-full items-center gap-2">
+            <Music className="h-4 w-4 flex-shrink-0" aria-hidden="true" />
+            {mediaUrl && (
+              <audio
+                src={mediaUrl}
+                controls
+                onError={() => setMediaError('The audio could not be played.')}
+                className="h-8 w-52 min-w-0 max-w-full"
+              />
+            )}
+            {message.duration && <span className="shrink-0 text-xs opacity-75">{message.duration}s</span>}
           </div>
         )
 
@@ -115,25 +108,23 @@ function MessageBubble({ message, isOwn, userId, onReact, onReply, reacting, rec
         )
 
       case 'document':
+        return tile(
+          <FileText className="h-5 w-5 sm:h-6 sm:w-6" aria-hidden="true" />,
+          'Document',
+          `Preview ${message.file_name || 'document'}`,
+        )
+
       case 'file':
-        return (
-          <button
-            type="button"
-            onClick={openMediaPreview}
-            className="flex min-w-0 items-center gap-2 rounded-lg bg-background/10 p-2 text-left transition-colors hover:bg-background/20 sm:gap-3 sm:p-3"
-          >
-            <FileText className="h-6 w-6 flex-shrink-0 sm:h-8 sm:w-8" />
-            <span className="min-w-0">
-              <span className="block truncate text-xs font-medium sm:text-sm">{message.file_name || 'Attachment'}</span>
-              <span className="block text-xs opacity-75">Tap to preview or download</span>
-            </span>
-          </button>
+        return tile(
+          <File className="h-5 w-5 sm:h-6 sm:w-6" aria-hidden="true" />,
+          'Attachment',
+          `Preview ${message.file_name || 'attachment'}`,
         )
 
       default:
         return <p className="text-xs sm:text-sm">{decoded.text}</p>
     }
-  }, [message.type, message.content, message.file_name, message.duration, decoded.text, mediaUrl, openMediaPreview])
+  }, [message.type, message.content, message.file_name, message.file_size, message.duration, decoded.text, mediaUrl, openMediaPreview])
 
   return (
     <div id={`message-${message.id}`} className={`chat-enter flex ${isOwn ? 'justify-end' : 'justify-start'} px-0`}>

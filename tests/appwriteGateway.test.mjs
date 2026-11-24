@@ -39,6 +39,42 @@ test('message insert binds its sender to the verified linked Supabase identity',
   assert.equal(client.calls[0].values[3], encryptedContent)
 })
 
+test('the Appwrite gateway persists and returns the attachment file size', async () => {
+  const client = makeClient((sql, values) => {
+    assert.match(sql, /file_size/)
+    // The size is bound to the final positional parameter and echoed back.
+    assert.equal(values.at(-1), 2048)
+    return { rows: [{ id: values[0], file_size: values.at(-1) }] }
+  })
+  const result = await executeUserDataOperation(client, { supabaseUserId: userId }, {
+    action: 'messages.send',
+    chatId: '123e4567-e89b-42d3-a456-426614174001',
+    content: 'photo',
+    type: 'image',
+    fileUrl: 'r2://chat-files/photo.png',
+    fileName: 'photo.png',
+    fileSize: 2048,
+  })
+  assert.equal(result.message.file_size, 2048)
+})
+
+test('the Appwrite gateway rejects a negative attachment size before database access', async () => {
+  const client = makeClient(() => assert.fail('Invalid file size must be rejected before database access'))
+  await assert.rejects(
+    executeUserDataOperation(client, { supabaseUserId: userId }, {
+      action: 'messages.send',
+      chatId: '123e4567-e89b-42d3-a456-426614174001',
+      content: 'photo',
+      type: 'image',
+      fileUrl: 'r2://chat-files/photo.png',
+      fileName: 'photo.png',
+      fileSize: -1,
+    }),
+    { status: 400, message: 'Message file size is invalid.' },
+  )
+  assert.equal(client.calls.length, 0)
+})
+
 test('the Appwrite gateway rejects plaintext text before database access', async () => {
   const client = makeClient(() => assert.fail('Plaintext must be rejected before database access'))
   await assert.rejects(

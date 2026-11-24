@@ -96,6 +96,11 @@ export default function VoiceCallOverlay() {
 
   const isIncomingRinging = call.direction === 'incoming' && call.state === 'ringing'
   const inCall = call.state === 'connecting' || call.state === 'connected'
+  // The outgoing pre-connection screen (state `ringing`, direction `outgoing`)
+  // must offer the same audio controls as an active call: the local microphone
+  // and transport already exist while the callee's phone is ringing.
+  const isOutgoingRinging = call.direction === 'outgoing' && call.state === 'ringing'
+  const showMute = inCall || isOutgoingRinging
   const showVideo = call.kind === CALL_KINDS.VIDEO && inCall
   const showRemoteVideo = showVideo && call.remoteVideo
   const toggleSpeakerphoneFromUi = async () => {
@@ -132,13 +137,15 @@ export default function VoiceCallOverlay() {
         </ControlButton>
       )}
 
-      {inCall && (
+      {showMute && (
         <ControlButton
           onClick={toggleMute}
           label={call.muted ? 'Unmute' : 'Mute'}
-          className={call.muted ? 'bg-red-600 hover:bg-red-700' : 'bg-gray-700 hover:bg-gray-600'}
+          pressed={call.muted === true}
+          className={`flex flex-col items-center gap-1 ${call.muted ? 'bg-red-600 ring-2 ring-red-400/50 hover:bg-red-700' : 'bg-gray-700 hover:bg-gray-600'}`}
         >
-          {call.muted ? <MicOff className="h-6 w-6" /> : <Mic className="h-6 w-6" />}
+          {call.muted ? <MicOff className="h-5 w-5" /> : <Mic className="h-5 w-5" />}
+          <span className="text-[10px] leading-none">{call.muted ? 'Muted' : 'Mute'}</span>
         </ControlButton>
       )}
 

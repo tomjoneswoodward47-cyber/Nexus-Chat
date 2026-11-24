@@ -123,6 +123,7 @@ export default function MessageInput({ onSendMessage, reply, onCancelReply, chat
             type: uploaded.fileType === 'sticker' ? 'image' : uploaded.fileType,
             file_url: uploaded.fileUrl,
             file_name: uploaded.fileName,
+            file_size: uploaded.sizeBytes,
             duration: uploaded.durationSeconds,
           })
         } catch (fileError) {
@@ -202,6 +203,7 @@ export default function MessageInput({ onSendMessage, reply, onCancelReply, chat
         type: 'voice',
         file_url: uploaded.fileUrl,
         file_name: uploaded.fileName,
+        file_size: uploaded.sizeBytes,
         duration: uploaded.durationSeconds,
       })
       if (sent) discardPendingVoice()

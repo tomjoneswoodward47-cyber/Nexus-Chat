@@ -51,7 +51,7 @@ test('Appwrite identity links remain inaccessible to browser roles', () => {
     'utf8',
   )
   for (const sql of [schema, migration]) {
-    assert.match(sql, /create table public\.appwrite_identity_links/i)
+    assert.match(sql, /create table (?:if not exists )?public\.appwrite_identity_links/i)
     assert.match(sql, /enable row level security/i)
     assert.match(sql, /revoke all on public\.appwrite_identity_links from public, anon, authenticated/i)
     assert.match(sql, /grant all on public\.appwrite_identity_links to service_role/i)
@@ -61,12 +61,12 @@ test('Appwrite identity links remain inaccessible to browser roles', () => {
 test('text messages require a versioned encrypted payload in every database write', () => {
   const schema = fs.readFileSync(path.join(root, 'docs', 'supabase-schema.sql'), 'utf8')
   const migration = fs.readFileSync(
-    path.join(root, 'supabase', 'migrations', '20261021000131_enforce_encrypted_text_messages.sql'),
+    path.join(root, 'supabase', 'migrations', '20261028092157_call_history_message_type.sql'),
     'utf8',
   )
   for (const sql of [schema, migration]) {
     assert.match(sql, /messages_text_requires_encryption/i)
-    assert.match(sql, /type in \('reaction', 'receipt', 'image', 'video', 'voice', 'file', 'document'\) or \(/i)
+    assert.match(sql, /type in \('reaction', 'receipt', 'image', 'video', 'voice', 'file', 'document', 'call'\) or \(/i)
     assert.match(sql, /encrypted is true/i)
     assert.match(sql, /ECDH-P256\+AES-256-GCM/i)
     assert.match(sql, /\(content::jsonb - 'alg' - 'iv' - 'data'\) = '\{\}'::jsonb/i)
@@ -74,6 +74,12 @@ test('text messages require a versioned encrypted payload in every database writ
     assert.match(sql, /->> 'data'/i)
   }
   assert.match(migration, /not valid/i)
+  // The superseded constraint definition must not survive in the canonical schema.
+  const initial = fs.readFileSync(
+    path.join(root, 'supabase', 'migrations', '20261021000131_enforce_encrypted_text_messages.sql'),
+    'utf8',
+  )
+  assert.match(initial, /not valid/i)
 })
 
 test('chat-files reads are scoped to the owner folder and admins', () => {

@@ -258,8 +258,15 @@ export async function decryptMessage(chatId, content, isEncrypted) {
   return new TextDecoder().decode(decrypted)
 }
 
-export function generateSecurityCode(chatId) {
-  const hash = String(chatId).split('').reduce((acc, c) => acc + c.charCodeAt(0), 0)
-  const code = ((hash * 7919) % 900000) + 100000
-  return String(code).match(/.{1,3}/g).join(' ')
+// A safety number derived from BOTH participants' published keys. Both parties
+// compute the same number for the same key pair regardless of argument order, so
+// an out-of-band match confirms both devices hold the same key pair. This
+// replaces the previous single-key checksum, which was derived from the viewer's
+// own key only and therefore could not verify a contact.
+export async function generateSafetyNumber(publicKeyA, publicKeyB) {
+  const keys = [String(publicKeyA), String(publicKeyB)].sort()
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(keys.join('|')))
+  const hex = [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('')
+  const digits = (BigInt(`0x${hex}`) % 1000000000000n).toString().padStart(12, '0')
+  return digits.match(/.{1,4}/g).join(' ')
 }

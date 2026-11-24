@@ -8,7 +8,7 @@ Schema changes are versioned SQL files under `supabase/migrations/`. Builds and 
 
 The superseded `20261006000000_initial_nexus_schema.sql` and `20261006010000_authenticated_member_lookup.sql` migrations were retired from this directory. They belonged to the abandoned `profiles`-based design (`public.profiles`, `verify_member_login`, `current_member_profile_id`, `current_member_is_admin`, `create_member_for_auth_user`, `sync_member_email_from_auth_user`, `auth_email_code_rate_limits`, and the `on_auth_user_created_nexus_member`/`on_auth_user_updated_nexus_email` triggers), and every object they created is re-created by the later migrations above. Do not re-add them. A project whose `public.nexus_schema_migrations` history still lists those versions will report them as "exists in source: false" in `npm run db:verify`; that is expected and does not apply to the live project, which tracks history in `supabase_migrations.schema_migrations`.
 
-Set `SUPABASE_DB_URL` locally in ignored `.env.local` to a PostgreSQL connection string from Supabase (prefer the Session pooler connection string when the operator machine cannot connect directly). It is a highly privileged secret. The Supabase anon and service-role API keys cannot execute arbitrary DDL; the CLI checks them against Supabase Auth endpoints, but only the explicit migration command uses the database URL to apply checked-in migration files. Do not upload `SUPABASE_DB_URL` to Vercel, expose it to browser code, or run migrations from a browser bot or build hook.
+Set `SUPABASE_DB_URL` locally in ignored `.env.local` to a PostgreSQL connection string from Supabase (prefer the Session pooler connection string when the operator machine cannot connect directly). It is a highly privileged secret. The Supabase anon and service-role API keys cannot execute arbitrary DDL; the CLI checks them against Supabase Auth endpoints, but only the explicit migration command uses the database URL to apply checked-in migration files. It is also required on Vercel as a server-only variable for the admin RLS policy refresh endpoint (`/api/admin/maintenance`); set it there without a `VITE_` prefix. Never expose it to browser code, and do not run migrations from a browser bot or build hook.
 
 Projects provisioned before the superseded migrations were retired may still carry the legacy nullable `members.password` column; no current migration creates it. New accounts never write to it. Existing browser/Appwrite accounts without verified email addresses cannot be automatically linked safely; have those users register with an email and follow a supervised recovery/relink process. After legacy account disposition, remove the old column with:
 
@@ -81,8 +81,9 @@ Set these in **Vercel → Project → Settings → Environment Variables** for P
 - `SUPABASE_URL`
 - `SUPABASE_SERVICE_ROLE_KEY`
 - `ADMIN_SESSION_SECRET` (encrypted server variable — see §6)
+- `SUPABASE_DB_URL` (server-only; required by the admin RLS policy refresh endpoint `/api/admin/maintenance` — see §1)
 
-Do not add `SUPABASE_SERVICE_ROLE_KEY`, `ADMIN_SESSION_SECRET`, the Postgres connection string, or `RESEND_API_KEY` to frontend `VITE_` variables. The database connection string stays local to the operator's migration environment and is not required by the Vercel app. Redeploy after environment changes.
+Do not add `SUPABASE_SERVICE_ROLE_KEY`, `ADMIN_SESSION_SECRET`, `SUPABASE_DB_URL`, or `RESEND_API_KEY` to frontend `VITE_` variables. The database connection string is server-only: the local migration CLI uses it, and the admin RLS policy refresh endpoint (`/api/admin/maintenance`) requires it as a Vercel server variable too. It must never reach the browser bundle. Redeploy after environment changes.
 
 ### Browser-visible `VITE_SUPABASE_*` variables
 

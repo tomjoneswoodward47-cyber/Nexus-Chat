@@ -4,7 +4,7 @@ import { ShieldCheckIcon, KeyIcon, DocumentDuplicateIcon, CheckIcon, EyeIcon } f
 import { useSetting } from '../../../hooks/useSetting'
 import {
   getMyPublicKey,
-  generateSecurityCode,
+  generateSafetyNumber,
   publishMyPublicKey,
 } from '../../../lib/crypto/e2ee'
 
@@ -15,6 +15,21 @@ export default function PrivacySettings() {
   const [keySetupAttempt, setKeySetupAttempt] = useState(0)
   const [keySetupPending, setKeySetupPending] = useState(true)
   const [readReceipts, setReadReceipts] = useSetting('readReceipts', true)
+  const [contactKey, setContactKey] = useState('')
+  const [safetyNumber, setSafetyNumber] = useState('')
+
+  useEffect(() => {
+    let active = true
+    const peer = contactKey.trim()
+    if (!publicKey || !peer) {
+      setSafetyNumber('')
+      return undefined
+    }
+    generateSafetyNumber(publicKey, peer).then((number) => {
+      if (active) setSafetyNumber(number)
+    })
+    return () => { active = false }
+  }, [publicKey, contactKey])
 
   useEffect(() => {
     let active = true
@@ -116,14 +131,26 @@ export default function PrivacySettings() {
             </div>
           </div>
 
-          <div className="p-4 bg-muted/40 rounded-xl border border-border">
-            <p className="text-sm font-medium text-foreground mb-1">Security Code</p>
-            <p className="text-2xl font-mono tracking-widest text-foreground">
-              {publicKey ? generateSecurityCode(publicKey) : 'Generating...'}
+          <div className="p-4 bg-muted/40 rounded-xl border border-border space-y-3">
+            <p className="text-sm font-medium text-foreground">Verify a contact</p>
+            <p className="text-xs text-muted-foreground">
+              Share your public key above, then paste your contact&apos;s public key here.
+              If you both see the same safety number, your messages are protected by the
+              same key pair and no one in between can read them.
             </p>
-            <p className="text-xs text-muted-foreground mt-2">
-              Compare this code with your contact to verify encryption.
-            </p>
+            <input
+              type="text"
+              value={contactKey}
+              onChange={(event) => setContactKey(event.target.value)}
+              placeholder="Paste your contact's public key"
+              className="w-full text-xs font-mono bg-muted p-2 rounded border border-border text-foreground placeholder:text-muted-foreground"
+            />
+            {safetyNumber && (
+              <div>
+                <p className="text-xs text-muted-foreground mb-1">Safety number</p>
+                <p className="text-2xl font-mono tracking-widest text-foreground">{safetyNumber}</p>
+              </div>
+            )}
           </div>
 
           {keyError && (

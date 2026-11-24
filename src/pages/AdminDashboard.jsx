@@ -11,6 +11,7 @@ import IdentityReviewQueue from '../components/IdentityReviewQueue'
 import AdminMemberManager from '../components/AdminMemberManager'
 import AdminFeedManager from '../components/AdminFeedManager'
 import AdminReportManager from '../components/AdminReportManager'
+import AdminMaintenancePanel from '../components/AdminMaintenancePanel'
 
 export default function AdminDashboard() {
   const { user } = useAuth()
@@ -84,6 +85,8 @@ export default function AdminDashboard() {
             Run <code>npm run admin:bootstrap</code> from a trusted local environment to create or grant the initial admin account.
           </p>
         </section>
+
+        <AdminMaintenancePanel />
 
         {loading ? (
           <div className="rounded-[24px] border border-slate-200 bg-white p-8 text-center shadow-sm dark:border-slate-800 dark:bg-slate-900">

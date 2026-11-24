@@ -20,6 +20,7 @@ const {
   isE2EEEnabled,
   setE2EEEnabled,
   getMyPublicKey,
+  generateSafetyNumber,
   registerPeerPublicKey,
   encryptMessage,
   decryptMessage,
@@ -199,6 +200,45 @@ test('the generated key pair is stable for the device', async () => {
   const second = await initializeE2EE()
   assert.equal(first.publicKey, second.publicKey)
   assert.ok(first.privateKeyJwk && first.privateKeyJwk.d, 'private key stays on the device')
+})
+
+test('the safety number is derived from both keys and is order-independent', async () => {
+  const alice = (await makeParty()).publicKey
+  const bob = (await makeParty()).publicKey
+  const aliceView = await generateSafetyNumber(alice, bob)
+  const bobView = await generateSafetyNumber(bob, alice)
+  assert.equal(aliceView, bobView, 'both parties must compute the same number for the same key pair')
+  assert.match(aliceView, /^\d{4} \d{4} \d{4}$/)
+})
+
+test('the safety number changes when either key changes', async () => {
+  const alice = (await makeParty()).publicKey
+  const bob = (await makeParty()).publicKey
+  const carol = (await makeParty()).publicKey
+  const base = await generateSafetyNumber(alice, bob)
+  assert.notEqual(await generateSafetyNumber(carol, bob), base, 'changing our key must change the number')
+  assert.notEqual(await generateSafetyNumber(alice, carol), base, 'changing the contact key must change the number')
+})
+
+test('the safety number does not collide for keys a character-sum would collide', async () => {
+  // The retired single-key code summed character codes, so any permutation of a
+  // key mapped to the same value. A SHA-256 based number must distinguish them.
+  assert.notEqual(
+    await generateSafetyNumber('ABCDEF', 'peer-key'),
+    await generateSafetyNumber('FEDCBA', 'peer-key'),
+  )
+})
+
+test('the privacy screen no longer shows a single-key security code', () => {
+  const privacy = fs.readFileSync(
+    path.join(root, 'src', 'components', 'chat', 'settings', 'PrivacySettings.jsx'),
+    'utf8',
+  )
+  assert.doesNotMatch(privacy, /generateSecurityCode/)
+  assert.doesNotMatch(privacy, /Compare this code with your contact/)
+  assert.match(privacy, /generateSafetyNumber/)
+  const e2ee = fs.readFileSync(path.join(root, 'src', 'lib', 'crypto', 'e2ee.js'), 'utf8')
+  assert.doesNotMatch(e2ee, /generateSecurityCode/)
 })
 
 test('the key directory migration is participant scoped', () => {

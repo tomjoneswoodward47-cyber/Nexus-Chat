@@ -1,30 +1,85 @@
 -- Nexus Chat schema for your own Supabase project.
--- Paste into Supabase -> SQL Editor on a fresh project and run once.
+-- Idempotent: safe to run on a fresh project or re-run against an existing one.
+-- Re-running only adds what is missing (new columns, tables, policies) and
+-- refreshes existing definitions; it never drops data.
+--
+-- ===========================================================================
+-- Schema reconciliation record
+-- ===========================================================================
+-- 2026-11-24 — this file was reconciled against supabase/migrations so the
+-- production apply path (psql -f docs/supabase-schema.sql from setup-production.yml,
+-- and scripts/setup-supabase.js) reaches the same object state as the shipped
+-- migration set. Every object those migrations create is now defined here and
+-- superseded definitions were replaced:
+--   added     content_reports / blocked_users, list_member_profiles,
+--             chats.participant_names plus its backfill and list_my_contacts,
+--             the e2ee key directory (e2ee_public_keys with
+--             publish_e2ee_public_key / list_chat_public_keys),
+--             call_push_subscriptions, user_storage (reserve_user_storage /
+--             commit_user_storage and the create_user_storage trigger),
+--             attachments with the inline Base64 payload columns,
+--             can_read_contact_avatar, feed event metadata (post_type / title /
+--             event_starts_at / event_location), kyc_sessions and its status
+--             detail columns, and the six workflow_session_* tables with
+--             manage_workflow_session, manage_workflow_session_legacy and
+--             issue_workflow_cli_handoff.
+--   changed   messages.messages_text_requires_encryption now exempts the 'call'
+--             type (20261028092157); messages.file_size was added
+--             (20261124120000); is_chat_member is owner-scoped
+--             (20261027133018); chat-files reads are owner/admin scoped
+--             (20261110000000); attachments follow the R2/S3 plus inline hybrid
+--             (20261029130000).
+--   removed   the client-trusted instant identity approval RPC (retired by
+--             20261123140000) and every retired payment / storage-upgrade
+--             object, RPC and QR policy (20261020090000).
+-- Verified  npm run test:schema (11/11) and a dry-run of scripts/setup-supabase.js
+--           load and hash every checked-in migration; the object inventory here
+--           was diffed against supabase/migrations/*.sql (tables, columns,
+--           indexes, constraints, functions, policies and grants). The file
+--           stays idempotent: if not exists / drop ... if exists /
+--           create or replace / duplicate_object guards throughout.
+-- Caveat    The raw migration directory is not from-scratch safe on its own:
+--           20261012091153 creates public.app_role with three labels while the
+--           later 20261012105742 re-creates it with two, so replaying every
+--           file onto an empty database stops at the second. This file creates
+--           the two-label enum directly and is unaffected. Guard that create
+--           type (or retire the superseded file) before treating the full set
+--           as from-scratch reproducible.
+-- ===========================================================================
 
 insert into storage.buckets (id, name, public) values ('chat-files','chat-files', false), ('identity-docs','identity-docs', false) on conflict do nothing;
 
 -- from 20261012105742_7f3801e7-d165-4bbd-a733-0f29089dd2ad.sql
-create type public.app_role as enum ('admin','user');
-create table public.user_roles (id uuid primary key default gen_random_uuid(), user_id uuid references auth.users(id) on delete cascade not null, role public.app_role not null, created_at timestamptz not null default now(), unique(user_id, role));
+do $$ begin
+  create type public.app_role as enum ('admin','user');
+exception when duplicate_object then null; end $$;
+create table if not exists public.user_roles (id uuid primary key default gen_random_uuid(), user_id uuid references auth.users(id) on delete cascade not null, role public.app_role not null, created_at timestamptz not null default now(), unique(user_id, role));
 grant select on public.user_roles to authenticated; grant all on public.user_roles to service_role;
 alter table public.user_roles enable row level security;
 create or replace function public.has_role(_user_id uuid, _role public.app_role) returns boolean language sql stable security definer set search_path = public as $$ select exists(select 1 from public.user_roles where user_id=_user_id and role=_role) $$;
+drop policy if exists "Users see own roles" on public.user_roles;
 create policy "Users see own roles" on public.user_roles for select to authenticated using (user_id = auth.uid() or public.has_role(auth.uid(),'admin'));
 
 create or replace function public.update_updated_at_column() returns trigger language plpgsql set search_path = public as $$ begin new.updated_at = now(); return new; end; $$;
 
-create table public.identity_verifications (id uuid primary key default gen_random_uuid(), user_id uuid not null unique, status text not null default 'pending', match_score numeric, selfie_path text not null, id_document_path text not null, reviewer_note text, reviewed_by uuid, reviewed_at timestamptz, created_at timestamptz not null default now(), updated_at timestamptz not null default now());
+create table if not exists public.identity_verifications (id uuid primary key default gen_random_uuid(), user_id uuid not null unique, status text not null default 'pending', match_score numeric, selfie_path text not null, id_document_path text not null, reviewer_note text, reviewed_by uuid, reviewed_at timestamptz, created_at timestamptz not null default now(), updated_at timestamptz not null default now());
 grant select, insert, update on public.identity_verifications to authenticated; grant all on public.identity_verifications to service_role;
 alter table public.identity_verifications enable row level security;
+drop policy if exists "Own or admin read" on public.identity_verifications;
 create policy "Own or admin read" on public.identity_verifications for select to authenticated using (user_id = auth.uid() or public.has_role(auth.uid(),'admin'));
+drop policy if exists "Submit own pending" on public.identity_verifications;
 create policy "Submit own pending" on public.identity_verifications for insert to authenticated with check (user_id = auth.uid() and status = 'pending' and reviewed_by is null);
+drop policy if exists "Resubmit own after rejection" on public.identity_verifications;
 create policy "Resubmit own after rejection" on public.identity_verifications for update to authenticated using (user_id = auth.uid() and status = 'rejected') with check (user_id = auth.uid() and status = 'pending' and reviewed_by is null);
+drop policy if exists "Admins review" on public.identity_verifications;
 create policy "Admins review" on public.identity_verifications for update to authenticated using (public.has_role(auth.uid(),'admin')) with check (public.has_role(auth.uid(),'admin'));
+drop trigger if exists trg_idv_updated on public.identity_verifications;
 create trigger trg_idv_updated before update on public.identity_verifications for each row execute function public.update_updated_at_column();
 
-create table public.storage_files (id uuid primary key default gen_random_uuid(), user_id uuid not null, chat_id text, file_name text not null, file_type text not null, mime_type text, size_bytes bigint not null default 0, duration_seconds numeric, storage_path text not null, created_at timestamptz not null default now());
+create table if not exists public.storage_files (id uuid primary key default gen_random_uuid(), user_id uuid not null, chat_id text, file_name text not null, file_type text not null, mime_type text, size_bytes bigint not null default 0, duration_seconds numeric, storage_path text not null, created_at timestamptz not null default now());
 grant select, insert, delete on public.storage_files to authenticated; grant all on public.storage_files to service_role;
 alter table public.storage_files enable row level security;
+drop policy if exists "Own files" on public.storage_files;
 create policy "Own files" on public.storage_files for all to authenticated using (user_id = auth.uid()) with check (user_id = auth.uid());
 
 create or replace function public.get_verification_badge(_user_id uuid) returns text language sql stable security definer set search_path = public as $$
@@ -34,17 +89,22 @@ create or replace function public.get_verification_badge(_user_id uuid) returns 
     else 'none' end $$;
 grant execute on function public.get_verification_badge(uuid) to anon, authenticated;
 
+drop policy if exists "ID docs own upload" on storage.objects;
 create policy "ID docs own upload" on storage.objects for insert to authenticated with check (bucket_id='identity-docs' and (storage.foldername(name))[1] = auth.uid()::text);
+drop policy if exists "ID docs own or admin read" on storage.objects;
 create policy "ID docs own or admin read" on storage.objects for select to authenticated using (bucket_id='identity-docs' and ((storage.foldername(name))[1] = auth.uid()::text or public.has_role(auth.uid(),'admin')));
+drop policy if exists "Chat files own upload" on storage.objects;
 create policy "Chat files own upload" on storage.objects for insert to authenticated with check (bucket_id='chat-files' and (storage.foldername(name))[1] = auth.uid()::text);
+drop policy if exists "Chat files own or admin read" on storage.objects;
 create policy "Chat files own or admin read" on storage.objects for select to authenticated using (bucket_id='chat-files' and ((storage.foldername(name))[1] = auth.uid()::text or public.has_role(auth.uid(),'admin')));
+drop policy if exists "Chat files own delete" on storage.objects;
 create policy "Chat files own delete" on storage.objects for delete to authenticated using (bucket_id='chat-files' and (storage.foldername(name))[1] = auth.uid()::text);
 -- from 20261012105808_722066b4-005b-47d7-aa9a-df0f18f3aeed.sql
 revoke execute on function public.has_role(uuid, public.app_role) from public, anon;
 revoke execute on function public.get_verification_badge(uuid) from public, anon;
 grant execute on function public.get_verification_badge(uuid) to authenticated;
 -- from 20261012110244_880a9c2a-16c5-4d14-8803-b9bf93c0faab.sql
-create table public.members (
+create table if not exists public.members (
   id uuid primary key references auth.users(id) on delete cascade,
   auth_user_id uuid not null unique,
   member_id text not null unique,
@@ -56,7 +116,7 @@ create table public.members (
   updated_at timestamptz not null default now()
 );
 -- Appwrite identity links are server-only and may only be changed by the trusted API.
-create table public.appwrite_identity_links (
+create table if not exists public.appwrite_identity_links (
   appwrite_user_id text primary key,
   supabase_user_id uuid not null unique references auth.users(id) on delete cascade,
   linked_email text not null,
@@ -68,8 +128,11 @@ grant all on public.appwrite_identity_links to service_role;
 grant select, update on public.members to authenticated;
 grant all on public.members to service_role;
 alter table public.members enable row level security;
+drop policy if exists "Read own profile" on public.members;
 create policy "Read own profile" on public.members for select to authenticated using (id = auth.uid() or public.has_role(auth.uid(),'admin'));
+drop policy if exists "Edit own profile" on public.members;
 create policy "Edit own profile" on public.members for update to authenticated using (id = auth.uid()) with check (id = auth.uid());
+drop trigger if exists trg_members_updated on public.members;
 create trigger trg_members_updated before update on public.members for each row execute function public.update_updated_at_column();
 
 -- Block people from changing protected fields on their own profile
@@ -81,6 +144,7 @@ begin
   end if;
   return new;
 end $$;
+drop trigger if exists trg_members_protect on public.members;
 create trigger trg_members_protect before update on public.members for each row execute function public.protect_member_fields();
 
 create or replace function public.handle_new_member() returns trigger language plpgsql security definer set search_path = public as $$
@@ -93,6 +157,7 @@ begin
   on conflict (id) do nothing;
   return new;
 end $$;
+drop trigger if exists on_auth_user_created on auth.users;
 create trigger on_auth_user_created after insert on auth.users for each row execute function public.handle_new_member();
 
 create or replace function public.sync_member_email() returns trigger language plpgsql security definer set search_path = public as $$
@@ -100,6 +165,7 @@ begin
   update public.members set email = lower(new.email), email_verified = new.email_confirmed_at is not null where id = new.id;
   return new;
 end $$;
+drop trigger if exists on_auth_user_updated on auth.users;
 create trigger on_auth_user_updated after update of email, email_confirmed_at on auth.users for each row execute function public.sync_member_email();
 revoke execute on function public.handle_new_member() from public, anon, authenticated;
 revoke execute on function public.sync_member_email() from public, anon, authenticated;
@@ -122,7 +188,7 @@ grant execute on function public.lookup_member_by_nexus_id(text) to authenticate
 -- from 20261012113128_6f6c8415-a46e-4446-84e3-c5951468a2fe.sql
 alter table public.members add column if not exists bio text, add column if not exists interests text[];
 -- from 20261012122632_31486d60-08f7-48ec-a6e7-0d32384bd185.sql
-CREATE TABLE public.auth_email_code_limits (
+CREATE TABLE IF NOT EXISTS public.auth_email_code_limits (
   bucket_key text PRIMARY KEY,
   window_start timestamp with time zone NOT NULL DEFAULT now(),
   count integer NOT NULL DEFAULT 0
@@ -255,23 +321,26 @@ GRANT EXECUTE ON FUNCTION public.verify_auth_email_code(text, text, text, intege
 create table if not exists public.contacts (id uuid primary key default gen_random_uuid(), user_id uuid not null, name text not null, nexus_id text not null, avatar_url text, created_at timestamptz not null default now(), unique (user_id, nexus_id));
 grant select, insert, update, delete on public.contacts to authenticated; grant all on public.contacts to service_role;
 alter table public.contacts enable row level security;
+drop policy if exists "Own contacts" on public.contacts;
 create policy "Own contacts" on public.contacts for all to authenticated using (auth.uid() = user_id) with check (auth.uid() = user_id);
 
 -- Chat transport (replaces Appwrite)
-create table public.chats (
+create table if not exists public.chats (
   id uuid primary key default gen_random_uuid(), title text not null default 'New Chat', type text not null default 'private',
   avatar_url text, encrypted boolean not null default false, owner_id uuid, created_at timestamptz not null default now()
 );
-create table public.chat_members (
+create table if not exists public.chat_members (
   chat_id uuid not null references public.chats(id) on delete cascade, profile_id uuid not null,
   joined_at timestamptz not null default now(), primary key (chat_id, profile_id)
 );
-create table public.messages (
+create table if not exists public.messages (
   id uuid primary key default gen_random_uuid(), chat_id uuid not null references public.chats(id) on delete cascade,
   sender_id uuid, content text not null check (char_length(content) between 1 and 65535), type text not null default 'text',
   file_url text, file_name text, file_size bigint, duration numeric, encrypted boolean not null default false, created_at timestamptz not null default now(),
+  -- Type list kept in step with 20261028092157_call_history_message_type.sql, which
+  -- added 'call' so call-history rows may carry non-encrypted content.
   constraint messages_text_requires_encryption check (
-    type in ('reaction', 'receipt', 'image', 'video', 'voice', 'file', 'document') or (
+    type in ('reaction', 'receipt', 'image', 'video', 'voice', 'file', 'document', 'call') or (
       encrypted is true
       and jsonb_typeof(content::jsonb) = 'object'
       and (content::jsonb - 'alg' - 'iv' - 'data') = '{}'::jsonb
@@ -292,24 +361,41 @@ create table public.messages (
     )
   )
 );
-create index idx_chat_members_profile on public.chat_members(profile_id);
-create index idx_messages_chat_created on public.messages(chat_id, created_at);
+create index if not exists idx_chat_members_profile on public.chat_members(profile_id);
+create index if not exists idx_messages_chat_created on public.messages(chat_id, created_at);
+-- Added after the initial release: the byte size of a chat attachment, used to
+-- render the compact file preview (type icon, name, size) in the message list.
+alter table public.messages add column if not exists file_size bigint;
 grant select, insert, update, delete on public.chats, public.chat_members, public.messages to authenticated;
 grant all on public.chats, public.chat_members, public.messages to service_role;
 alter table public.chats enable row level security;
 alter table public.chat_members enable row level security;
 alter table public.messages enable row level security;
 create or replace function public.is_chat_member(_chat uuid, _user uuid) returns boolean language sql stable security definer set search_path = public as $$
-  select exists (select 1 from public.chat_members where chat_id = _chat and profile_id = _user) $$;
+  -- Hardened in 20261027133018_secure_chat_file_access.sql: the caller may only
+  -- probe their own membership, so the function cannot be used to confirm another
+  -- user's chat membership.
+  select _user = (select auth.uid())
+    and exists (select 1 from public.chat_members where chat_id = _chat and profile_id = _user) $$;
+drop policy if exists "View own chats" on public.chats;
 create policy "View own chats" on public.chats for select to authenticated using (owner_id = auth.uid() or public.is_chat_member(id, auth.uid()));
+drop policy if exists "Create owned chats" on public.chats;
 create policy "Create owned chats" on public.chats for insert to authenticated with check (owner_id = auth.uid());
+drop policy if exists "Owners update chats" on public.chats;
 create policy "Owners update chats" on public.chats for update to authenticated using (owner_id = auth.uid()) with check (owner_id = auth.uid());
+drop policy if exists "Owners delete chats" on public.chats;
 create policy "Owners delete chats" on public.chats for delete to authenticated using (owner_id = auth.uid());
+drop policy if exists "View memberships of my chats" on public.chat_members;
 create policy "View memberships of my chats" on public.chat_members for select to authenticated using (public.is_chat_member(chat_id, auth.uid()));
+drop policy if exists "Owners add members" on public.chat_members;
 create policy "Owners add members" on public.chat_members for insert to authenticated with check (exists (select 1 from public.chats c where c.id = chat_id and c.owner_id = auth.uid()));
+drop policy if exists "Leave chats" on public.chat_members;
 create policy "Leave chats" on public.chat_members for delete to authenticated using (profile_id = auth.uid());
+drop policy if exists "Members read messages" on public.messages;
 create policy "Members read messages" on public.messages for select to authenticated using (public.is_chat_member(chat_id, auth.uid()) or public.has_role(auth.uid(),'admin'));
+drop policy if exists "Members send messages" on public.messages;
 create policy "Members send messages" on public.messages for insert to authenticated with check (sender_id = auth.uid() and public.is_chat_member(chat_id, auth.uid()));
+drop policy if exists "Senders delete messages" on public.messages;
 create policy "Senders delete messages" on public.messages for delete to authenticated using (sender_id = auth.uid());
 revoke execute on function public.is_chat_member(uuid, uuid) from public, anon;
 grant execute on function public.is_chat_member(uuid, uuid) to authenticated, service_role;
@@ -319,9 +405,9 @@ revoke execute on function public.lookup_member_by_nexus_id(text) from public, a
 grant execute on function public.has_role(uuid, public.app_role) to authenticated, service_role;
 grant execute on function public.lookup_member_by_nexus_id(text) to authenticated, service_role;
 
-alter publication supabase_realtime add table public.contacts;
-alter publication supabase_realtime add table public.messages;
-alter publication supabase_realtime add table public.chat_members;
+do $$ begin alter publication supabase_realtime add table public.contacts; exception when others then null; end $$;
+do $$ begin alter publication supabase_realtime add table public.messages; exception when others then null; end $$;
+do $$ begin alter publication supabase_realtime add table public.chat_members; exception when others then null; end $$;
 
 create or replace function public.admin_exists() returns boolean language sql stable security definer set search_path = public as $$
   select exists(select 1 from public.user_roles where role='admin') $$;
@@ -347,19 +433,32 @@ create schema if not exists private;
 revoke all on schema private from public, anon;
 grant usage on schema private to authenticated, service_role;
 
--- move privileged bodies into the non-exposed schema
-alter function public.admin_exists() set schema private;
-alter function public.get_verification_badge(uuid) set schema private;
-alter function public.lookup_member_by_nexus_id(text) set schema private;
+-- move privileged bodies into the non-exposed schema. Guarded so a re-run does
+-- not collide with the copies already living in the private schema.
+do $$
+begin
+  if not exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+                 where n.nspname = 'private' and p.proname = 'admin_exists') then
+    alter function public.admin_exists() set schema private;
+  end if;
+  if not exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+                 where n.nspname = 'private' and p.proname = 'get_verification_badge') then
+    alter function public.get_verification_badge(uuid) set schema private;
+  end if;
+  if not exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+                 where n.nspname = 'private' and p.proname = 'lookup_member_by_nexus_id') then
+    alter function public.lookup_member_by_nexus_id(text) set schema private;
+  end if;
+end $$;
 
 revoke execute on all functions in schema private from public, anon;
 grant execute on function private.admin_exists(), private.get_verification_badge(uuid),
   private.lookup_member_by_nexus_id(text) to authenticated;
 
 -- thin invoker wrappers keep the same API names
-create function public.admin_exists() returns boolean language sql stable security invoker set search_path = public as $$ select private.admin_exists() $$;
-create function public.get_verification_badge(_user_id uuid) returns text language sql stable security invoker set search_path = public as $$ select private.get_verification_badge(_user_id) $$;
-create function public.lookup_member_by_nexus_id(p_member_id text) returns table(id uuid, member_id text, first_name text, last_name text, full_name text, avatar_url text) language sql stable security invoker set search_path = public as $$ select * from private.lookup_member_by_nexus_id(p_member_id) $$;
+create or replace function public.admin_exists() returns boolean language sql stable security invoker set search_path = public as $$ select private.admin_exists() $$;
+create or replace function public.get_verification_badge(_user_id uuid) returns text language sql stable security invoker set search_path = public as $$ select private.get_verification_badge(_user_id) $$;
+create or replace function public.lookup_member_by_nexus_id(p_member_id text) returns table(id uuid, member_id text, first_name text, last_name text, full_name text, avatar_url text) language sql stable security invoker set search_path = public as $$ select * from private.lookup_member_by_nexus_id(p_member_id) $$;
 revoke execute on function public.admin_exists(), public.get_verification_badge(uuid), public.lookup_member_by_nexus_id(text) from public, anon;
 grant execute on function public.admin_exists(), public.get_verification_badge(uuid), public.lookup_member_by_nexus_id(text) to authenticated;
 
@@ -368,6 +467,7 @@ revoke execute on function public.consume_auth_email_code_limit(text,integer,int
 grant execute on function public.consume_auth_email_code_limit(text,integer,integer) to service_role;
 
 -- server-only table: explicit deny policy documents intent
+drop policy if exists "No client access" on public.auth_email_code_limits;
 create policy "No client access" on public.auth_email_code_limits for all to authenticated, anon using (false) with check (false);
 
 -- Admin member management (admin-only RPCs)
@@ -577,8 +677,11 @@ alter table public.identity_verifications
 -- Rows created before this migration are treated as manual submissions.
 update public.identity_verifications set tier = 'manual' where tier is null;
 
--- The instant tier has no government document, so the ID path becomes optional.
+-- The instant tier has no government document, so the ID path becomes optional
+-- (20261017030000); the Idswyft KYC path likewise no longer stores a selfie path
+-- (20261108090000_gate_instant_kyc_approval.sql).
 alter table public.identity_verifications alter column id_document_path drop not null;
+alter table public.identity_verifications alter column selfie_path drop not null;
 
 do $$ begin
   alter table public.identity_verifications
@@ -926,8 +1029,1257 @@ grant execute on function public.list_member_profiles(uuid[]) to authenticated, 
 --           demo2 now renders "Demo Reviewer Two" instead of the
 --           "Nexus member" fallback produced by the previous direct table read.
 -- ===========================================================================
+-- 20261017010000_chat_participant_names.sql
+-- Store both participants' display names on the chat so each viewer can render
+-- the *other* participant's name (sender sees the recipient, recipient sees the
+-- sender) instead of the shared `title`, which was fixed to whoever created it.
+alter table public.chats add column if not exists participant_names jsonb;
+update public.chats c
+set participant_names = sub.names
+from (
+  select cm.chat_id,
+         jsonb_object_agg(
+           m.id::text,
+           coalesce(
+             nullif(trim(m.full_name), ''),
+             nullif(trim(concat_ws(' ', m.first_name, m.last_name)), ''),
+             m.member_id
+           )
+         ) as names
+  from public.chat_members cm
+  join public.members m on m.id = cm.profile_id
+  group by cm.chat_id
+) sub
+where sub.chat_id = c.id and c.participant_names is null;
+
+-- 20261017050000_contact_directory_authority.sql
+-- Contact names must follow the live directory, not a stored snapshot: this
+-- resolves each contact's display name and avatar from public.members by Nexus
+-- number, scoped to the caller's own rows, and repairs the stored snapshot.
+create or replace function public.list_my_contacts()
+returns table (id uuid, name text, nexus_id text, avatar_url text, created_at timestamptz)
+language sql stable security definer set search_path = public as $$
+  select c.id,
+         coalesce(
+           nullif(trim(m.full_name), ''),
+           nullif(trim(concat_ws(' ', m.first_name, m.last_name)), ''),
+           c.name
+         ) as name,
+         c.nexus_id,
+         coalesce(m.avatar_url, c.avatar_url) as avatar_url,
+         c.created_at
+  from public.contacts c
+  left join public.members m on m.member_id = c.nexus_id
+  where c.user_id = auth.uid()
+  order by c.created_at desc
+  limit 500
+$$;
+revoke execute on function public.list_my_contacts() from public, anon;
+grant execute on function public.list_my_contacts() to authenticated, service_role;
+
+update public.contacts c
+   set name = coalesce(
+         nullif(trim(m.full_name), ''),
+         nullif(trim(concat_ws(' ', m.first_name, m.last_name)), ''),
+         c.name
+       )
+  from public.members m
+ where m.member_id = c.nexus_id
+   and c.name is distinct from coalesce(
+         nullif(trim(m.full_name), ''),
+         nullif(trim(concat_ws(' ', m.first_name, m.last_name)), ''),
+         c.name
+       );
+
+-- 20261017060000_e2ee_key_directory.sql
+-- End-to-end encryption key directory: the client encrypts 1:1 messages with
+-- ECDH P-256 + AES-256-GCM, so each participant's public key must be resolvable
+-- server-side. Only public keys are stored; private keys never leave the device.
+create table if not exists public.e2ee_public_keys (
+  user_id uuid primary key references auth.users(id) on delete cascade,
+  public_key text not null,
+  algorithm text not null default 'ECDH-P256',
+  updated_at timestamptz not null default now()
+);
+alter table public.e2ee_public_keys enable row level security;
+-- No direct client access: reads go through list_chat_public_keys (participant
+-- scoped) and writes through publish_e2ee_public_key (caller scoped).
+revoke all on public.e2ee_public_keys from public, anon, authenticated;
+grant all on public.e2ee_public_keys to service_role;
+
+create or replace function public.publish_e2ee_public_key(p_public_key text)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if auth.uid() is null then raise exception 'Not authenticated'; end if;
+  if p_public_key is null or length(p_public_key) < 40 or length(p_public_key) > 800 then
+    raise exception 'Invalid public key';
+  end if;
+  insert into public.e2ee_public_keys (user_id, public_key, updated_at)
+  values (auth.uid(), p_public_key, now())
+  on conflict (user_id) do update
+    set public_key = excluded.public_key, updated_at = now();
+end $$;
+revoke execute on function public.publish_e2ee_public_key(text) from public, anon;
+grant execute on function public.publish_e2ee_public_key(text) to authenticated, service_role;
+
+create or replace function public.list_chat_public_keys(p_chat_id uuid)
+returns table (profile_id uuid, public_key text)
+language sql stable security definer set search_path = public as $$
+  select m.profile_id, k.public_key
+  from public.chat_members m
+  join public.e2ee_public_keys k on k.user_id = m.profile_id
+  where m.chat_id = p_chat_id
+    and m.profile_id <> auth.uid()
+    and exists (
+      select 1 from public.chat_members me
+      where me.chat_id = p_chat_id and me.profile_id = auth.uid()
+    )
+$$;
+revoke execute on function public.list_chat_public_keys(uuid) from public, anon;
+grant execute on function public.list_chat_public_keys(uuid) to authenticated, service_role;
+
+-- 20261017070000_chat_participant_names_backfill.sql
+-- Catch chats created through a path that did not record participant_names.
+update public.chats c
+set participant_names = sub.names
+from (
+  select cm.chat_id,
+         jsonb_object_agg(
+           m.id::text,
+           coalesce(
+             nullif(trim(m.full_name), ''),
+             nullif(trim(concat_ws(' ', m.first_name, m.last_name)), ''),
+             m.member_id
+           )
+         ) as names
+  from public.chat_members cm
+  join public.members m on m.id = cm.profile_id
+  group by cm.chat_id
+) sub
+where sub.chat_id = c.id
+  and (c.participant_names is null or c.participant_names = '{}'::jsonb);
+
+-- 20261027165720_call_push_subscriptions.sql
+-- Web Push subscriptions for incoming-call notifications.
+create table if not exists public.call_push_subscriptions (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  platform text not null check (platform in ('web', 'android', 'ios')),
+  endpoint text not null,
+  p256dh text,
+  auth text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  constraint call_push_subscription_web_keys check (
+    (platform = 'web' and p256dh is not null and auth is not null)
+    or (platform in ('android', 'ios') and p256dh is null and auth is null)
+  ),
+  constraint call_push_subscription_endpoint_unique unique (platform, endpoint)
+);
+create index if not exists call_push_subscriptions_user_id_idx
+  on public.call_push_subscriptions (user_id);
+alter table public.call_push_subscriptions enable row level security;
+revoke all on public.call_push_subscriptions from public, anon;
+grant select, insert, update, delete on public.call_push_subscriptions to authenticated;
+grant select, delete on public.call_push_subscriptions to service_role;
+drop policy if exists "Users manage their own call push subscriptions" on public.call_push_subscriptions;
+create policy "Users manage their own call push subscriptions"
+  on public.call_push_subscriptions
+  for all
+  to authenticated
+  using ((select auth.uid()) = user_id)
+  with check ((select auth.uid()) = user_id);
+
+-- 20261028120000_user_storage.sql
+-- Per-user 10GB storage quota counter and the R2/S3 attachment registry.
+create table if not exists public.user_storage (
+  user_id uuid primary key references auth.users(id) on delete cascade,
+  used_bytes bigint not null default 0 check (used_bytes >= 0),
+  max_bytes bigint not null default 10737418240,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+alter table public.user_storage enable row level security;
+grant select on public.user_storage to authenticated;
+grant all on public.user_storage to service_role;
+drop policy if exists "Own storage quota read" on public.user_storage;
+create policy "Own storage quota read" on public.user_storage
+  for select to authenticated using ((select auth.uid()) = user_id);
+drop trigger if exists trg_user_storage_updated on public.user_storage;
+create trigger trg_user_storage_updated before update on public.user_storage
+  for each row execute function public.update_updated_at_column();
+
+-- Reserve quota under a row lock so concurrent uploads cannot overshoot 10GB.
+create or replace function public.reserve_user_storage(p_user_id uuid, p_file_size bigint)
+returns boolean language plpgsql security definer set search_path = public as $$
+declare v_limit bigint; v_used bigint;
+begin
+  if p_file_size is null or p_file_size < 0 then raise exception 'INVALID_FILE_SIZE'; end if;
+  insert into public.user_storage (user_id) values (p_user_id) on conflict (user_id) do nothing;
+  select max_bytes, used_bytes into v_limit, v_used from public.user_storage where user_id = p_user_id for update;
+  if v_used + p_file_size > v_limit then raise exception 'STORAGE_QUOTA_EXCEEDED'; end if;
+  return true;
+end $$;
+
+-- Atomically increment usage after upload (negative reverses a failed confirm).
+create or replace function public.commit_user_storage(p_user_id uuid, p_file_size bigint)
+returns bigint language plpgsql security definer set search_path = public as $$
+declare v_limit bigint; v_used bigint;
+begin
+  insert into public.user_storage (user_id) values (p_user_id) on conflict (user_id) do nothing;
+  select max_bytes, used_bytes into v_limit, v_used from public.user_storage where user_id = p_user_id for update;
+  if v_used + p_file_size > v_limit then raise exception 'STORAGE_QUOTA_EXCEEDED'; end if;
+  if v_used + p_file_size < 0 then raise exception 'STORAGE_USAGE_UNDERFLOW'; end if;
+  update public.user_storage set used_bytes = used_bytes + p_file_size, updated_at = now()
+    where user_id = p_user_id returning used_bytes into v_used;
+  return v_used;
+end $$;
+
+create or replace function public.create_user_storage() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  insert into public.user_storage (user_id) values (new.id) on conflict (user_id) do nothing;
+  return new;
+end $$;
+drop trigger if exists on_auth_user_created_storage on auth.users;
+create trigger on_auth_user_created_storage after insert on auth.users
+  for each row execute function public.create_user_storage();
+
+insert into public.user_storage (user_id) select id from auth.users on conflict (user_id) do nothing;
+
+-- SECURITY DEFINER functions in the exposed public schema are callable by every
+-- role by default, so revoke the default PUBLIC grant and narrow it explicitly.
+revoke execute on function public.reserve_user_storage(uuid, bigint) from public, anon;
+grant execute on function public.reserve_user_storage(uuid, bigint) to authenticated, service_role;
+revoke execute on function public.commit_user_storage(uuid, bigint) from public, anon;
+grant execute on function public.commit_user_storage(uuid, bigint) to authenticated, service_role;
+revoke execute on function public.create_user_storage() from public, anon, authenticated;
+
+-- Server-owned registry of R2/S3 objects. channel_id records which surface the
+-- object belongs to ('feed' = public feed media, otherwise a chat UUID).
+create table if not exists public.attachments (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  channel_id text,
+  file_key text not null unique,
+  mime_type text not null,
+  file_size bigint not null default 0 check (file_size >= 0),
+  created_at timestamptz not null default now()
+);
+create index if not exists idx_attachments_user on public.attachments(user_id);
+create index if not exists idx_attachments_channel on public.attachments(channel_id);
+alter table public.attachments enable row level security;
+grant select, insert, delete on public.attachments to authenticated;
+grant all on public.attachments to service_role;
+drop policy if exists "Own attachments" on public.attachments;
+create policy "Own attachments" on public.attachments for all to authenticated
+  using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
+
+-- 20261029130000_inline_attachments.sql
+-- Hybrid attachment storage: small files are stored inline as Base64 in the
+-- attachments row, larger files stay in the R2/S3 bucket. Both share the same
+-- 10GB per-user quota via reserve_user_storage / commit_user_storage.
+alter table public.attachments
+  add column if not exists file_name text not null default '',
+  add column if not exists storage_type text not null default 'external_bucket',
+  add column if not exists file_data text;
+-- Inline rows carry file_data instead of a bucket key, so file_key becomes
+-- optional. The existing UNIQUE constraint is retained: Postgres permits many
+-- NULLs, so inline rows never collide with each other or with bucket keys.
+alter table public.attachments alter column file_key drop not null;
+do $$ begin
+  alter table public.attachments
+    add constraint attachments_storage_type_check
+    check (storage_type in ('inline_base64', 'external_bucket'));
+exception when duplicate_object then null; end $$;
+-- Exactly one payload must be present, matching the declared storage_type, so a
+-- row can never hold both a bucket key and inline bytes (or neither).
+do $$ begin
+  alter table public.attachments
+    add constraint attachments_payload_check
+    check (
+      (storage_type = 'inline_base64' and file_data is not null and file_key is null)
+      or (storage_type = 'external_bucket' and file_key is not null and file_data is null)
+    );
+exception when duplicate_object then null; end $$;
+
+-- 20261105095000_contact_scoped_profile_photos.sql
+-- Allow owners, contacts, and active-feed viewers to read only the currently
+-- selected profile photo, while preserving blocked-user visibility rules.
+create or replace function public.can_read_contact_avatar(_owner_id text, _path text)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select auth.uid() is not null and exists (
+    select 1
+      from public.members m
+     where m.id::text = _owner_id
+       and m.avatar_url = 'storage://' || _path
+       and (
+         m.id = auth.uid()
+         or (
+           (
+             exists (
+               select 1 from public.contacts c
+                where c.nexus_id = m.member_id and c.user_id = auth.uid()
+             )
+             or exists (
+               select 1 from public.feed_posts p
+                where p.author_id = m.id and p.status = 'active'
+             )
+             or exists (
+               select 1
+                 from public.feed_comments fc
+                 join public.feed_posts fp on fp.id = fc.post_id
+                where fc.author_id = m.id
+                  and (fp.status = 'active' or fp.author_id = auth.uid() or public.has_role(auth.uid(), 'admin'))
+                  and (fc.status = 'active' or fc.author_id = auth.uid() or public.has_role(auth.uid(), 'admin'))
+             )
+             or public.has_role(auth.uid(), 'admin')
+           )
+           and not exists (
+             select 1 from public.blocked_users bu
+              where bu.blocker_id = auth.uid() and bu.blocked_id = m.id
+           )
+         )
+       )
+  )
+$$;
+revoke execute on function public.can_read_contact_avatar(text, text) from public, anon;
+grant execute on function public.can_read_contact_avatar(text, text) to authenticated, service_role;
+drop policy if exists "Contacts read active profile photos" on storage.objects;
+create policy "Contacts read active profile photos" on storage.objects
+  for select to authenticated
+  using (
+    bucket_id = 'chat-files'
+    and public.can_read_contact_avatar((storage.foldername(name))[1], name)
+  );
+
+-- 20261110000000_chat_files_read_owner_scope.sql
+-- Reads on the shared chat-files bucket are narrowed to the owner folder plus
+-- admins for moderation; recipients render the signed URL stored on the message
+-- or feed post and never read the object directly.
+drop policy if exists "Chat files signed-in read" on storage.objects;
+drop policy if exists "Chat members read chat files" on storage.objects;
+drop policy if exists "Chat files own or admin read" on storage.objects;
+create policy "Chat files own or admin read" on storage.objects
+  for select to authenticated
+  using (
+    bucket_id = 'chat-files'
+    and ((storage.foldername(name))[1] = auth.uid()::text or public.has_role(auth.uid(), 'admin'))
+  );
+
+-- 20261105102436_feed_event_metadata.sql
+-- Calendar-style feed posts: an optional event type with title, start time and
+-- location, validated so a general post carries no event metadata.
+alter table public.feed_posts
+  add column if not exists post_type text not null default 'general',
+  add column if not exists title text,
+  add column if not exists event_starts_at timestamptz,
+  add column if not exists event_location text;
+do $$ begin
+  alter table public.feed_posts
+    add constraint feed_posts_post_type_check
+      check (post_type in ('general', 'event'));
+exception when duplicate_object then null; end $$;
+do $$ begin
+  alter table public.feed_posts
+    add constraint feed_posts_title_length_check
+      check (title is null or char_length(title) <= 160);
+exception when duplicate_object then null; end $$;
+do $$ begin
+  alter table public.feed_posts
+    add constraint feed_posts_event_location_length_check
+      check (event_location is null or char_length(event_location) <= 240);
+exception when duplicate_object then null; end $$;
+do $$ begin
+  alter table public.feed_posts
+    add constraint feed_posts_event_metadata_check
+      check (
+        (post_type = 'event' and nullif(trim(title), '') is not null and event_starts_at is not null)
+        or (post_type = 'general' and event_starts_at is null and event_location is null)
+      );
+exception when duplicate_object then null; end $$;
+
+-- 20261106195234_idswyft_kyc_sessions.sql
+-- Idswyft KYC sessions. RLS grants read-only to the owner; the final policy is
+-- owner-read-only (20261123140000_retire_client_identity_approval.sql) and all
+-- writes happen server-side as service_role.
+create table if not exists public.kyc_sessions (
+  id uuid primary key,
+  user_id uuid not null references auth.users(id) on delete cascade,
+  session_token text not null,
+  status text not null check (status in (
+    'AWAITING_FRONT',
+    'AWAITING_BACK',
+    'AWAITING_LIVE',
+    'PROCESSING',
+    'APPROVED',
+    'HARD_REJECTED',
+    'SOFT_REJECTED',
+    'LIVENESS_FAILED',
+    'REVIEW_REQUIRED',
+    'FAILED',
+    'EXPIRED'
+  )),
+  metadata jsonb not null default '{}'::jsonb check (jsonb_typeof(metadata) = 'object'),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index if not exists kyc_sessions_user_created_idx
+  on public.kyc_sessions (user_id, created_at desc);
+alter table public.kyc_sessions enable row level security;
+revoke all on public.kyc_sessions from public, anon, authenticated;
+grant select on public.kyc_sessions to authenticated;
+grant all on public.kyc_sessions to service_role;
+do $$
+declare
+  pol record;
+begin
+  for pol in
+    select policyname from pg_policies
+     where schemaname = 'public' and tablename = 'kyc_sessions'
+  loop
+    execute format('drop policy %I on public.kyc_sessions', pol.policyname);
+  end loop;
+end $$;
+create policy "Users read own KYC sessions"
+  on public.kyc_sessions
+  for select
+  to authenticated
+  using ((select auth.uid()) = user_id);
+create or replace function public.set_kyc_sessions_updated_at()
+returns trigger
+language plpgsql
+set search_path = public
+as $$
+begin
+  new.updated_at = now();
+  return new;
+end;
+$$;
+drop trigger if exists trg_kyc_sessions_updated on public.kyc_sessions;
+create trigger trg_kyc_sessions_updated
+  before update on public.kyc_sessions
+  for each row execute function public.set_kyc_sessions_updated_at();
+
+-- 20261108075723_idswyft_kyc_status_details.sql
+alter table public.kyc_sessions
+  add column if not exists current_step smallint not null default 1,
+  add column if not exists ocr_data jsonb,
+  add column if not exists liveness_results jsonb,
+  add column if not exists cross_validation_results jsonb,
+  add column if not exists rejection_reason text;
+do $$
+begin
+  if not exists (
+    select 1 from pg_constraint
+    where conrelid = 'public.kyc_sessions'::regclass
+      and conname = 'kyc_sessions_current_step_check'
+  ) then
+    alter table public.kyc_sessions
+      add constraint kyc_sessions_current_step_check check (current_step between 1 and 5);
+  end if;
+  if not exists (
+    select 1 from pg_constraint
+    where conrelid = 'public.kyc_sessions'::regclass
+      and conname = 'kyc_sessions_ocr_data_object_check'
+  ) then
+    alter table public.kyc_sessions
+      add constraint kyc_sessions_ocr_data_object_check
+      check (ocr_data is null or jsonb_typeof(ocr_data) = 'object');
+  end if;
+  if not exists (
+    select 1 from pg_constraint
+    where conrelid = 'public.kyc_sessions'::regclass
+      and conname = 'kyc_sessions_liveness_results_object_check'
+  ) then
+    alter table public.kyc_sessions
+      add constraint kyc_sessions_liveness_results_object_check
+      check (liveness_results is null or jsonb_typeof(liveness_results) = 'object');
+  end if;
+  if not exists (
+    select 1 from pg_constraint
+    where conrelid = 'public.kyc_sessions'::regclass
+      and conname = 'kyc_sessions_cross_validation_results_object_check'
+  ) then
+    alter table public.kyc_sessions
+      add constraint kyc_sessions_cross_validation_results_object_check
+      check (cross_validation_results is null or jsonb_typeof(cross_validation_results) = 'object');
+  end if;
+end;
+$$;
+update public.kyc_sessions
+   set current_step = case status
+     when 'AWAITING_FRONT' then 2
+     when 'AWAITING_BACK' then 3
+     when 'AWAITING_LIVE' then 4
+     else 5
+   end,
+       ocr_data = metadata -> 'ocr',
+       liveness_results = metadata -> 'liveness',
+       cross_validation_results = metadata -> 'cross_validation'
+ where current_step = 1
+    or ocr_data is null
+    or liveness_results is null
+    or cross_validation_results is null;
+
+-- 20261123140000_retire_client_identity_approval.sql
+-- Client-trusted instant approval is retired: neither the instant self-approval
+-- RPC nor the KYC-driven approver exists any more, and any approved instant row
+-- is rejected so a verified badge requires review_identity_verification.
+update public.identity_verifications
+   set status = 'rejected',
+       reviewer_note = 'Instant self-approval is no longer accepted. Submit a government ID for admin review.',
+       reviewed_by = null,
+       reviewed_at = null,
+       updated_at = now()
+ where tier = 'instant'
+   and status = 'approved'
+   and reviewed_by is null;
+
+-- ===========================================================================
 -- Workflow session management
--- Apply supabase/migrations/20261123090121_workflow_session_management.sql
--- and supabase/migrations/20261123103000_workflow_cli_handoff_dispatch.sql
--- after this base schema. They add server-only QA/vault roles, expiring vault
--- approvals, isolated workflow sessions, one-time CLI handoffs, and audit events.
+-- ===========================================================================
+-- Server-only QA/vault roles, expiring vault approvals, isolated workflow
+-- sessions, one-time CLI handoffs, and audit events. All six tables are written
+-- only by service_role through manage_workflow_session; the RPC bodies are split
+-- so 20261123103000 can route issue_cli_handoff to a dedicated function while
+-- preserving the original dispatcher as manage_workflow_session_legacy.
+--   from 20261123090121_workflow_session_management.sql
+--   from 20261123103000_workflow_cli_handoff_dispatch.sql
+
+create table if not exists public.workflow_session_roles (
+  user_id uuid not null references auth.users(id) on delete cascade,
+  role text not null check (role in ('qa', 'vault_operator')),
+  active boolean not null default true,
+  granted_by uuid not null references auth.users(id),
+  granted_at timestamptz not null default now(),
+  primary key (user_id, role)
+);
+create table if not exists public.workflow_session_approvals (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  approved_by uuid not null references auth.users(id),
+  created_at timestamptz not null default now(),
+  expires_at timestamptz not null,
+  consumed_at timestamptz,
+  constraint workflow_session_approvals_expiry_check
+    check (expires_at > created_at and expires_at <= created_at + interval '5 minutes')
+);
+create table if not exists public.workflow_sessions (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  auth_session_id uuid not null,
+  kind text not null check (kind in ('staging', 'vault')),
+  token_hash text not null unique check (token_hash ~ '^[0-9a-f]{64}$'),
+  status text not null default 'active'
+    check (status in ('active', 'terminated', 'expired', 'revoked')),
+  approval_id uuid references public.workflow_session_approvals(id),
+  created_at timestamptz not null default now(),
+  expires_at timestamptz not null,
+  last_validated_at timestamptz,
+  terminated_at timestamptz,
+  terminated_by uuid,
+  constraint workflow_sessions_expiry_check check (
+    (kind = 'staging' and expires_at > created_at and expires_at <= created_at + interval '1 hour')
+    or (kind = 'vault' and expires_at > created_at and expires_at <= created_at + interval '15 minutes')
+  )
+);
+create table if not exists public.workflow_session_handoffs (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  workflow_session_id uuid not null references public.workflow_sessions(id) on delete cascade,
+  code_hash text not null unique check (code_hash ~ '^[0-9a-f]{64}$'),
+  created_at timestamptz not null default now(),
+  expires_at timestamptz not null,
+  consumed_at timestamptz,
+  constraint workflow_session_handoffs_expiry_check
+    check (expires_at > created_at and expires_at <= created_at + interval '1 minute')
+);
+create table if not exists public.workflow_cli_sessions (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  workflow_session_id uuid not null references public.workflow_sessions(id) on delete cascade,
+  token_hash text not null unique check (token_hash ~ '^[0-9a-f]{64}$'),
+  created_at timestamptz not null default now(),
+  expires_at timestamptz not null,
+  last_validated_at timestamptz,
+  constraint workflow_cli_sessions_expiry_check
+    check (expires_at > created_at and expires_at <= created_at + interval '15 minutes')
+);
+create table if not exists public.workflow_session_audit (
+  id bigint generated always as identity primary key,
+  actor_id uuid,
+  subject_id uuid,
+  session_id uuid,
+  kind text check (kind is null or kind in ('staging', 'vault')),
+  action text not null check (action in (
+    'role.granted',
+    'role.revoked',
+    'vault.approval.created',
+    'session.created',
+    'session.validated',
+    'session.expired',
+    'session.terminated',
+    'session.revoked',
+    'session.access_denied',
+    'audit.read',
+    'cli.handoff.issued',
+    'cli.handoff.consumed',
+    'cli.session.validated',
+    'cli.session.denied'
+  )),
+  details jsonb not null default '{}'::jsonb,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists workflow_session_roles_active_idx
+  on public.workflow_session_roles (user_id, role) where active;
+create index if not exists workflow_session_approvals_pending_idx
+  on public.workflow_session_approvals (user_id, expires_at)
+  where consumed_at is null;
+create index if not exists workflow_sessions_owner_kind_idx
+  on public.workflow_sessions (user_id, kind, expires_at);
+create index if not exists workflow_session_handoffs_expiry_idx
+  on public.workflow_session_handoffs (expires_at)
+  where consumed_at is null;
+create index if not exists workflow_cli_sessions_parent_idx
+  on public.workflow_cli_sessions (workflow_session_id, expires_at);
+create unique index if not exists workflow_sessions_one_active_per_kind_idx
+  on public.workflow_sessions (user_id, kind) where status = 'active';
+create index if not exists workflow_session_audit_created_at_idx
+  on public.workflow_session_audit (created_at desc);
+create index if not exists workflow_session_audit_subject_idx
+  on public.workflow_session_audit (subject_id, created_at desc);
+
+revoke all on public.workflow_session_roles,
+  public.workflow_session_approvals,
+  public.workflow_sessions,
+  public.workflow_session_handoffs,
+  public.workflow_cli_sessions,
+  public.workflow_session_audit
+  from public, anon, authenticated, service_role;
+revoke all on sequence public.workflow_session_audit_id_seq
+  from public, anon, authenticated, service_role;
+
+alter table public.workflow_session_roles enable row level security;
+alter table public.workflow_session_approvals enable row level security;
+alter table public.workflow_sessions enable row level security;
+alter table public.workflow_session_handoffs enable row level security;
+alter table public.workflow_cli_sessions enable row level security;
+alter table public.workflow_session_audit enable row level security;
+
+-- The original dispatcher body, renamed to make room for the CLI-handoff router.
+create or replace function public.manage_workflow_session_legacy(
+  p_actor_id uuid,
+  p_action text,
+  p_kind text default null,
+  p_session_id uuid default null,
+  p_token_hash text default null,
+  p_target_user_id uuid default null,
+  p_role text default null,
+  p_approval_id uuid default null,
+  p_auth_session_id uuid default null,
+  p_cli_token_hash text default null
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $function$
+declare
+  v_now timestamptz := now();
+  v_is_admin boolean := false;
+  v_authorized boolean := false;
+  v_session public.workflow_sessions%rowtype;
+  v_approval public.workflow_session_approvals%rowtype;
+  v_handoff public.workflow_session_handoffs%rowtype;
+  v_cli_session public.workflow_cli_sessions%rowtype;
+  v_role_kind text;
+  v_events jsonb;
+  v_revoked_count integer := 0;
+begin
+  if p_actor_id is null and p_action not in ('redeem_cli_handoff', 'validate_cli_session') then
+    return jsonb_build_object('ok', false, 'code', 'invalid');
+  end if;
+
+  if p_action = 'redeem_cli_handoff' then
+    if p_token_hash is null or p_token_hash !~ '^[0-9a-f]{64}$'
+      or p_cli_token_hash is null or p_cli_token_hash !~ '^[0-9a-f]{64}$' then
+      return jsonb_build_object('ok', false, 'code', 'invalid');
+    end if;
+    select * into v_handoff
+      from public.workflow_session_handoffs
+     where code_hash = p_token_hash
+     for update;
+    if not found or v_handoff.consumed_at is not null or v_handoff.expires_at <= v_now then
+      return jsonb_build_object('ok', false, 'code', 'not_found');
+    end if;
+    select * into v_session
+      from public.workflow_sessions
+     where id = v_handoff.workflow_session_id
+     for update;
+    if not found or v_session.user_id <> v_handoff.user_id or v_session.kind <> 'vault'
+      or v_session.status <> 'active' or v_session.expires_at <= v_now
+      or not exists (
+        select 1 from auth.sessions
+         where id = v_session.auth_session_id and user_id = v_session.user_id
+      )
+      or not exists (
+        select 1 from public.workflow_session_roles
+         where user_id = v_session.user_id and role = 'vault_operator' and active
+      ) then
+      update public.workflow_session_handoffs
+         set consumed_at = v_now
+       where id = v_handoff.id;
+      insert into public.workflow_session_audit (actor_id, subject_id, session_id, kind, action, details)
+      values (
+        v_handoff.user_id, v_handoff.user_id, v_session.id, 'vault', 'cli.session.denied',
+        jsonb_build_object('reason', 'vault_session_inactive')
+      );
+      return jsonb_build_object('ok', false, 'code', 'revoked');
+    end if;
+    update public.workflow_session_handoffs set consumed_at = v_now where id = v_handoff.id;
+    insert into public.workflow_cli_sessions (
+      user_id, workflow_session_id, token_hash, created_at, expires_at
+    )
+    values (
+      v_session.user_id, v_session.id, p_cli_token_hash, v_now,
+      least(v_session.expires_at, v_now + interval '15 minutes')
+    )
+    returning * into v_cli_session;
+    insert into public.workflow_session_audit (actor_id, subject_id, session_id, kind, action, details)
+    values (
+      v_session.user_id, v_session.user_id, v_session.id, 'vault', 'cli.handoff.consumed',
+      jsonb_build_object('expiresAt', v_cli_session.expires_at)
+    );
+    return jsonb_build_object(
+      'ok', true, 'userId', v_cli_session.user_id, 'sessionId', v_session.id,
+      'expiresAt', v_cli_session.expires_at
+    );
+  end if;
+
+  if p_action = 'validate_cli_session' then
+    if p_token_hash is null or p_token_hash !~ '^[0-9a-f]{64}$' then
+      return jsonb_build_object('ok', false, 'code', 'not_found');
+    end if;
+    select * into v_cli_session
+      from public.workflow_cli_sessions
+     where token_hash = p_token_hash
+     for update;
+    if not found then
+      return jsonb_build_object('ok', false, 'code', 'not_found');
+    end if;
+    select * into v_session
+      from public.workflow_sessions
+     where id = v_cli_session.workflow_session_id
+     for update;
+    if not found or v_session.user_id <> v_cli_session.user_id
+      or v_session.kind <> 'vault' or v_session.status <> 'active'
+      or v_session.expires_at <= v_now or v_cli_session.expires_at <= v_now
+      or not exists (
+        select 1 from auth.sessions
+         where id = v_session.auth_session_id and user_id = v_session.user_id
+      )
+      or not exists (
+        select 1 from public.workflow_session_roles
+         where user_id = v_session.user_id and role = 'vault_operator' and active
+      ) then
+      insert into public.workflow_session_audit (actor_id, subject_id, session_id, kind, action, details)
+      values (
+        v_cli_session.user_id, v_cli_session.user_id, v_cli_session.workflow_session_id,
+        'vault', 'cli.session.denied', jsonb_build_object('reason', 'session_inactive')
+      );
+      return jsonb_build_object('ok', false, 'code', 'revoked');
+    end if;
+    update public.workflow_cli_sessions set last_validated_at = v_now where id = v_cli_session.id;
+    insert into public.workflow_session_audit (actor_id, subject_id, session_id, kind, action)
+    values (v_cli_session.user_id, v_cli_session.user_id, v_session.id, 'vault', 'cli.session.validated');
+    return jsonb_build_object(
+      'ok', true, 'userId', v_cli_session.user_id, 'sessionId', v_session.id,
+      'kind', 'vault', 'status', 'active', 'expiresAt', v_cli_session.expires_at
+    );
+  end if;
+
+  if p_action = 'auth_denied' then
+    insert into public.workflow_session_audit (actor_id, action, details)
+    values (p_actor_id, 'session.access_denied', jsonb_build_object('reason', 'aal2_required'));
+    return jsonb_build_object('ok', false, 'code', 'forbidden');
+  end if;
+
+  if p_action = 'approval_denied' then
+    insert into public.workflow_session_audit (actor_id, subject_id, kind, action, details)
+    values (p_actor_id, p_actor_id, 'vault', 'session.access_denied', jsonb_build_object('reason', 'approval_missing_or_invalid'));
+    return jsonb_build_object('ok', false, 'code', 'approval_invalid');
+  end if;
+
+  if p_action = 'revoke_user_sessions' then
+    for v_session in
+      update public.workflow_sessions
+         set status = 'revoked', terminated_at = v_now, terminated_by = p_actor_id
+       where user_id = p_actor_id and status = 'active'
+       returning *
+    loop
+      insert into public.workflow_session_audit (actor_id, subject_id, session_id, kind, action, details)
+      values (p_actor_id, p_actor_id, v_session.id, v_session.kind, 'session.revoked', jsonb_build_object('reason', 'account_deletion'));
+      v_revoked_count := v_revoked_count + 1;
+    end loop;
+    if v_revoked_count = 0 then
+      insert into public.workflow_session_audit (actor_id, subject_id, action, details)
+      values (p_actor_id, p_actor_id, 'session.revoked', jsonb_build_object('reason', 'account_deletion', 'activeSessions', 0));
+    end if;
+    return jsonb_build_object('ok', true);
+  end if;
+
+  v_is_admin := public.has_role(p_actor_id, 'admin'::public.app_role);
+
+  if p_action in ('grant_role', 'revoke_role') then
+    if not v_is_admin then
+      insert into public.workflow_session_audit (actor_id, subject_id, action, details)
+      values (p_actor_id, p_target_user_id, 'session.access_denied', jsonb_build_object('reason', 'admin_role_required'));
+      return jsonb_build_object('ok', false, 'code', 'forbidden');
+    end if;
+    if p_target_user_id is null or p_target_user_id = p_actor_id
+      or p_role is null or p_role not in ('qa', 'vault_operator') then
+      return jsonb_build_object('ok', false, 'code', 'invalid');
+    end if;
+    if not exists (select 1 from auth.users where id = p_target_user_id) then
+      return jsonb_build_object('ok', false, 'code', 'not_found');
+    end if;
+
+    v_role_kind := case when p_role = 'qa' then 'staging' else 'vault' end;
+    if p_action = 'grant_role' then
+      insert into public.workflow_session_roles (user_id, role, active, granted_by, granted_at)
+      values (p_target_user_id, p_role, true, p_actor_id, v_now)
+      on conflict (user_id, role) do update
+        set active = true, granted_by = excluded.granted_by, granted_at = excluded.granted_at;
+      insert into public.workflow_session_audit (actor_id, subject_id, kind, action, details)
+      values (p_actor_id, p_target_user_id, v_role_kind, 'role.granted', jsonb_build_object('role', p_role));
+      return jsonb_build_object('ok', true, 'role', p_role, 'userId', p_target_user_id);
+    end if;
+
+    update public.workflow_session_roles
+       set active = false
+     where user_id = p_target_user_id and role = p_role and active;
+    if not found then
+      insert into public.workflow_session_audit (actor_id, subject_id, kind, action, details)
+      values (p_actor_id, p_target_user_id, v_role_kind, 'session.access_denied', jsonb_build_object('reason', 'role_not_active'));
+      return jsonb_build_object('ok', false, 'code', 'not_found');
+    end if;
+    for v_session in
+      update public.workflow_sessions
+         set status = 'revoked', terminated_at = v_now, terminated_by = p_actor_id
+       where user_id = p_target_user_id and kind = v_role_kind and status = 'active'
+       returning *
+    loop
+      insert into public.workflow_session_audit (actor_id, subject_id, session_id, kind, action)
+      values (p_actor_id, v_session.user_id, v_session.id, v_session.kind, 'session.revoked');
+    end loop;
+    insert into public.workflow_session_audit (actor_id, subject_id, kind, action, details)
+    values (p_actor_id, p_target_user_id, v_role_kind, 'role.revoked', jsonb_build_object('role', p_role));
+    return jsonb_build_object('ok', true, 'role', p_role, 'userId', p_target_user_id);
+  end if;
+
+  if p_action = 'approve_vault' then
+    if not v_is_admin then
+      insert into public.workflow_session_audit (actor_id, subject_id, kind, action, details)
+      values (p_actor_id, p_target_user_id, 'vault', 'session.access_denied', jsonb_build_object('reason', 'admin_role_required'));
+      return jsonb_build_object('ok', false, 'code', 'forbidden');
+    end if;
+    if p_target_user_id is null or p_target_user_id = p_actor_id then
+      return jsonb_build_object('ok', false, 'code', 'invalid');
+    end if;
+    if not exists (
+      select 1 from public.workflow_session_roles
+       where user_id = p_target_user_id and role = 'vault_operator' and active
+    ) then
+      insert into public.workflow_session_audit (actor_id, subject_id, kind, action, details)
+      values (p_actor_id, p_target_user_id, 'vault', 'session.access_denied', jsonb_build_object('reason', 'vault_operator_role_required'));
+      return jsonb_build_object('ok', false, 'code', 'forbidden');
+    end if;
+
+    insert into public.workflow_session_approvals (user_id, approved_by, created_at, expires_at)
+    values (p_target_user_id, p_actor_id, v_now, v_now + interval '5 minutes')
+    returning * into v_approval;
+    insert into public.workflow_session_audit (actor_id, subject_id, kind, action, details)
+    values (
+      p_actor_id, p_target_user_id, 'vault', 'vault.approval.created',
+      jsonb_build_object('approvalId', v_approval.id, 'expiresAt', v_approval.expires_at)
+    );
+    return jsonb_build_object('ok', true, 'approvalId', v_approval.id, 'expiresAt', v_approval.expires_at);
+  end if;
+
+  if p_action = 'create' then
+    if p_kind is null or p_kind not in ('staging', 'vault')
+      or p_token_hash is null or p_token_hash !~ '^[0-9a-f]{64}$'
+      or p_auth_session_id is null then
+      return jsonb_build_object('ok', false, 'code', 'invalid');
+    end if;
+    if not exists (
+      select 1 from auth.sessions
+       where id = p_auth_session_id and user_id = p_actor_id
+    ) then
+      insert into public.workflow_session_audit (actor_id, subject_id, kind, action, details)
+      values (p_actor_id, p_actor_id, p_kind, 'session.access_denied', jsonb_build_object('reason', 'supabase_session_inactive'));
+      return jsonb_build_object('ok', false, 'code', 'forbidden');
+    end if;
+    v_authorized := case
+      when p_kind = 'staging' then v_is_admin or exists (
+        select 1 from public.workflow_session_roles
+         where user_id = p_actor_id and active and role = 'qa'
+      )
+      else exists (
+        select 1 from public.workflow_session_roles
+         where user_id = p_actor_id and active and role = 'vault_operator'
+      )
+    end;
+    if not v_authorized then
+      insert into public.workflow_session_audit (actor_id, subject_id, kind, action, details)
+      values (p_actor_id, p_actor_id, p_kind, 'session.access_denied', jsonb_build_object('reason', 'role_required'));
+      return jsonb_build_object('ok', false, 'code', 'forbidden');
+    end if;
+
+    if p_action = 'issue_cli_handoff' then
+      if p_session_id is null or p_token_hash is null or p_token_hash !~ '^[0-9a-f]{64}$' then
+        return jsonb_build_object('ok', false, 'code', 'invalid');
+      end if;
+      select * into v_session
+        from public.workflow_sessions
+       where id = p_session_id and user_id = p_actor_id
+       for update;
+      if not found or v_session.kind <> 'vault' or v_session.status <> 'active'
+        or v_session.expires_at <= v_now
+        or not exists (
+          select 1 from auth.sessions
+           where id = v_session.auth_session_id and user_id = p_actor_id
+        )
+        or not exists (
+          select 1 from public.workflow_session_roles
+           where user_id = p_actor_id and role = 'vault_operator' and active
+        ) then
+        insert into public.workflow_session_audit (actor_id, subject_id, session_id, kind, action, details)
+        values (p_actor_id, p_actor_id, p_session_id, 'vault', 'session.access_denied', jsonb_build_object('reason', 'vault_session_inactive'));
+        return jsonb_build_object('ok', false, 'code', 'forbidden');
+      end if;
+      update public.workflow_session_handoffs
+         set consumed_at = v_now
+       where workflow_session_id = p_session_id and consumed_at is null;
+      insert into public.workflow_session_handoffs (
+        user_id, workflow_session_id, code_hash, created_at, expires_at
+      )
+      values (p_actor_id, p_session_id, p_token_hash, v_now, v_now + interval '1 minute')
+      returning * into v_handoff;
+      insert into public.workflow_session_audit (actor_id, subject_id, session_id, kind, action, details)
+      values (
+        p_actor_id, p_actor_id, p_session_id, 'vault', 'cli.handoff.issued',
+        jsonb_build_object('expiresAt', v_handoff.expires_at)
+      );
+      return jsonb_build_object('ok', true, 'expiresAt', v_handoff.expires_at);
+    end if;
+
+    perform pg_advisory_xact_lock(hashtextextended(p_actor_id::text || ':' || p_kind, 0));
+    for v_session in
+      update public.workflow_sessions
+         set status = 'expired', terminated_at = v_now
+       where user_id = p_actor_id and kind = p_kind
+         and status = 'active' and expires_at <= v_now
+       returning *
+    loop
+      insert into public.workflow_session_audit (actor_id, subject_id, session_id, kind, action)
+      values (p_actor_id, p_actor_id, v_session.id, p_kind, 'session.expired');
+    end loop;
+    if exists (
+      select 1 from public.workflow_sessions
+       where user_id = p_actor_id and kind = p_kind and status = 'active'
+    ) then
+      insert into public.workflow_session_audit (actor_id, subject_id, kind, action, details)
+      values (p_actor_id, p_actor_id, p_kind, 'session.access_denied', jsonb_build_object('reason', 'active_session_exists'));
+      return jsonb_build_object('ok', false, 'code', 'conflict');
+    end if;
+
+    if p_kind = 'vault' then
+      if p_approval_id is null then
+        insert into public.workflow_session_audit (actor_id, subject_id, kind, action, details)
+        values (p_actor_id, p_actor_id, 'vault', 'session.access_denied', jsonb_build_object('reason', 'approval_required'));
+        return jsonb_build_object('ok', false, 'code', 'approval_required');
+      end if;
+      select * into v_approval
+        from public.workflow_session_approvals
+       where id = p_approval_id and user_id = p_actor_id
+       for update;
+      if not found or v_approval.consumed_at is not null or v_approval.expires_at <= v_now
+        or v_approval.approved_by = p_actor_id
+        or not public.has_role(v_approval.approved_by, 'admin'::public.app_role) then
+        insert into public.workflow_session_audit (actor_id, subject_id, kind, action, details)
+        values (p_actor_id, p_actor_id, 'vault', 'session.access_denied', jsonb_build_object('reason', 'approval_invalid'));
+        return jsonb_build_object('ok', false, 'code', 'approval_invalid');
+      end if;
+      update public.workflow_session_approvals set consumed_at = v_now where id = v_approval.id;
+    end if;
+
+    insert into public.workflow_sessions (
+      user_id, auth_session_id, kind, token_hash, approval_id, created_at, expires_at
+    )
+    values (
+      p_actor_id, p_auth_session_id, p_kind, p_token_hash,
+      case when p_kind = 'vault' then p_approval_id else null end,
+      v_now, v_now + case when p_kind = 'staging' then interval '1 hour' else interval '15 minutes' end
+    )
+    returning * into v_session;
+    insert into public.workflow_session_audit (actor_id, subject_id, session_id, kind, action, details)
+    values (
+      p_actor_id, p_actor_id, v_session.id, p_kind, 'session.created',
+      jsonb_build_object('expiresAt', v_session.expires_at, 'approvalId', v_session.approval_id)
+    );
+    return jsonb_build_object(
+      'ok', true, 'sessionId', v_session.id, 'kind', v_session.kind,
+      'status', v_session.status, 'expiresAt', v_session.expires_at
+    );
+  end if;
+
+  if p_action = 'validate' then
+    if p_kind is null or p_kind not in ('staging', 'vault')
+      or p_token_hash is null or p_token_hash !~ '^[0-9a-f]{64}$' then
+      return jsonb_build_object('ok', false, 'code', 'not_found');
+    end if;
+    select * into v_session
+      from public.workflow_sessions
+     where token_hash = p_token_hash and kind = p_kind
+     for update;
+    if not found then
+      insert into public.workflow_session_audit (actor_id, subject_id, kind, action, details)
+      values (p_actor_id, p_actor_id, coalesce(v_session.kind, p_kind), 'session.access_denied', jsonb_build_object('reason', 'unknown_session'));
+      return jsonb_build_object('ok', false, 'code', 'not_found');
+    end if;
+    if v_session.user_id <> p_actor_id then
+      insert into public.workflow_session_audit (actor_id, subject_id, session_id, kind, action, details)
+      values (p_actor_id, v_session.user_id, v_session.id, p_kind, 'session.access_denied', jsonb_build_object('reason', 'owner_mismatch'));
+      return jsonb_build_object('ok', false, 'code', 'forbidden');
+    end if;
+    if p_auth_session_id is null or v_session.auth_session_id <> p_auth_session_id then
+      insert into public.workflow_session_audit (actor_id, subject_id, session_id, kind, action, details)
+      values (p_actor_id, v_session.user_id, v_session.id, p_kind, 'session.access_denied', jsonb_build_object('reason', 'auth_session_mismatch'));
+      return jsonb_build_object('ok', false, 'code', 'forbidden');
+    end if;
+    if not exists (
+      select 1 from auth.sessions
+       where id = p_auth_session_id and user_id = p_actor_id
+    ) then
+      update public.workflow_sessions
+         set status = 'revoked', terminated_at = v_now
+       where id = v_session.id;
+      insert into public.workflow_session_audit (actor_id, subject_id, session_id, kind, action, details)
+      values (p_actor_id, p_actor_id, v_session.id, p_kind, 'session.revoked', jsonb_build_object('reason', 'supabase_session_inactive'));
+      return jsonb_build_object('ok', false, 'code', 'revoked');
+    end if;
+    if v_session.status <> 'active' then
+      return jsonb_build_object('ok', false, 'code', v_session.status);
+    end if;
+    v_authorized := case
+      when p_kind = 'staging' then public.has_role(p_actor_id, 'admin'::public.app_role) or exists (
+        select 1 from public.workflow_session_roles
+         where user_id = p_actor_id and active and role = 'qa'
+      )
+      else exists (
+        select 1 from public.workflow_session_roles
+         where user_id = p_actor_id and active and role = 'vault_operator'
+      )
+    end;
+    if not v_authorized then
+      update public.workflow_sessions
+         set status = 'revoked', terminated_at = v_now
+       where id = v_session.id;
+      insert into public.workflow_session_audit (actor_id, subject_id, session_id, kind, action, details)
+      values (p_actor_id, p_actor_id, v_session.id, p_kind, 'session.revoked', jsonb_build_object('reason', 'role_revoked'));
+      return jsonb_build_object('ok', false, 'code', 'revoked');
+    end if;
+    if v_session.expires_at <= v_now then
+      update public.workflow_sessions
+         set status = 'expired', terminated_at = v_now
+       where id = v_session.id;
+      insert into public.workflow_session_audit (actor_id, subject_id, session_id, kind, action)
+      values (p_actor_id, p_actor_id, v_session.id, p_kind, 'session.expired');
+      return jsonb_build_object('ok', false, 'code', 'expired');
+    end if;
+    update public.workflow_sessions set last_validated_at = v_now where id = v_session.id;
+    insert into public.workflow_session_audit (actor_id, subject_id, session_id, kind, action)
+    values (p_actor_id, p_actor_id, v_session.id, p_kind, 'session.validated');
+    return jsonb_build_object(
+      'ok', true, 'sessionId', v_session.id, 'kind', v_session.kind,
+      'status', v_session.status, 'expiresAt', v_session.expires_at
+    );
+  end if;
+
+  if p_action = 'terminate' then
+    if p_session_id is not null then
+      select * into v_session from public.workflow_sessions where id = p_session_id for update;
+    elsif p_kind in ('staging', 'vault') and p_token_hash ~ '^[0-9a-f]{64}$' then
+      select * into v_session
+        from public.workflow_sessions
+       where token_hash = p_token_hash and kind = p_kind
+       for update;
+    else
+      return jsonb_build_object('ok', false, 'code', 'invalid');
+    end if;
+    if not found then
+      insert into public.workflow_session_audit (actor_id, subject_id, kind, action, details)
+      values (p_actor_id, p_actor_id, coalesce(v_session.kind, p_kind), 'session.access_denied', jsonb_build_object('reason', 'unknown_session'));
+      return jsonb_build_object('ok', false, 'code', 'not_found');
+    end if;
+    if v_session.user_id <> p_actor_id and not v_is_admin then
+      insert into public.workflow_session_audit (actor_id, subject_id, session_id, kind, action, details)
+      values (p_actor_id, v_session.user_id, v_session.id, v_session.kind, 'session.access_denied', jsonb_build_object('reason', 'owner_or_admin_required'));
+      return jsonb_build_object('ok', false, 'code', 'forbidden');
+    end if;
+    if v_session.status <> 'active' then
+      return jsonb_build_object('ok', false, 'code', v_session.status);
+    end if;
+    if v_session.expires_at <= v_now then
+      update public.workflow_sessions
+         set status = 'expired', terminated_at = v_now
+       where id = v_session.id;
+      insert into public.workflow_session_audit (actor_id, subject_id, session_id, kind, action)
+      values (p_actor_id, v_session.user_id, v_session.id, v_session.kind, 'session.expired');
+      return jsonb_build_object('ok', false, 'code', 'expired');
+    end if;
+    update public.workflow_sessions
+       set status = 'terminated', terminated_at = v_now, terminated_by = p_actor_id
+     where id = v_session.id;
+    insert into public.workflow_session_audit (actor_id, subject_id, session_id, kind, action)
+    values (p_actor_id, v_session.user_id, v_session.id, v_session.kind, 'session.terminated');
+    return jsonb_build_object('ok', true, 'sessionId', v_session.id, 'status', 'terminated');
+  end if;
+
+  if p_action = 'read_audit' then
+    if not v_is_admin then
+      insert into public.workflow_session_audit (actor_id, action, details)
+      values (p_actor_id, 'session.access_denied', jsonb_build_object('reason', 'admin_role_required'));
+      return jsonb_build_object('ok', false, 'code', 'forbidden');
+    end if;
+    insert into public.workflow_session_audit (actor_id, action)
+    values (p_actor_id, 'audit.read');
+    select coalesce(jsonb_agg(to_jsonb(a) order by a.created_at desc), '[]'::jsonb)
+      into v_events
+      from (
+        select id, actor_id, subject_id, session_id, kind, action, details, created_at
+          from public.workflow_session_audit
+         order by created_at desc, id desc
+         limit 100
+      ) as a;
+    return jsonb_build_object('ok', true, 'events', v_events);
+  end if;
+
+  return jsonb_build_object('ok', false, 'code', 'invalid');
+end;
+$function$;
+
+revoke all on function public.manage_workflow_session_legacy(uuid, text, text, uuid, text, uuid, text, uuid, uuid, text)
+  from public, anon, authenticated;
+grant execute on function public.manage_workflow_session_legacy(uuid, text, text, uuid, text, uuid, text, uuid, uuid, text)
+  to service_role;
+
+-- Dedicated handoff issuer (20261123103000_workflow_cli_handoff_dispatch.sql).
+create or replace function public.issue_workflow_cli_handoff(
+  p_actor_id uuid,
+  p_session_id uuid,
+  p_code_hash text
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $function$
+declare
+  v_now timestamptz := now();
+  v_session public.workflow_sessions%rowtype;
+  v_handoff public.workflow_session_handoffs%rowtype;
+begin
+  if p_actor_id is null or p_session_id is null
+    or p_code_hash is null or p_code_hash !~ '^[0-9a-f]{64}$' then
+    return jsonb_build_object('ok', false, 'code', 'invalid');
+  end if;
+
+  select * into v_session
+    from public.workflow_sessions
+   where id = p_session_id and user_id = p_actor_id
+   for update;
+  if not found or v_session.kind <> 'vault' or v_session.status <> 'active'
+    or v_session.expires_at <= v_now
+    or not exists (
+      select 1 from auth.sessions
+       where id = v_session.auth_session_id and user_id = p_actor_id
+    )
+    or not exists (
+      select 1 from public.workflow_session_roles
+       where user_id = p_actor_id and role = 'vault_operator' and active
+    ) then
+    insert into public.workflow_session_audit (actor_id, subject_id, session_id, kind, action, details)
+    values (
+      p_actor_id, p_actor_id, p_session_id, 'vault', 'session.access_denied',
+      jsonb_build_object('reason', 'vault_session_inactive')
+    );
+    return jsonb_build_object('ok', false, 'code', 'forbidden');
+  end if;
+
+  update public.workflow_session_handoffs
+     set consumed_at = v_now
+   where workflow_session_id = p_session_id and consumed_at is null;
+  insert into public.workflow_session_handoffs (
+    user_id, workflow_session_id, code_hash, created_at, expires_at
+  )
+  values (p_actor_id, p_session_id, p_code_hash, v_now, v_now + interval '1 minute')
+  returning * into v_handoff;
+
+  insert into public.workflow_session_audit (actor_id, subject_id, session_id, kind, action, details)
+  values (
+    p_actor_id, p_actor_id, p_session_id, 'vault', 'cli.handoff.issued',
+    jsonb_build_object('expiresAt', v_handoff.expires_at)
+  );
+  return jsonb_build_object('ok', true, 'expiresAt', v_handoff.expires_at);
+end;
+$function$;
+
+revoke all on function public.issue_workflow_cli_handoff(uuid, uuid, text)
+  from public, anon, authenticated, service_role;
+grant execute on function public.issue_workflow_cli_handoff(uuid, uuid, text)
+  to service_role;
+
+-- Router that sends issue_cli_handoff to the dedicated function and everything
+-- else to the legacy dispatcher.
+create or replace function public.manage_workflow_session(
+  p_actor_id uuid,
+  p_action text,
+  p_kind text default null,
+  p_session_id uuid default null,
+  p_token_hash text default null,
+  p_target_user_id uuid default null,
+  p_role text default null,
+  p_approval_id uuid default null,
+  p_auth_session_id uuid default null,
+  p_cli_token_hash text default null
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $function$
+begin
+  if p_action = 'issue_cli_handoff' then
+    return public.issue_workflow_cli_handoff(p_actor_id, p_session_id, p_token_hash);
+  end if;
+
+  return public.manage_workflow_session_legacy(
+    p_actor_id, p_action, p_kind, p_session_id, p_token_hash,
+    p_target_user_id, p_role, p_approval_id, p_auth_session_id, p_cli_token_hash
+  );
+end;
+$function$;
+
+revoke all on function public.manage_workflow_session(uuid, text, text, uuid, text, uuid, text, uuid, uuid, text)
+  from public, anon, authenticated;
+grant execute on function public.manage_workflow_session(uuid, text, text, uuid, text, uuid, text, uuid, uuid, text)
+  to service_role;

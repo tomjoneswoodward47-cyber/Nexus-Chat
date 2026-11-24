@@ -24,8 +24,10 @@ import { createNativeTransport, createWebRtcTransport } from './callTransport'
 import { isNativeCallAvailable, nativeCallBridge } from './nativeCallBridge'
 import {
   isCallAudioRouteAvailable,
+  readCallSpeakerPreference,
   resetCallAudioRoute,
   setCallSpeakerphone,
+  writeCallSpeakerPreference,
 } from './callAudioRoute'
 import { CallContext } from './callContextState'
 
@@ -159,6 +161,8 @@ export function CallProvider({ children }) {
       await resetCallAudioRoute()
       return
     }
+    // Remember the choice so the next call starts on the same route.
+    writeCallSpeakerPreference(speakerphone)
     patchCall({ speakerphone })
   }, [patchCall])
 
@@ -504,7 +508,8 @@ export function CallProvider({ children }) {
       state: 'ringing',
       error: '',
       muted: false,
-      speakerphone: false,
+      // Start on the route the user last chose on this device.
+      speakerphone: readCallSpeakerPreference(),
       localVideo: kind === CALL_KINDS.VIDEO,
       remoteVideo: false,
       remoteMuted: false,
@@ -569,7 +574,8 @@ export function CallProvider({ children }) {
       state: 'ringing',
       error: '',
       muted: false,
-      speakerphone: false,
+      // Start on the route the user last chose on this device.
+      speakerphone: readCallSpeakerPreference(),
       // The camera is only switched on when the call is accepted.
       localVideo: false,
       remoteVideo: kind === CALL_KINDS.VIDEO,

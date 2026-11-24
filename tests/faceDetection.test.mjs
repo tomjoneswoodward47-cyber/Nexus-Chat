@@ -251,14 +251,16 @@ test('the component uses the shared detection pipeline', () => {
   assert.match(source, /from '\.\.\/\.\.\/\.\.\/lib\/faceDetection'/)
   // The old single-shot detector must not be re-implemented locally.
   assert.doesNotMatch(source, /detectSingleFace/)
-  assert.match(source, /if \(!probe\.found\)/)
   assert.match(source, /if \(!selfieProbe\.found\)/)
+  // The ID document is probed through the same pipeline and only compared when
+  // a face is present (its absence leaves the score for admin review).
+  assert.match(source, /idProbe\.found/)
 })
 
 test('the generic message is only the last resort', () => {
-  // Each rejection prefers the pipeline's specific, actionable hint.
+  // The selfie rejection prefers the pipeline's specific, actionable hint.
   const rejections = source.match(/throw new Error\([^)]*No face found[^)]*\)/g) || []
-  assert.equal(rejections.length, 2)
+  assert.equal(rejections.length, 1)
   for (const line of rejections) assert.match(line, /probe\.hint \|\|/i)
 })
 

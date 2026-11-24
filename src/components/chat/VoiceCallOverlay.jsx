@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Phone, PhoneOff, Mic, MicOff, Video, VideoOff, FlipHorizontal, Volume2 } from 'lucide-react'
+import { Phone, PhoneOff, Mic, MicOff, Video, VideoOff, FlipHorizontal, Volume1, Volume2 } from 'lucide-react'
 import Avatar from './Avatar'
 import { useCall } from '../../lib/callContextState'
 import { CALL_KINDS } from '../../lib/callSignaling'
@@ -54,7 +54,7 @@ function VideoSurface({ stream, muted = true, mirrored = false, className = '' }
   )
 }
 
-function ControlButton({ onClick, label, className, disabled = false, children }) {
+function ControlButton({ onClick, label, className, disabled = false, pressed, children }) {
   return (
     <button
       type="button"
@@ -62,6 +62,7 @@ function ControlButton({ onClick, label, className, disabled = false, children }
       disabled={disabled}
       title={label}
       aria-label={label}
+      aria-pressed={pressed}
       className={`rounded-full p-4 text-white transition-colors disabled:cursor-wait disabled:opacity-60 ${className}`}
     >
       {children}
@@ -122,10 +123,11 @@ export default function VoiceCallOverlay() {
         <ControlButton
           onClick={toggleSpeakerphoneFromUi}
           disabled={speakerphoneBusy}
+          pressed={call.speakerphone === true}
           label={call.speakerphone ? 'Switch to earpiece' : 'Switch to loudspeaker'}
-          className={`flex flex-col items-center gap-1 ${call.speakerphone ? 'bg-primary hover:bg-primary/90' : 'bg-gray-700 hover:bg-gray-600'}`}
+          className={`flex flex-col items-center gap-1 ${call.speakerphone ? 'bg-primary ring-2 ring-primary/50 hover:bg-primary/90' : 'bg-gray-700 hover:bg-gray-600'}`}
         >
-          <Volume2 className="h-5 w-5" />
+          {call.speakerphone ? <Volume2 className="h-5 w-5" /> : <Volume1 className="h-5 w-5" />}
           <span className="text-[10px] leading-none">{call.speakerphone ? 'Loudspeaker' : 'Earpiece'}</span>
         </ControlButton>
       )}
@@ -208,7 +210,7 @@ export default function VoiceCallOverlay() {
           </p>
           {indicators}
           {call.error && <p className="text-sm text-red-400">{call.error}</p>}
-          {speakerphoneError && <p className="text-sm text-red-400">{speakerphoneError}</p>}
+          {speakerphoneError && <p role="alert" className="text-sm text-red-400">{speakerphoneError}</p>}
         </div>
 
         <div className="absolute right-4 top-4 h-40 w-28 overflow-hidden rounded-xl border border-white/20 bg-gray-800 shadow-lg sm:h-44 sm:w-32">
@@ -240,7 +242,7 @@ export default function VoiceCallOverlay() {
         </p>
         <div className="mt-3">{indicators}</div>
         {call.error && <p className="mt-2 text-sm text-red-400">{call.error}</p>}
-        {speakerphoneError && <p className="mt-2 text-sm text-red-400">{speakerphoneError}</p>}
+        {speakerphoneError && <p role="alert" className="mt-2 text-sm text-red-400">{speakerphoneError}</p>}
       </div>
 
       {controls && <div className="mt-12">{controls}</div>}

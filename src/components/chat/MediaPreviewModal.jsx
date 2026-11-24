@@ -1,5 +1,6 @@
 /* eslint-disable react/prop-types */
 import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { Download, ExternalLink, X } from 'lucide-react'
 import { attachmentPreviewKind } from '../../lib/chatAttachments'
 
@@ -15,30 +16,53 @@ function isSafeMediaUrl(value) {
 
 export default function MediaPreviewModal({ open, onClose, type, fileName, mediaUrl, mediaError, hasSource }) {
   const closeButtonRef = useRef(null)
+  const previousFocusRef = useRef(null)
   const [previewError, setPreviewError] = useState('')
   const previewKind = attachmentPreviewKind(type, fileName)
   const safeUrl = isSafeMediaUrl(mediaUrl) ? mediaUrl : null
   const title = fileName || 'Attachment preview'
 
+  // The modal is portaled to <body> because message rows carry a retained
+  // transform (the `chat-enter` animation keeps `translateY(0)` via
+  // `animation-fill-mode: both`). A transformed ancestor becomes the containing
+  // block for `position: fixed`, which would otherwise trap the overlay inside
+  // the message bubble instead of covering the viewport.
   useEffect(() => {
-    if (!open) return undefined
-    setPreviewError('')
+    if (!open || typeof document === 'undefined') return undefined
+    previousFocusRef.current = document.activeElement
     closeButtonRef.current?.focus()
     const handleKeyDown = (event) => {
-      if (event.key === 'Escape') onClose()
+      if (event.key === 'Escape') {
+        event.stopPropagation()
+        onClose()
+      }
     }
     window.addEventListener('keydown', handleKeyDown)
-    return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [open, onClose, mediaUrl])
+    // Lock background scrolling while the preview is open so the page behind the
+    // modal cannot drift on touch devices.
+    const { body } = document
+    const previousOverflow = body.style.overflow
+    body.style.overflow = 'hidden'
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown)
+      body.style.overflow = previousOverflow
+      const previous = previousFocusRef.current
+      if (previous && typeof previous.focus === 'function') previous.focus()
+    }
+  }, [open, onClose])
 
-  if (!open) return null
+  useEffect(() => {
+    if (open) setPreviewError('')
+  }, [open, mediaUrl])
+
+  if (!open || typeof document === 'undefined') return null
 
   const failed = mediaError
     || previewError
     || (mediaUrl && !safeUrl ? 'This attachment URL is invalid.' : '')
     || (!hasSource ? 'This message has no attachment to preview.' : '')
 
-  return (
+  const dialog = (
     <div
       className="fixed inset-0 z-[90] flex items-center justify-center bg-black/80 p-3 backdrop-blur-sm sm:p-6"
       role="dialog"
@@ -86,6 +110,7 @@ export default function MediaPreviewModal({ open, onClose, type, fileName, media
             <img
               src={safeUrl}
               alt={title}
+              decoding="async"
               onError={() => setPreviewError('The image could not be loaded.')}
               className="max-h-[75dvh] max-w-full rounded object-contain"
             />
@@ -93,8 +118,10 @@ export default function MediaPreviewModal({ open, onClose, type, fileName, media
             <video
               src={safeUrl}
               controls
+              playsInline
+              preload="metadata"
               onError={() => setPreviewError('The video could not be played.')}
-              className="max-h-[75dvh] max-w-full"
+              className="max-h-[75dvh] max-w-full rounded"
             />
           ) : previewKind === 'audio' ? (
             <div className="w-full max-w-xl rounded-xl bg-background p-5 text-center">
@@ -102,6 +129,7 @@ export default function MediaPreviewModal({ open, onClose, type, fileName, media
               <audio
                 src={safeUrl}
                 controls
+                preload="metadata"
                 onError={() => setPreviewError('The audio could not be played.')}
                 className="w-full"
               />
@@ -111,7 +139,6 @@ export default function MediaPreviewModal({ open, onClose, type, fileName, media
               src={safeUrl}
               title={`${title} preview`}
               referrerPolicy="no-referrer"
-              onError={() => setPreviewError('This document could not be previewed.')}
               className="h-[75dvh] w-full rounded border border-border bg-white"
             />
           ) : (
@@ -135,4 +162,6 @@ export default function MediaPreviewModal({ open, onClose, type, fileName, media
       </div>
     </div>
   )
+
+  return createPortal(dialog, document.body)
 }

@@ -548,9 +548,15 @@ test('speakerphone routing is available before acceptance and registered on both
   assert.ok(speakerControl >= 0 && speakerControl < connectedControls)
   assert.ok(overlay.includes('Switch to loudspeaker'))
   assert.ok(overlay.includes('Switch to earpiece'))
+  // The control announces its state and reflects the current route visually.
+  assert.ok(overlay.includes('aria-pressed={pressed}'))
+  assert.ok(overlay.includes('pressed={call.speakerphone === true}'))
 
   const context = sourceOf('../src/lib/CallContext.jsx')
-  assert.ok((context.match(/speakerphone: false/g) || []).length >= 2)
+  // Every new call (outgoing and incoming) starts on the persisted route, so the
+  // toggle on the connecting screen reflects what the user chose last time.
+  assert.ok((context.match(/speakerphone: readCallSpeakerPreference\(\)/g) || []).length >= 2)
+  assert.ok(context.includes('writeCallSpeakerPreference'))
 
   const android = sourceOf('../android/app/src/main/java/com/nexus/chat/app/MainActivity.java')
   assert.ok(android.includes('registerPlugin(CallAudioRoutePlugin.class)'))
@@ -560,4 +566,31 @@ test('speakerphone routing is available before acceptance and registered on both
   assert.ok(iosController.includes('registerPluginInstance(CallAudioRoutePlugin())'))
   assert.ok(sourceOf('../ios/App/App/CallAudioRoutePlugin.swift').includes('overrideOutputAudioPort'))
   assert.ok(sourceOf('../ios/App/App.xcodeproj/project.pbxproj').includes('CallAudioRoutePlugin.swift in Sources'))
+})
+
+test('the speaker control renders on the connecting screen for voice and video calls', () => {
+  const overlay = sourceOf('../src/components/chat/VoiceCallOverlay.jsx')
+  // Controls render for every non-ended state, so the toggle is available while
+  // the outgoing call is still ringing and before the peer accepts.
+  assert.ok(overlay.includes("const controls = call.state !== 'ended' && ("))
+  // The toggle is shown regardless of the call kind, so both voice and video
+  // connecting screens have it.
+  assert.ok(overlay.includes('{speakerphoneSupported && ('))
+  assert.ok(!/speakerphoneSupported &&\s*call\.kind === CALL_KINDS\.VIDEO/.test(overlay))
+  // Visual feedback differs between the two routes.
+  assert.ok(overlay.includes('<Volume2 className="h-5 w-5" />'))
+  assert.ok(overlay.includes('<Volume1 className="h-5 w-5" />'))
+})
+
+test('the inactive call API exposes every control the overlay reads', () => {
+  const api = sourceOf('../src/lib/callContextState.jsx')
+  for (const method of [
+    'toggleSpeakerphone',
+    'switchCamera',
+    'toggleMute',
+    'toggleCamera',
+    'startVideo',
+  ]) {
+    assert.ok(api.includes(`${method}:`), `the inactive API must expose ${method}`)
+  }
 })

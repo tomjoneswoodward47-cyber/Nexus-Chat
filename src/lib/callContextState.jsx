@@ -14,6 +14,7 @@ export const INACTIVE_CALL_API = {
   toggleCamera: () => {},
   toggleSpeakerphone: async () => {},
   speakerphoneSupported: false,
+  switchCamera: async () => {},
   startVideo: async () => {},
 }
 

@@ -1,4 +1,7 @@
 const PLUGIN_NAME = 'CallAudioRoute'
+// Device-level preference: the route the user last picked is reused as the
+// starting state of the next call (voice or video) on this device.
+const SPEAKER_PREFERENCE_KEY = 'nexus.call.speakerphone'
 let cachedPlugin
 let cachedCapacitor
 
@@ -34,4 +37,25 @@ export async function setCallSpeakerphone(enabled) {
 export async function resetCallAudioRoute() {
   const audioRoute = plugin()
   if (typeof audioRoute?.reset === 'function') await audioRoute.reset()
+}
+
+// Persisted speaker routing preference. Read before a call is created so a new
+// session starts on the route the user chose last time, and written whenever the
+// in-call toggle succeeds. Kept free of browser imports so it is unit testable.
+export function readCallSpeakerPreference() {
+  try {
+    return globalThis.localStorage?.getItem(SPEAKER_PREFERENCE_KEY) === 'true'
+  } catch {
+    return false
+  }
+}
+
+export function writeCallSpeakerPreference(enabled) {
+  const value = Boolean(enabled)
+  try {
+    globalThis.localStorage?.setItem(SPEAKER_PREFERENCE_KEY, value ? 'true' : 'false')
+  } catch {
+    /* storage unavailable: the in-memory call state still reflects the choice */
+  }
+  return value
 }

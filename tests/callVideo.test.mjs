@@ -555,8 +555,13 @@ test('speakerphone routing is available before acceptance and registered on both
   const context = sourceOf('../src/lib/CallContext.jsx')
   // Every new call (outgoing and incoming) starts on the persisted route, so the
   // toggle on the connecting screen reflects what the user chose last time.
-  assert.ok((context.match(/speakerphone: readCallSpeakerPreference\(\)/g) || []).length >= 2)
+  assert.ok(context.includes('const speakerphone = readCallSpeakerPreference()'))
+  assert.ok(context.includes('speakerphone: readCallSpeakerPreference()'))
   assert.ok(context.includes('writeCallSpeakerPreference'))
+  assert.ok(context.includes('await setCallSpeakerphone(speakerphone)'))
+  assert.ok(context.includes('audioRoutePending: speakerphoneSupported'))
+  assert.ok(overlay.includes('disabled={speakerphoneBusy || call.audioRoutePending}'))
+  assert.ok(overlay.includes('call.audioRouteError'))
 
   const android = sourceOf('../android/app/src/main/java/com/nexus/chat/app/MainActivity.java')
   assert.ok(android.includes('registerPlugin(CallAudioRoutePlugin.class)'))

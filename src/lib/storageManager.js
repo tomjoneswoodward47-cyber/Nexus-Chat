@@ -75,7 +75,7 @@ export async function validateUpload(file, { userId, durationSeconds = null, kin
   if (!isSupportedFile(file)) throw new Error(UNSUPPORTED_FILE_MESSAGE)
   const mime = String(file.type || '').toLowerCase()
 
-  const fileType = classifyFileType(mime, kind)
+  const fileType = classifyFileType(mime, kind, file.name)
   let duration = durationSeconds
   if ((fileType === 'video' || fileType === 'audio' || fileType === 'voice') && duration == null) {
     duration = await probeMediaDuration(file)

@@ -26,21 +26,21 @@ test('every previewable attachment type has a render branch', () => {
   assert.equal(attachmentPreviewKind('video', 'clip.mp4'), 'video')
   assert.equal(attachmentPreviewKind('audio', 'song.mp3'), 'audio')
   assert.equal(attachmentPreviewKind('voice', 'note.wav'), 'audio')
+  assert.equal(attachmentPreviewKind('document', 'report.docx'), 'download')
   assert.equal(attachmentPreviewKind('document', 'report.pdf'), 'pdf')
   assert.equal(attachmentPreviewKind('file', 'notes.txt'), 'text')
-  assert.equal(attachmentPreviewKind('document', 'report.docx'), 'download')
   assert.equal(attachmentPreviewKind('file', 'unknown.bin'), 'download')
 
   // The modal renders each previewable kind with the right element.
   assert.ok(MODAL.includes("previewKind === 'image'"))
   assert.ok(MODAL.includes("previewKind === 'video'"))
+  assert.ok(MODAL.includes("previewKind === 'audio'"))
   assert.ok(MODAL.includes("previewKind === 'pdf' || previewKind === 'text'"))
   assert.ok(MODAL.includes('<img'))
   assert.ok(MODAL.includes('<video'))
+  assert.ok(MODAL.includes('<audio'))
   assert.ok(MODAL.includes('<iframe'))
-  // Audio is playable inline in the message list and must never open the modal.
-  assert.ok(!MODAL.includes("previewKind === 'audio'"))
-  assert.ok(!MODAL.includes('<audio'))
+  assert.ok(MODAL.includes('The audio could not be played.'))
 })
 
 test('protected media playback is enabled for in-modal video', () => {
@@ -102,14 +102,12 @@ test('attachments render as compact tiles instead of full inline content', () =>
   assert.ok(!BUBBLE.includes('<video'), 'the list must not render a full inline video')
 })
 
-test('audio stays playable inline and never opens the preview modal', () => {
-  // The inline <audio> element is still rendered for playback.
+test('audio stays playable inline and can also open an audio preview', () => {
   assert.ok(BUBBLE.includes('<audio'))
-  // Scoped to the audio/voice branch: it must not wire up the modal trigger.
   const start = BUBBLE.indexOf("case 'audio':")
   const end = BUBBLE.indexOf("case 'sticker':")
   assert.ok(start >= 0 && end > start, 'expected an audio branch before the sticker branch')
   const audioBranch = BUBBLE.slice(start, end)
-  assert.ok(!audioBranch.includes('openMediaPreview'))
-  assert.ok(!audioBranch.includes('MediaPreviewModal'))
+  assert.ok(audioBranch.includes('onClick={openMediaPreview}'))
+  assert.ok(audioBranch.includes('aria-label={`Preview ${message.file_name || \'audio\'}`}'))
 })

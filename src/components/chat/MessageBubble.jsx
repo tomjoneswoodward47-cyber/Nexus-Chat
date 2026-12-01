@@ -1,5 +1,5 @@
 /* eslint-disable react/prop-types */
-import { memo, useCallback, useMemo, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useState } from 'react'
 import { format } from 'date-fns'
 import { Check, CheckCheck, Copy, Expand, File, FileText, Image as ImageIcon, Music, Reply, SmilePlus, Video } from 'lucide-react'
 import ChatButton from './ChatButton'
@@ -24,6 +24,7 @@ function MessageBubble({ message, isOwn, userId, onReact, onReply, reacting, rec
   const [showReactions, setShowReactions] = useState(false)
   const [showMediaPreview, setShowMediaPreview] = useState(false)
   const [mediaError, setMediaError] = useState('')
+  const [audioPlaybackError, setAudioPlaybackError] = useState('')
   const [copied, setCopied] = useState(false)
   const decoded = decodeContent(message.content)
   const groups = REACTIONS.map(emoji => ({ emoji, users: (message.reactions || []).filter(r => r.emoji === emoji).map(r => r.userId) })).filter(r => r.users.length)
@@ -40,6 +41,10 @@ function MessageBubble({ message, isOwn, userId, onReact, onReply, reacting, rec
   const mediaUrl = useMediaUrl(message.file_url, handleMediaUrlError)
   const openMediaPreview = useCallback(() => setShowMediaPreview(true), [])
   const closeMediaPreview = useCallback(() => setShowMediaPreview(false), [])
+
+  useEffect(() => {
+    setAudioPlaybackError('')
+  }, [mediaUrl])
 
   const renderContent = useMemo(() => {
     const sizeLabel = message.file_size ? formatBytes(message.file_size) : ''
@@ -84,7 +89,6 @@ function MessageBubble({ message, isOwn, userId, onReact, onReply, reacting, rec
 
       case 'audio':
       case 'voice':
-        // Audio stays playable inline and never opens the preview modal.
         return (
           <div className="flex min-w-0 max-w-full items-center gap-2">
             <Music className="h-4 w-4 flex-shrink-0" aria-hidden="true" />
@@ -92,11 +96,19 @@ function MessageBubble({ message, isOwn, userId, onReact, onReply, reacting, rec
               <audio
                 src={mediaUrl}
                 controls
-                onError={() => setMediaError('The audio could not be played.')}
+                onError={() => setAudioPlaybackError('The audio could not be played.')}
                 className="h-8 w-52 min-w-0 max-w-full"
               />
             )}
             {message.duration && <span className="shrink-0 text-xs opacity-75">{message.duration}s</span>}
+            <button
+              type="button"
+              onClick={openMediaPreview}
+              aria-label={`Preview ${message.file_name || 'audio'}`}
+              className="shrink-0 rounded-md p-2 opacity-75 transition-colors hover:bg-background/20 hover:opacity-100"
+            >
+              <Expand className="h-4 w-4" aria-hidden="true" />
+            </button>
           </div>
         )
 
@@ -141,7 +153,7 @@ function MessageBubble({ message, isOwn, userId, onReact, onReply, reacting, rec
       >
         {decoded.reply && <a href={`#message-${decoded.reply.id}`} className="block border-l-2 border-current bg-background/10 px-2 py-1 mb-2 rounded text-xs opacity-80 max-w-full truncate">{decoded.reply.preview}</a>}
         {renderContent}
-        {mediaError && <p role="alert" className="mt-1 text-xs text-destructive">{mediaError}</p>}
+        {(mediaError || audioPlaybackError) && <p role="alert" className="mt-1 text-xs text-destructive">{mediaError || audioPlaybackError}</p>}
         {!isSticker && (
           <div className={`text-xs mt-1 opacity-70 ${isOwn ? 'text-primary-foreground' : 'text-muted-foreground'}`}>
             <span>{timeLabel}</span>

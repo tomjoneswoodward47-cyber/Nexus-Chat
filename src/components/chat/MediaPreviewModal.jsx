@@ -151,6 +151,14 @@ export default function MediaPreviewModal({ open, onClose, type, fileName, media
               onError={() => setPreviewError('The video could not be played.')}
               className="max-h-[75dvh] max-w-full rounded"
             />
+          ) : previewKind === 'audio' ? (
+            <audio
+              src={safeUrl}
+              controls
+              preload="metadata"
+              onError={() => setPreviewError('The audio could not be played.')}
+              className="w-full max-w-xl"
+            />
           ) : previewKind === 'pdf' || previewKind === 'text' ? (
             <iframe
               src={safeUrl}

@@ -497,6 +497,7 @@ export function CallProvider({ children }) {
 
     const kind = target.video ? CALL_KINDS.VIDEO : CALL_KINDS.VOICE
     const id = createCallId()
+    const speakerphone = readCallSpeakerPreference()
     setCallState({
       id,
       chatId: String(target.chatId || ''),
@@ -507,9 +508,10 @@ export function CallProvider({ children }) {
       kind,
       state: 'ringing',
       error: '',
+      audioRouteError: '',
+      audioRoutePending: speakerphoneSupported,
       muted: false,
-      // Start on the route the user last chose on this device.
-      speakerphone: readCallSpeakerPreference(),
+      speakerphone,
       localVideo: kind === CALL_KINDS.VIDEO,
       remoteVideo: false,
       remoteMuted: false,
@@ -520,6 +522,27 @@ export function CallProvider({ children }) {
       duration: 0,
     })
     primeAudio()
+
+    if (speakerphoneSupported) {
+      try {
+        await setCallSpeakerphone(speakerphone)
+        if (callRef.current?.id === id && callRef.current.state !== 'ended') {
+          patchCall({ audioRoutePending: false, audioRouteError: '' })
+        }
+      } catch (error) {
+        console.error('Could not apply the selected call audio route.', error)
+        if (callRef.current?.id === id && callRef.current.state !== 'ended') {
+          patchCall({
+            audioRoutePending: false,
+            audioRouteError: error?.message || 'The selected audio route could not be applied.',
+          })
+        }
+      }
+      if (callRef.current?.id !== id || callRef.current.state === 'ended') {
+        resetCallAudioRoute().catch((error) => console.error('Could not restore the call audio route.', error))
+        return
+      }
+    }
 
     const channel = await openCallChannel(id)
     if (!channel) {
@@ -547,7 +570,7 @@ export function CallProvider({ children }) {
         if (callRef.current?.id === id && callRef.current.state === 'ringing') endCallInternal({ error: 'No answer' })
       }, RING_TIMEOUT_MS)
     }
-  }, [endCallInternal, openCallChannel, setCallState, user])
+  }, [endCallInternal, openCallChannel, patchCall, setCallState, speakerphoneSupported, user])
 
   // ---- Callee (incoming) ----
 

@@ -127,7 +127,7 @@ export default function VoiceCallOverlay() {
       {speakerphoneSupported && (
         <ControlButton
           onClick={toggleSpeakerphoneFromUi}
-          disabled={speakerphoneBusy}
+          disabled={speakerphoneBusy || call.audioRoutePending}
           pressed={call.speakerphone === true}
           label={call.speakerphone ? 'Switch to earpiece' : 'Switch to loudspeaker'}
           className={`flex flex-col items-center gap-1 ${call.speakerphone ? 'bg-primary ring-2 ring-primary/50 hover:bg-primary/90' : 'bg-gray-700 hover:bg-gray-600'}`}
@@ -217,6 +217,7 @@ export default function VoiceCallOverlay() {
           </p>
           {indicators}
           {call.error && <p className="text-sm text-red-400">{call.error}</p>}
+          {call.audioRouteError && <p role="alert" className="text-sm text-red-400">{call.audioRouteError}</p>}
           {speakerphoneError && <p role="alert" className="text-sm text-red-400">{speakerphoneError}</p>}
         </div>
 
@@ -249,6 +250,7 @@ export default function VoiceCallOverlay() {
         </p>
         <div className="mt-3">{indicators}</div>
         {call.error && <p className="mt-2 text-sm text-red-400">{call.error}</p>}
+        {call.audioRouteError && <p role="alert" className="mt-2 text-sm text-red-400">{call.audioRouteError}</p>}
         {speakerphoneError && <p role="alert" className="mt-2 text-sm text-red-400">{speakerphoneError}</p>}
       </div>
 

@@ -83,7 +83,7 @@ export interface Database {
           sender_id: string;
           sender_name: string | null;
           content: string;
-          type: "text" | "image" | "file" | "voice" | "sticker" | "video" | "system";
+          type: "text" | "image" | "file" | "voice" | "audio" | "document" | "sticker" | "video" | "system";
           file_url: string | null;
           duration: number | null;
           file_name: string | null;
@@ -100,7 +100,7 @@ export interface Database {
           sender_id: string;
           sender_name?: string | null;
           content: string;
-          type: "text" | "image" | "file" | "voice" | "sticker" | "video" | "system";
+          type: "text" | "image" | "file" | "voice" | "audio" | "document" | "sticker" | "video" | "system";
           file_url?: string | null;
           file_size?: number | null;
           duration?: number | null;
@@ -117,7 +117,7 @@ export interface Database {
           sender_id?: string;
           sender_name?: string | null;
           content?: string;
-          type?: "text" | "image" | "file" | "voice" | "sticker" | "video" | "system";
+          type?: "text" | "image" | "file" | "voice" | "audio" | "document" | "sticker" | "video" | "system";
           file_url?: string | null;
           file_size?: number | null;
           duration?: number | null;

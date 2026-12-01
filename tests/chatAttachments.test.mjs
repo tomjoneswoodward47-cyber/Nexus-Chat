@@ -23,6 +23,7 @@ test('accepts every required attachment type', () => {
     { name: 'song.wav', type: 'audio/wav' },
     { name: 'song.aac', type: 'audio/aac' },
     { name: 'doc.pdf', type: 'application/pdf' },
+    { name: 'notes.txt', type: 'text/plain' },
     { name: 'doc.doc', type: 'application/msword' },
     { name: 'doc.docx', type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' },
     { name: 'sheet.xls', type: 'application/vnd.ms-excel' },
@@ -39,6 +40,7 @@ test('accepts supported files when the picker reports a generic or empty MIME ty
     { name: 'doc.docx', type: '' },
     { name: 'report.XLS', type: 'application/zip' },
     { name: 'song.wav', type: 'application/octet-stream' },
+    { name: 'notes.txt', type: 'application/octet-stream' },
   ]
   for (const file of allowed) {
     assert.equal(isSupportedFile(file), true, `${file.name} should be supported by extension`)
@@ -66,6 +68,7 @@ test('accept filter exposes both MIME types and extensions for every category', 
   for (const token of ['.jpg', '.mp4', '.mp3', '.pdf', '.docx', '.xlsx']) {
     assert.ok(ATTACHMENT_ACCEPT.includes(token), `accept should list ${token}`)
   }
+  assert.ok(ATTACHMENT_ACCEPT.includes('.txt'))
 })
 
 test('error copy lists the supported categories', () => {
@@ -81,7 +84,13 @@ test('classifies file types for storage metadata', () => {
   assert.equal(classifyFileType('video/mp4'), 'video')
   assert.equal(classifyFileType('audio/mpeg'), 'audio')
   assert.equal(classifyFileType('audio/mpeg', 'voice'), 'voice')
-  assert.equal(classifyFileType('application/pdf'), 'file')
+  assert.equal(classifyFileType('application/pdf'), 'document')
+  assert.equal(classifyFileType('application/vnd.openxmlformats-officedocument.wordprocessingml.document'), 'document')
+  assert.equal(classifyFileType('application/octet-stream', 'file', 'report.docx'), 'document')
+  assert.equal(classifyFileType('application/octet-stream', 'file', 'photo.gif'), 'sticker')
+  assert.equal(classifyFileType('application/octet-stream', 'file', 'song.mp3'), 'audio')
+  assert.equal(classifyFileType('application/octet-stream', 'file', 'clip.mp4'), 'video')
+  assert.equal(classifyFileType('application/octet-stream', 'file', 'notes.txt'), 'document')
 })
 
 test('selects safe browser previews for media and common documents', () => {

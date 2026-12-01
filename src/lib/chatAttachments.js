@@ -19,7 +19,7 @@ const ALLOWED_EXTENSIONS = new Set([
   'jpg', 'jpeg', 'png', 'gif', 'webp',
   'mp4', 'mov', 'avi',
   'mp3', 'wav', 'aac',
-  'pdf', 'doc', 'docx', 'xls', 'xlsx',
+  'pdf', 'doc', 'docx', 'xls', 'xlsx', 'txt',
 ])
 const GENERIC_MIME = new Set(['', 'application/octet-stream', 'application/zip', 'application/x-zip-compressed'])
 
@@ -38,11 +38,11 @@ export const ATTACHMENT_ACCEPT = [
   '.jpg', '.jpeg', '.png', '.gif', '.webp',
   '.mp4', '.mov', '.avi',
   '.mp3', '.wav', '.aac',
-  '.pdf', '.doc', '.docx', '.xls', '.xlsx',
+  '.pdf', '.doc', '.docx', '.xls', '.xlsx', '.txt',
 ].join(',')
 
 export const UNSUPPORTED_FILE_MESSAGE =
-  'This file type is not supported. Send images (JPG, PNG, GIF, WebP), videos (MP4, MOV, AVI), audio (MP3, WAV, AAC), PDFs, or Word/Excel documents.'
+  'This file type is not supported. Send images (JPG, PNG, GIF, WebP), videos (MP4, MOV, AVI), audio (MP3, WAV, AAC), text files, PDFs, or Word/Excel documents.'
 
 export function fileExtension(name) {
   const match = /\.([a-z0-9]+)$/i.exec(String(name || ''))
@@ -57,12 +57,20 @@ export function isSupportedFile(file) {
   return false
 }
 
-export function classifyFileType(mimeType, fallback = 'file') {
+export function classifyFileType(mimeType, fallback = 'file', fileName = '') {
   const mime = String(mimeType || '').toLowerCase()
   if (mime === 'image/gif') return 'sticker'
   if (mime.startsWith('image/')) return 'image'
   if (mime.startsWith('video/')) return 'video'
   if (mime.startsWith('audio/')) return fallback === 'voice' ? 'voice' : 'audio'
+  if (ALLOWED_EXTRA_MIME.has(mime)) return 'document'
+  if (GENERIC_MIME.has(mime)) {
+    const extension = fileExtension(fileName)
+    if (['jpg', 'jpeg', 'png', 'gif', 'webp'].includes(extension)) return extension === 'gif' ? 'sticker' : 'image'
+    if (['mp4', 'mov', 'avi'].includes(extension)) return 'video'
+    if (['mp3', 'wav', 'aac'].includes(extension)) return fallback === 'voice' ? 'voice' : 'audio'
+    if (['pdf', 'doc', 'docx', 'xls', 'xlsx', 'txt'].includes(extension)) return 'document'
+  }
   return 'file'
 }
 

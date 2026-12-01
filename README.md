@@ -73,6 +73,37 @@ try {
 
 The dry run reports missing variable names only. The sync command updates existing Production-only variables, creates missing ones, then removes the legacy public secret variables. It fails rather than changing variables currently shared with Preview or Development, so adjust those target scopes in Vercel first if prompted.
 
+## Safe Production deploy
+
+Vercel deploys the app and the `api/` serverless functions; Supabase remains the
+database host. After the Vercel project is linked and its Production environment
+variables are configured, use the Windows PowerShell runner:
+
+```powershell
+.\scripts\deploy-production.ps1 -Plan
+.\scripts\deploy-production.ps1
+```
+
+The runner checks for a clean worktree, excludes `.env*` from the Vercel upload,
+runs lint and tests, then deploys using the environment variables already stored
+in Vercel. It does not sync or print environment values.
+It requires the Vercel CLI to be installed, authenticated, and linked to the
+intended project. For migrations, install and authenticate Supabase CLI v3 as
+well; the runner uses the explicitly supplied remote project ref.
+
+For an existing Supabase project, opt in to pending, versioned migrations with
+an explicit project ref:
+
+```powershell
+.\scripts\deploy-production.ps1 -SupabaseProjectRef "your-project-ref" -ApplyMigrations
+```
+
+The runner shows `supabase db push --dry-run` first, requires confirmation of a
+current backup and the target project ref, applies only the migrations recorded
+as pending by Supabase CLI, then checks the remote migration plan again before
+deploying. It never applies `docs/supabase-schema.sql` to an existing database.
+Review the migration plan and take a recoverable backup before confirming.
+
 ## Development
 
 You need Node.js and npm.

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { linkAppwriteIdentity } from '../server/appwriteIdentity.js'
 import { createDatabasePool, withAuthenticatedDatabaseTransaction } from '../server/appwriteDatabase.js'
 import appwriteSessionHandler from '../api/auth/appwrite-session.js'
-import appwriteProfileHandler from '../api/data/profile.js'
+import appwriteProfileHandler from '../server/data/profile.js'
 
 function createAdmin({ members = [], users = [], links = [], insertError = null } = {}) {
   const state = { members, users, links, insertError, memberLookups: 0 }

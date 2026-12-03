@@ -1,10 +1,12 @@
 import { createClient } from '@supabase/supabase-js'
-import { MaintenanceError, runRlsPolicyMaintenance } from '../../server/rlsPolicyMaintenance.js'
+import { MaintenanceError, runRlsPolicyMaintenance } from '../rlsPolicyMaintenance.js'
 
 // Admin-only: runs the atomic RLS policy refresh (drop + recreate every policy
 // inside one transaction). Mirrors the strongest admin checks used by
 // /api/admin/session: a Supabase Bearer token, an aal2 (MFA) session and the
 // admin role, all verified server-side with the service-role key.
+//
+// Reached through the consolidated /api/admin/[...path] router.
 function send(res, status, body) {
   res.setHeader('Cache-Control', 'no-store')
   res.setHeader('Content-Type', 'application/json; charset=utf-8')

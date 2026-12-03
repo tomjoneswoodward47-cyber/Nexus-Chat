@@ -1,7 +1,8 @@
 import { createClient } from '@supabase/supabase-js'
-import { IdentityLinkError, linkAppwriteIdentity, verifyAppwriteSession } from '../../server/appwriteIdentity.js'
-import { createDatabasePool, withAuthenticatedDatabaseTransaction } from '../../server/appwriteDatabase.js'
+import { IdentityLinkError, linkAppwriteIdentity, verifyAppwriteSession } from '../appwriteIdentity.js'
+import { createDatabasePool, withAuthenticatedDatabaseTransaction } from '../appwriteDatabase.js'
 
+// Reached through the consolidated /api/data/[...path] router.
 function send(res, status, body) {
   res.setHeader('Cache-Control', 'no-store')
   res.setHeader('Content-Type', 'application/json; charset=utf-8')

@@ -114,7 +114,7 @@ test('the gate fails closed when the signing secret is not configured', async ()
 })
 
 test('the admin session endpoint and route guards exist in the app', () => {
-  const endpoint = fs.readFileSync(new URL('../api/admin/session.js', import.meta.url), 'utf8')
+  const endpoint = fs.readFileSync(new URL('../server/admin/session.js', import.meta.url), 'utf8')
   assert.match(endpoint, /admin\.auth\.getUser\(token\)/)
   assert.match(endpoint, /admin\.auth\.getClaims\(token\)/)
   assert.match(endpoint, /claims\.aal !== 'aal2'/)

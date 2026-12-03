@@ -1,5 +1,6 @@
-import { authenticateGatewayRequest, dispatchUserData, GatewayError, IdentityLinkError } from '../../server/appwriteGateway.js'
+import { authenticateGatewayRequest, dispatchUserData, GatewayError, IdentityLinkError } from '../appwriteGateway.js'
 
+// Reached through the consolidated /api/data/[...path] router.
 function send(res, status, body) {
   res.setHeader('Cache-Control', 'no-store')
   res.setHeader('Content-Type', 'application/json; charset=utf-8')

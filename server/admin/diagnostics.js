@@ -1,6 +1,8 @@
 import { createClient } from '@supabase/supabase-js'
 
 // Admin-only: reports which Vercel server settings are present. Never returns values.
+//
+// Reached through the consolidated /api/admin/[...path] router.
 const KEYS = [
   { service: 'Supabase', key: 'SUPABASE_URL' },
   { service: 'Supabase', key: 'SUPABASE_ANON_KEY' },

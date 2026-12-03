@@ -4,12 +4,14 @@ import {
   adminSessionClearedCookie,
   adminSessionSetCookie,
   createAdminSessionToken,
-} from '../../server/adminSession.js'
+} from '../adminSession.js'
 
 // Issues the signed HttpOnly cookie that middleware.js requires for /admin*
 // requests. The browser session itself lives in localStorage, which Edge
 // Middleware cannot read, so an admin proves the role here once and the server
 // gate then trusts only the cookie it signed.
+//
+// Reached through the consolidated /api/admin/[...path] router.
 function send(res, status, body) {
   res.setHeader('Cache-Control', 'no-store')
   res.setHeader('Content-Type', 'application/json; charset=utf-8')

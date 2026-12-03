@@ -203,7 +203,7 @@ test('the maintenance connection URL is validated before any connection is opene
 })
 
 test('the admin maintenance endpoint keeps its privileged guards', () => {
-  const endpoint = fs.readFileSync(path.join(root, 'api', 'admin', 'maintenance.js'), 'utf8')
+  const endpoint = fs.readFileSync(path.join(root, 'server', 'admin', 'maintenance.js'), 'utf8')
   assert.match(endpoint, /req\.method !== 'POST'/)
   assert.match(endpoint, /admin\.auth\.getUser\(/)
   assert.match(endpoint, /admin\.auth\.getClaims\(/)

@@ -1,6 +1,7 @@
 import { createClient } from '@supabase/supabase-js'
-import { isFileScanConfigured, scanFileBuffer, unavailableScan } from '../../server/fileScan.js'
+import { isFileScanConfigured, scanFileBuffer, unavailableScan } from '../fileScan.js'
 
+// Reached through the consolidated /api/data/[...path] router.
 function send(res, status, body) {
   res.setHeader('Cache-Control', 'no-store')
   res.setHeader('Content-Type', 'application/json; charset=utf-8')

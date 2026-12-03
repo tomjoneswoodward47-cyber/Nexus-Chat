@@ -1,13 +1,13 @@
 # Internal pre-release validation
 
-**Run date:** 2026-10-21  
+**Run date:** 2026-12-02  
 **Decision:** Not approved for full production rollout. Automated checks pass, but device installation and live reviewer-account testing require physical/supported devices, a live Supabase project, and test accounts that are not available in this workspace.
 
 ## Results
 
 | Area | Result | Evidence and limits |
 | --- | --- | --- |
-| Automated regression tests | **PASS** | `node --test tests/*.test.mjs`: 203 passed, 0 failed. Includes encryption failure cases, Appwrite gateway rejection, message persistence guards, TOTP enrollment/challenge/session checks, admin-route authorization, Resend notification authorization/templates/idempotency, Twilio recipient/consent/template checks, and schema checks. |
+| Automated regression tests | **PASS** | `node --test tests/*.test.mjs`: 402 passed, 0 failed. Includes encryption failure cases, Appwrite gateway rejection, message persistence guards, TOTP enrollment/challenge/session checks, admin-route authorization, Resend notification authorization/templates/idempotency, Twilio recipient/consent/template checks, and schema checks. |
 | Production web build | **PASS** | `npm run build` completed. Vite reported an existing chunk-size warning for a bundle larger than 1 MB. |
 | Android package build | **PASS** | `npx cap copy android` and `android\\gradlew.bat assembleDebug --no-daemon` succeeded after the email-notification changes. Output: `android/app/build/outputs/apk/debug/app-debug.apk`. This verifies compilation/package creation, not installation or runtime behavior on a device. |
 | iOS simulator smoke test | **FAILED; LOCAL WORKFLOW FIX, RERUN BLOCKED** | GitHub Actions run [39541860846](https://github.com/elonmuskite-sudo/welcome-hub/actions/runs/39541860846) failed at the simulator-app build: `AppDelegate.swift` could not resolve the `Capacitor` module, and install/launch was skipped. The workflow built `App.xcodeproj` directly instead of the CocoaPods-generated `App.xcworkspace`; the workspace-target correction is local. GitHub branch creation returned 404, so the correction has not been published and no rerun was started. Simulator coverage does not replace physical-device or full OS-version-matrix testing. |
@@ -16,9 +16,9 @@
 | Resend email notifications | **IMPLEMENTED; NOT RUN LIVE** | Existing verification codes continue through Resend. Successful password/email-code sign-ins trigger a server-verified security alert to the confirmed account address; Supabase admin alerts require AAL2. Supabase identity-review status emails use the reviewed account’s verified address, are idempotent, and have an explicit retry control after delivery failure. The Appwrite gateway supports member sign-in alerts, but privileged admin alerts and identity-review actions fail closed until provider-specific MFA is implemented. Automated authorization, recipient-fixing, template escaping, and delivery request tests pass. A live Resend account/domain and production secrets are required to verify delivery and rendering. |
 | SMS delivery and rendering | **IMPLEMENTED LOCALLY; NOT CONFIGURED OR LIVE-TESTED** | The app now supports optional E.164 phone verification through Supabase Auth, explicit transactional SMS opt-in, and server-side Twilio delivery of sign-in alerts and identity-review status. Email sign-in remains unchanged. Twilio secrets, Supabase Auth's SMS provider, sender/country compliance, deployment, controlled test numbers, carrier delivery, and device rendering are not available here. See [sms-setup.md](./sms-setup.md). |
 | Mandatory encrypted text messaging | **PASS IN AUTOMATED TESTS** | The client refuses to disable E2EE and fails closed when key provisioning, recipient-key lookup, key validation, or encryption fails. Persistence and the Appwrite gateway reject plaintext or malformed protected-message envelopes; the canonical Supabase schema and migration enforce the envelope shape for new writes. Historical plaintext messages remain readable. |
-| Migration validation | **PASS, DRY RUN ONLY** | `npm run db:setup:dry` validated all 31 checked-in migrations without connecting to or changing a database. The production Supabase project was not modified. |
+| Migration validation | **PASS, DRY RUN ONLY** | `npm run db:setup:dry` validated all 47 checked-in migrations without connecting to or changing a database. The production Supabase project was not modified. |
 
-**Test-runner note:** There is no `npm test` script. The repository test suite is run explicitly with `node --test tests/*.test.mjs`; unscoped `node --test` also discovers the root `test-npm.js` helper, which fails because it uses CommonJS `require` in this ESM package.
+**Test-runner note:** There is no `npm test` script. The repository test suite is run explicitly with `node --test tests/*.test.mjs`.
 
 ## Defect addressed
 

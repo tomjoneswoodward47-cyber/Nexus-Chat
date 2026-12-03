@@ -45,6 +45,11 @@
 --           the two-label enum directly and is unaffected. Guard that create
 --           type (or retire the superseded file) before treating the full set
 --           as from-scratch reproducible.
+-- Retired   the abandoned Drizzle model (drizzle/ + drizzle.config.ts) and the
+--           orphaned support subsystem that depended on it — the support-bot
+--           Edge Function, the empty HelpPanel stub, and the dead
+--           support_requests / conversations / sender_kind definitions. None of
+--           these ever reached production; this file remains the only schema.
 -- ===========================================================================
 
 insert into storage.buckets (id, name, public) values ('chat-files','chat-files', false), ('identity-docs','identity-docs', false) on conflict do nothing;

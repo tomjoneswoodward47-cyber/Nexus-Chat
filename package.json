@@ -108,8 +108,6 @@
     "@types/react-dom": "^18.3.0",
     "@vitejs/plugin-react": "^6.0.0",
     "autoprefixer": "^10.4.16",
-    "drizzle-kit": "0.x",
-    "drizzle-orm": "0.x",
     "eslint": "^8.57.0",
     "eslint-plugin-react": "^7.37.5",
     "eslint-plugin-react-hooks": "^5.1.0-rc.0",

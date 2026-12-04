@@ -29,6 +29,14 @@ function cameraLabel(call) {
   return call.localVideo ? 'Turn off camera' : 'Turn on camera'
 }
 
+// The device the remote voice is currently coming out of. The user's preference
+// moves even where the browser cannot switch outputs, so the label falls back to
+// the picked route and only reports "System default" when routing is unavailable.
+function audioOutputLabel(call) {
+  if (call.audioOutput?.label) return call.audioOutput.label
+  return call.speakerphone ? 'Loudspeaker' : 'Earpiece'
+}
+
 // React cannot set `srcObject` as a prop, so the stream is attached imperatively.
 // `muted` keeps the browser from opening a second audio path: remote audio always
 // plays through the provider-owned <audio> element, and the local preview is the
@@ -133,6 +141,13 @@ export default function VoiceCallOverlay() {
           className={`flex flex-col items-center gap-1 ${call.speakerphone ? 'bg-primary ring-2 ring-primary/50 hover:bg-primary/90' : 'bg-gray-700 hover:bg-gray-600'}`}
         >
           {call.speakerphone ? <Volume2 className="h-5 w-5" /> : <Volume1 className="h-5 w-5" />}
+          {/* Switch affordance: the knob slides to show which output is engaged. */}
+          <span
+            aria-hidden="true"
+            className={`relative inline-flex h-1.5 w-7 items-center rounded-full transition-colors ${call.speakerphone ? 'bg-white/90' : 'bg-black/40'}`}
+          >
+            <span className={`inline-block h-3 w-3 rounded-full bg-white shadow ring-1 ring-black/10 transition-transform ${call.speakerphone ? 'translate-x-3.5' : 'translate-x-0'}`} />
+          </span>
           <span className="text-[10px] leading-none">{call.speakerphone ? 'Loudspeaker' : 'Earpiece'}</span>
         </ControlButton>
       )}
@@ -185,6 +200,22 @@ export default function VoiceCallOverlay() {
       {call.engine === 'native' && (
         <span className="rounded-full bg-black/40 px-2 py-0.5 text-xs uppercase tracking-wide text-gray-200">
           Native
+        </span>
+      )}
+      {/* Live indicator naming the output device the remote voice is playing on. */}
+      {showMute && (
+        <span
+          role="status"
+          aria-live="polite"
+          className="inline-flex items-center gap-1 rounded-full bg-black/40 px-2 py-0.5 text-xs text-gray-200"
+        >
+          {call.speakerphone ? <Volume2 className="h-3 w-3" /> : <Volume1 className="h-3 w-3" />}
+          Output: {audioOutputLabel(call)}
+        </span>
+      )}
+      {showMute && call.muted && (
+        <span role="status" aria-live="polite" className="rounded-full bg-red-600/80 px-2 py-0.5 text-xs text-white">
+          Mic muted
         </span>
       )}
       {inCall && call.remoteMuted && (

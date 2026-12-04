@@ -23,10 +23,11 @@ import {
 import { createNativeTransport, createWebRtcTransport } from './callTransport'
 import { isNativeCallAvailable, nativeCallBridge } from './nativeCallBridge'
 import {
+  applyCallAudioRoute,
+  describeCallAudioRoute,
   isCallAudioRouteAvailable,
   readCallSpeakerPreference,
   resetCallAudioRoute,
-  setCallSpeakerphone,
   writeCallSpeakerPreference,
 } from './callAudioRoute'
 import { CallContext } from './callContextState'
@@ -162,18 +163,22 @@ export function CallProvider({ children }) {
   // the OS session may have been reset underneath us — notably when remote audio
   // first starts flowing, which is when the platform finalises the session.
   const applyAudioRoute = useCallback(async (enabled, { force = false } = {}) => {
-    if (!speakerphoneSupported) return
+    if (!speakerphoneSupported) return null
     const next = Boolean(enabled)
-    if (!force && appliedRouteRef.current === next) return
-    await setCallSpeakerphone(next)
+    if (!force && appliedRouteRef.current === next) return null
+    const audioElement = typeof document !== 'undefined' ? document.getElementById(AUDIO_ELEMENT_ID) : null
+    const output = await applyCallAudioRoute({ enabled: next, audioElement })
     appliedRouteRef.current = next
-  }, [speakerphoneSupported])
+    patchCall({ audioOutput: output })
+    return output
+  }, [patchCall, speakerphoneSupported])
 
   const toggleSpeakerphone = useCallback(async () => {
     const current = callRef.current
     if (!current || current.state === 'ended') return
     const speakerphone = !current.speakerphone
-    await setCallSpeakerphone(speakerphone)
+    const audioElement = typeof document !== 'undefined' ? document.getElementById(AUDIO_ELEMENT_ID) : null
+    const output = await applyCallAudioRoute({ enabled: speakerphone, audioElement })
     if (callRef.current?.id !== current.id || callRef.current.state === 'ended') {
       appliedRouteRef.current = null
       await resetCallAudioRoute()
@@ -182,7 +187,7 @@ export function CallProvider({ children }) {
     // Remember the choice so the next call starts on the same route.
     writeCallSpeakerPreference(speakerphone)
     appliedRouteRef.current = speakerphone
-    patchCall({ speakerphone })
+    patchCall({ speakerphone, audioOutput: output })
   }, [patchCall])
 
   const clearRemoteMedia = useCallback(() => {
@@ -539,6 +544,7 @@ export function CallProvider({ children }) {
       audioRoutePending: speakerphoneSupported,
       muted: false,
       speakerphone,
+      audioOutput: describeCallAudioRoute(speakerphone),
       localVideo: kind === CALL_KINDS.VIDEO,
       remoteVideo: false,
       remoteMuted: false,
@@ -628,6 +634,7 @@ export function CallProvider({ children }) {
       muted: false,
       // Start on the route the user last chose on this device.
       speakerphone: readCallSpeakerPreference(),
+      audioOutput: describeCallAudioRoute(),
       // The camera is only switched on when the call is accepted.
       localVideo: false,
       remoteVideo: kind === CALL_KINDS.VIDEO,

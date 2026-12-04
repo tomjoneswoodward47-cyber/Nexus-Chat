@@ -41,6 +41,8 @@ Nexus Chat is a modern messaging and community experience built with React, Vite
 - ✅ Feed posts are sorted newest-first and paginated in order, so older posts appear on later pages
 - ✅ Post timestamps are accurate with timezone-safe rendering and no minute/hour boundary drift
 - ✅ In-call audio routing is hardened: the route is applied once and re-asserted only when remote media starts, removing session gaps and distortion
+- ✅ Loudspeaker/earpiece routing is unified across devices: native builds use the `CallAudioRoute` Capacitor plugin and browsers use the Audio Output Devices API (`setSinkId`) on the shared remote-audio element, so the same toggle works on Chrome/Edge/Android web; browsers with no switchable output show "System default" instead of hiding the control
+- ✅ A single in-call control bar hosts the mic mute control (distinct red/MicOff muted state) and the loudspeaker/earpiece toggle switch with an `aria-live` indicator naming the currently active output device
 - ✅ Web logo and emblem ship on a fully transparent background (`logo.png`, `logo-192.png`, `logo-mark-128.png` plus the export pack), so they adopt whatever surface hosts them; OS-masked app icons (maskable PWA, iOS/Android app icons, favicon) keep their opaque plates as the platforms require
 - ✅ Near-black backdrop keying in the export pack is de-fringed with premultiplied-alpha recovery, removing the dark halo and colour fringe at the logo edges
 - ✅ Transparent-asset integrity is guarded by `tests/brandAssets.test.mjs`: alpha present, transparent corners, clean composites over white/black/navy, colours preserved, and platform icons still fully opaque

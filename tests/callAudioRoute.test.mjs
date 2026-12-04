@@ -2,15 +2,50 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import {
+  applyCallAudioRoute,
+  describeCallAudioRoute,
   isCallAudioRouteAvailable,
+  isNativeCallAudioRouteAvailable,
+  isWebCallAudioRouteAvailable,
   readCallSpeakerPreference,
   resetCallAudioRoute,
+  resolveCallAudioSink,
   setCallSpeakerphone,
   writeCallSpeakerPreference,
 } from '../src/lib/callAudioRoute.js'
 
 function sourceOf(relativePath) {
   return readFileSync(new URL(relativePath, import.meta.url), 'utf8')
+}
+
+// Installs the browser Audio Output Devices API (HTMLMediaElement.setSinkId plus
+// enumerateDevices) and a remote-audio element, returning handles for assertions
+// and a restore() that puts the test-runner globals back exactly as they were.
+function installFakeWebAudio(outputs) {
+  const sinks = []
+  class FakeMediaElement {
+    constructor() { this.sinkId = '' }
+    setSinkId(id) { sinks.push(id); this.sinkId = id; return Promise.resolve() }
+  }
+  const element = new FakeMediaElement()
+  const navigatorDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  globalThis.HTMLMediaElement = FakeMediaElement
+  Object.defineProperty(globalThis, 'navigator', {
+    value: { mediaDevices: { enumerateDevices: async () => outputs } },
+    configurable: true,
+    writable: true,
+  })
+  globalThis.document = { getElementById: () => element }
+  return {
+    element,
+    sinks,
+    restore() {
+      if (globalThis.HTMLMediaElement === FakeMediaElement) delete globalThis.HTMLMediaElement
+      delete globalThis.document
+      if (navigatorDescriptor) Object.defineProperty(globalThis, 'navigator', navigatorDescriptor)
+      else delete globalThis.navigator
+    },
+  }
 }
 
 test('speakerphone routing delegates to the native plugin', async () => {
@@ -103,4 +138,107 @@ test('the call context applies the route once and re-asserts it when media start
   // full scale so loudspeaker and earpiece stay level-matched with no gaps.
   assert.ok(/<audio id=\{AUDIO_ELEMENT_ID\} autoPlay \/>/.test(context))
   assert.ok(context.includes('audio.volume = 1'))
+})
+
+// ------------------------------------------------------------ browser routing
+
+// Installs the fake browser audio stack with no native plugin present and
+// restores every global afterwards, so each test starts from a clean slate.
+async function withWebAudio(outputs, fn) {
+  delete globalThis.Capacitor
+  const fake = installFakeWebAudio(outputs)
+  try {
+    return await fn(fake)
+  } finally {
+    fake.restore()
+  }
+}
+
+test('browser routing switches the remote-audio sink through setSinkId', async () => {
+  await withWebAudio([
+    { kind: 'audiooutput', deviceId: 'spk-1', label: 'Speaker' },
+    { kind: 'audiooutput', deviceId: 'ear-1', label: 'Earpiece' },
+    { kind: 'audioinput', deviceId: 'mic-1', label: 'Microphone' },
+  ], async (fake) => {
+    assert.equal(isNativeCallAudioRouteAvailable(), false)
+    assert.equal(isWebCallAudioRouteAvailable(), true)
+    assert.equal(isCallAudioRouteAvailable(), true)
+
+    const loud = await applyCallAudioRoute({ enabled: true })
+    assert.equal(loud.mode, 'web')
+    assert.equal(loud.matched, true)
+    assert.equal(loud.active, true)
+    assert.equal(loud.label, 'Loudspeaker')
+
+    const ear = await applyCallAudioRoute({ enabled: false })
+    assert.equal(ear.active, false)
+    assert.equal(ear.label, 'Earpiece')
+
+    assert.deepEqual(fake.sinks, ['spk-1', 'ear-1'])
+  })
+})
+
+test('browser routing reports "System default" when no output device matches', async () => {
+  await withWebAudio([{ kind: 'audiooutput', deviceId: 'default', label: 'Default' }], async (fake) => {
+    const result = await applyCallAudioRoute({ enabled: true })
+    assert.equal(result.mode, 'web')
+    assert.equal(result.matched, false)
+    assert.equal(result.active, false)
+    assert.equal(result.label, 'System default')
+    // The system default sink is still selected explicitly.
+    assert.deepEqual(fake.sinks, [''])
+  })
+})
+
+test('the sink resolver only ever considers audio output devices', async () => {
+  await withWebAudio([
+    { kind: 'audioinput', deviceId: 'mic-1', label: 'Speaker Microphone' },
+    { kind: 'audiooutput', deviceId: 'spk-2', label: 'Speaker' },
+  ], async () => {
+    const sink = await resolveCallAudioSink(true)
+    assert.equal(sink.matched, true)
+    assert.equal(sink.sinkId, 'spk-2')
+  })
+})
+
+test('resetting the web route returns the sink to the system default', async () => {
+  await withWebAudio([{ kind: 'audiooutput', deviceId: 'spk-1', label: 'Speaker' }], async (fake) => {
+    await applyCallAudioRoute({ enabled: true })
+    await resetCallAudioRoute()
+    assert.equal(fake.sinks.at(-1), '')
+  })
+})
+
+test('describeCallAudioRoute names the routing mode and route', async () => {
+  // Unsupported in the bare runner: no Capacitor plugin and no HTMLMediaElement.
+  assert.deepEqual(describeCallAudioRoute(false), {
+    mode: 'unsupported', active: false, matched: false, label: 'System default',
+  })
+
+  await withWebAudio([{ kind: 'audiooutput', deviceId: 'spk-1', label: 'Speaker' }], () => {
+    const described = describeCallAudioRoute(true)
+    assert.equal(described.mode, 'web')
+    assert.equal(described.active, true)
+    assert.equal(described.label, 'Loudspeaker')
+  })
+})
+
+test('the unified route helper dispatches native and web without a device gap', () => {
+  const source = sourceOf('../src/lib/callAudioRoute.js')
+  // Availability is the union of the two mechanisms.
+  assert.ok(source.includes('isNativeCallAudioRouteAvailable() || isWebCallAudioRouteAvailable()'))
+  // One apply path drives the plugin on native and setSinkId on the web.
+  assert.ok(source.includes('if (isNativeCallAudioRouteAvailable())'))
+  assert.ok(source.includes('await setCallSpeakerphone(next)'))
+  assert.ok(source.includes('await element.setSinkId(sink.sinkId)'))
+  assert.ok(source.includes("'System default'"))
+})
+
+test('the call context routes through the unified helper and stores the active output', () => {
+  const context = sourceOf('../src/lib/CallContext.jsx')
+  assert.ok(context.includes('applyCallAudioRoute({ enabled: next, audioElement })'))
+  assert.ok(context.includes('describeCallAudioRoute(speakerphone)'))
+  assert.ok(context.includes('patchCall({ speakerphone, audioOutput: output })'))
+  // No native-only call survives in the provider, so the web build is not short-circuited.
+  assert.ok(!context.includes('setCallSpeakerphone'))
 })

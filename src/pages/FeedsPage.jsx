@@ -49,7 +49,7 @@ import {
 import { FEED_COMMENT_MAX_LENGTH, FEED_POST_MAX_LENGTH } from '../lib/feedContent'
 import { appendSamplePost, loadSampleHistory, writeSampleHistory } from '../lib/sampleFeedHistory'
 import { DEFAULT_FEED_TIMEFRAME, FEED_TIMEFRAMES, filterFeedsByTimeframe } from '../lib/feedTimeframe'
-import { FEED_PAGE_SIZE, clampPageIndex, paginateFeeds } from '../lib/feedPagination'
+import { FEED_PAGE_SIZE, clampPageIndex, paginateFeeds, sortFeedsByDateDesc } from '../lib/feedPagination'
 import { useMediaUrl } from '../hooks/useMediaUrl'
 
 const MEDIA_ACCEPT = 'image/jpeg,image/png,image/gif,image/webp,video/mp4,video/quicktime,video/x-msvideo,.jpg,.jpeg,.png,.gif,.webp,.mp4,.mov,.avi'
@@ -244,11 +244,12 @@ export default function FeedsPage() {
     setCopiedStatus(false)
   }, [activeShareFeedId])
 
-  // Posts visible under the current timeframe filter. Recomputed when posts,
-  // the timeframe selection, or the shared clock change. The list is already in
-  // descending chronological order, so page 0 holds the newest posts.
+  // Posts visible under the current timeframe filter. Sorted newest-first by
+  // creation date, then filtered, so the ordering is guaranteed regardless of
+  // the source. Recomputed when posts, the timeframe, or the shared clock
+  // change. Page 0 therefore always holds the newest posts.
   const visibleFeeds = useMemo(
-    () => filterFeedsByTimeframe(feeds, timeframe, now),
+    () => filterFeedsByTimeframe(sortFeedsByDateDesc(feeds), timeframe, now),
     [feeds, timeframe, now],
   )
 

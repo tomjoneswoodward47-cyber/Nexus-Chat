@@ -6,6 +6,7 @@ import {
   FEED_PAGE_SIZE_MIN,
   clampPageIndex,
   paginateFeeds,
+  sortFeedsByDateDesc,
 } from '../src/lib/feedPagination.js'
 
 const post = (id) => ({ id })
@@ -74,4 +75,42 @@ test('the same feed paginates identically regardless of viewport (consistency)',
   assert.equal(a.pageSize, b.pageSize)
   assert.deepEqual(a.pageItems, b.pageItems)
   assert.equal(a.pageItems.length, FEED_PAGE_SIZE)
+})
+
+test('posts are ordered newest-first by creation date, whatever the input order', () => {
+  const at = (iso) => ({ id: iso, createdAt: iso })
+  const chronological = [
+    at('2024-01-23T00:00:00.000Z'),
+    at('2025-06-01T12:00:00.000Z'),
+    at('2026-12-04T09:30:00.000Z'),
+  ]
+  // Shuffled input still resolves to descending date order.
+  const sorted = sortFeedsByDateDesc([chronological[1], chronological[2], chronological[0]])
+  assert.deepEqual(sorted.map((p) => p.createdAt), [
+    '2026-12-04T09:30:00.000Z',
+    '2025-06-01T12:00:00.000Z',
+    '2024-01-23T00:00:00.000Z',
+  ])
+})
+
+test('sorting is stable and tolerant of missing timestamps', () => {
+  const same = '2026-01-01T00:00:00.000Z'
+  const input = [
+    { id: 'a', createdAt: same },
+    { id: 'no-date' },
+    { id: 'b', createdAt: same },
+    { id: 'bad', createdAt: 'not-a-date' },
+  ]
+  const sorted = sortFeedsByDateDesc(input)
+  // Equal timestamps keep their original relative order (stable), and posts
+  // without a usable timestamp sink to the end.
+  assert.deepEqual(sorted.map((p) => p.id), ['a', 'b', 'no-date', 'bad'])
+  // The source list is never mutated.
+  assert.deepEqual(input.map((p) => p.id), ['a', 'no-date', 'b', 'bad'])
+})
+
+test('sorting degrades gracefully for non-array input', () => {
+  assert.deepEqual(sortFeedsByDateDesc(null), [])
+  assert.deepEqual(sortFeedsByDateDesc(undefined), [])
+  assert.deepEqual(sortFeedsByDateDesc('nope'), [])
 })

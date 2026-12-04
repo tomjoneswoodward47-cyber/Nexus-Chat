@@ -27,7 +27,10 @@ if (!metadata.width || !metadata.height) {
 
 // Background removal: the provided master sits on a near-black backdrop. Key out
 // dark pixels by luminance with a soft edge so the cyan/magenta glow keeps a
-// believable fade instead of a hard cut.
+// believable fade instead of a hard cut. The glow is composited onto black, so
+// a partly transparent pixel is stored premultiplied; un-multiplying it recovers
+// the straight colour and stops the raw key from leaving a dark halo (a colour
+// fringe) around the artwork on light surfaces.
 function removeDarkBackground(buffer) {
   return sharp(buffer)
     .ensureAlpha()
@@ -37,6 +40,9 @@ function removeDarkBackground(buffer) {
       const { width, height } = info;
       const keyLow = 28; // fully transparent below this luminance
       const keyHigh = 80; // fully opaque above this luminance
+      // Cap the recovery so near-transparent noise pixels cannot bloom into a
+      // bright halo of their own.
+      const maxRecovery = 8;
       for (let i = 0; i < data.length; i += 4) {
         const r = data[i];
         const g = data[i + 1];
@@ -45,7 +51,16 @@ function removeDarkBackground(buffer) {
         let alpha = 255;
         if (luma <= keyLow) alpha = 0;
         else if (luma < keyHigh) alpha = Math.round(((luma - keyLow) / (keyHigh - keyLow)) * 255);
-        data[i + 3] = Math.min(data[i + 3], alpha);
+        alpha = Math.min(data[i + 3], alpha);
+        if (alpha === 0) {
+          data[i + 3] = 0;
+          continue;
+        }
+        const scale = Math.min(255 / alpha, maxRecovery);
+        data[i] = Math.min(255, Math.round(r * scale));
+        data[i + 1] = Math.min(255, Math.round(g * scale));
+        data[i + 2] = Math.min(255, Math.round(b * scale));
+        data[i + 3] = alpha;
       }
       return sharp(data, { raw: { width, height, channels: 4 } }).png().toBuffer();
     });

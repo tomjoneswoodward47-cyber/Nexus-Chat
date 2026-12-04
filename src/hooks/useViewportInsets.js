@@ -99,7 +99,9 @@ export function useViewportInsets() {
     write()
 
     viewport?.addEventListener('resize', schedule)
-    viewport?.addEventListener('scroll', schedule)
+    // Passive: this handler only reads layout and schedules a frame, so it must
+    // never block scrolling on the main thread.
+    viewport?.addEventListener('scroll', schedule, { passive: true })
     window.addEventListener('resize', schedule)
     window.addEventListener('orientationchange', schedule)
 
@@ -107,7 +109,7 @@ export function useViewportInsets() {
       if (frame) window.cancelAnimationFrame(frame)
       observer?.disconnect()
       viewport?.removeEventListener('resize', schedule)
-      viewport?.removeEventListener('scroll', schedule)
+      viewport?.removeEventListener('scroll', schedule, { passive: true })
       window.removeEventListener('resize', schedule)
       window.removeEventListener('orientationchange', schedule)
       root.classList.remove('keyboard-open')

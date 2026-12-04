@@ -162,10 +162,10 @@ async function generateWebAssets(mark) {
   await write('logo-mark-128.png', await tile(mark, { size: 128, content: 1, plate: null }))
 
   // Manifest / notification fallback icons. Not masked by any platform, so the
-  // mark runs large and the plate carries the rounded corners these icons are
-  // displayed inside (browser tab, notification avatar, in-app badge).
-  await write('logo.png', await tile(mark, { size: 512, content: 0.8, radius: ROUND }))
-  await write('logo-192.png', await tile(mark, { size: 192, content: 0.8, radius: ROUND }))
+  // mark runs large on a transparent tile and adopts whatever surface the
+  // consumer paints behind it (browser tab, notification avatar, in-app badge).
+  await write('logo.png', await tile(mark, { size: 512, content: 0.8, plate: null }))
+  await write('logo-192.png', await tile(mark, { size: 192, content: 0.8, plate: null }))
 
   // Maskable icon: Android may crop to a circle covering 80% of the tile, so the
   // plate stays a full square and the OS applies the mask itself.

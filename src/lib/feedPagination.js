@@ -10,6 +10,22 @@ export const FEED_PAGE_SIZE = 8
 export const FEED_PAGE_SIZE_MIN = 7
 export const FEED_PAGE_SIZE_MAX = 10
 
+// Orders posts newest-first by their created timestamp. The live feed already
+// arrives in this order, but sorting here makes the property explicit and keeps
+// the feed correct no matter the source (live rows, samples, or a mixed list).
+// A stable sort is used, so posts sharing a timestamp — and posts with an
+// unparseable timestamp, which sink to the end — keep their existing order.
+export function sortFeedsByDateDesc(feeds) {
+  const list = Array.isArray(feeds) ? [...feeds] : []
+  return list.sort((a, b) => {
+    const aAt = new Date(a?.createdAt).getTime()
+    const bAt = new Date(b?.createdAt).getTime()
+    const aValue = Number.isFinite(aAt) ? aAt : Number.NEGATIVE_INFINITY
+    const bValue = Number.isFinite(bAt) ? bAt : Number.NEGATIVE_INFINITY
+    return bValue - aValue
+  })
+}
+
 // Clamps a page index into [0, pageCount - 1]. A list with no pages (an empty
 // feed) resolves to 0 rather than a negative index.
 export function clampPageIndex(index, pageCount) {

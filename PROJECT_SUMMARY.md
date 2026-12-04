@@ -41,6 +41,11 @@ Nexus Chat is a modern messaging and community experience built with React, Vite
 - ✅ Feed posts are sorted newest-first and paginated in order, so older posts appear on later pages
 - ✅ Post timestamps are accurate with timezone-safe rendering and no minute/hour boundary drift
 - ✅ In-call audio routing is hardened: the route is applied once and re-asserted only when remote media starts, removing session gaps and distortion
+- ✅ Web logo and emblem ship on a fully transparent background (`logo.png`, `logo-192.png`, `logo-mark-128.png` plus the export pack), so they adopt whatever surface hosts them; OS-masked app icons (maskable PWA, iOS/Android app icons, favicon) keep their opaque plates as the platforms require
+- ✅ Near-black backdrop keying in the export pack is de-fringed with premultiplied-alpha recovery, removing the dark halo and colour fringe at the logo edges
+- ✅ Transparent-asset integrity is guarded by `tests/brandAssets.test.mjs`: alpha present, transparent corners, clean composites over white/black/navy, colours preserved, and platform icons still fully opaque
+- ✅ Feed posts are explicitly sorted newest-first by creation date at render time (`sortFeedsByDateDesc`), so ordering is descending regardless of the input order and pages slice the sorted list in order
+- ✅ The chat shell's `visualViewport` scroll listener is registered passive, so it can never block the main thread while scrolling
 
 ## Main Experience Areas
 - Landing and auth: [src/pages/AuthLanding.jsx](src/pages/AuthLanding.jsx), [src/pages/Login.jsx](src/pages/Login.jsx), [src/pages/Register.jsx](src/pages/Register.jsx), [src/pages/ForgotPassword.jsx](src/pages/ForgotPassword.jsx), [src/pages/ResetPassword.jsx](src/pages/ResetPassword.jsx), [src/components/AuthShell.jsx](src/components/AuthShell.jsx)

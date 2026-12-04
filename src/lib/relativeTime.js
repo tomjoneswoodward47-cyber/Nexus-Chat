@@ -26,7 +26,7 @@ export function formatTimeAgo(dateString, now = Date.now()) {
   const diff = Math.max(0, now - time)
   if (diff < 45000) return 'Just now'
 
-  const minutes = Math.round(diff / MINUTE)
+  const minutes = Math.floor(diff / MINUTE)
   if (minutes < 60) return `${plural(minutes, 'minute')} ago`
 
   const hours = Math.floor(diff / HOUR)

@@ -135,6 +135,10 @@ export function CallProvider({ children }) {
   const reconnectTimerRef = useRef(null)
   const giveUpTimerRef = useRef(null)
   const engineFailuresRef = useRef(0)
+  // The audio route currently applied to the platform session (true = speaker,
+  // false = earpiece, null = none). Used to skip redundant native calls, which
+  // would otherwise deactivate/reactivate the audio session and cause dropouts.
+  const appliedRouteRef = useRef(null)
 
   userIdRef.current = userId
   const videoSupported = useMemo(() => isWebRtcSupported() || isNativeCallAvailable(), [])
@@ -152,17 +156,32 @@ export function CallProvider({ children }) {
     setCall(callRef.current)
   }, [])
 
+  // Applies the call audio route to the platform session. Redundant calls are
+  // skipped: re-configuring the audio session while audio is live deactivates
+  // and reactivates it, which causes dropouts and distortion. Pass `force` when
+  // the OS session may have been reset underneath us — notably when remote audio
+  // first starts flowing, which is when the platform finalises the session.
+  const applyAudioRoute = useCallback(async (enabled, { force = false } = {}) => {
+    if (!speakerphoneSupported) return
+    const next = Boolean(enabled)
+    if (!force && appliedRouteRef.current === next) return
+    await setCallSpeakerphone(next)
+    appliedRouteRef.current = next
+  }, [speakerphoneSupported])
+
   const toggleSpeakerphone = useCallback(async () => {
     const current = callRef.current
     if (!current || current.state === 'ended') return
     const speakerphone = !current.speakerphone
     await setCallSpeakerphone(speakerphone)
     if (callRef.current?.id !== current.id || callRef.current.state === 'ended') {
+      appliedRouteRef.current = null
       await resetCallAudioRoute()
       return
     }
     // Remember the choice so the next call starts on the same route.
     writeCallSpeakerPreference(speakerphone)
+    appliedRouteRef.current = speakerphone
     patchCall({ speakerphone })
   }, [patchCall])
 
@@ -192,6 +211,7 @@ export function CallProvider({ children }) {
 
     transportRef.current?.close?.()
     transportRef.current = null
+    appliedRouteRef.current = null
     resetCallAudioRoute().catch((error) => console.error('Could not restore the call audio route.', error))
     setLocalStream(null)
     clearRemoteMedia()
@@ -328,19 +348,23 @@ export function CallProvider({ children }) {
     }
     if (!stream) return
     const activeCall = callRef.current
-    if (speakerphoneSupported && activeCall && activeCall.state !== 'ended') {
-      setCallSpeakerphone(activeCall.speakerphone === true)
+    // Re-assert the chosen route as remote audio starts: the platform finalises
+    // its audio session here and can reset the route applied at call setup.
+    if (activeCall && activeCall.state !== 'ended') {
+      applyAudioRoute(activeCall.speakerphone === true, { force: true })
         .catch((error) => console.error('Could not apply the selected call audio route.', error))
     }
     if (typeof document !== 'undefined') {
       const audio = document.getElementById(AUDIO_ELEMENT_ID)
       if (audio) {
+        // Keep the output at full scale so loudspeaker and earpiece stay level.
+        audio.volume = 1
         audio.srcObject = stream
         audio.play?.().catch(() => {})
       }
     }
     if (stream.getVideoTracks?.().length) setRemoteStream(stream)
-  }, [patchCall, speakerphoneSupported])
+  }, [applyAudioRoute, patchCall])
 
   // Picks the engine (in-app WebRTC, or the native plugin when the in-app stack
   // is unsupported or has failed twice) and builds the transport. Reused for the
@@ -365,16 +389,19 @@ export function CallProvider({ children }) {
     transportRef.current = transport
     await transport.start()
     const activeCall = callRef.current
-    if (speakerphoneSupported && activeCall?.id === callId && activeCall.state !== 'ended') {
+    // Re-assert the route once the transport is live (the microphone is now
+    // capturing). applyAudioRoute skips this when the route is already correct,
+    // so the audio session is not needlessly reconfigured.
+    if (activeCall?.id === callId && activeCall.state !== 'ended') {
       try {
-        await setCallSpeakerphone(activeCall.speakerphone === true)
+        await applyAudioRoute(activeCall.speakerphone === true)
       } catch (error) {
         console.error('Could not apply the selected call audio route.', error)
       }
     }
     patchCall({ engine: transport.engine })
     return transport
-  }, [handleConnectionState, handleRemoteStream, patchCall, sendCall, speakerphoneSupported])
+  }, [applyAudioRoute, handleConnectionState, handleRemoteStream, patchCall, sendCall])
 
   const noteTransportFailure = useCallback(() => {
     const next = nextEngineAfterFailure({
@@ -525,7 +552,8 @@ export function CallProvider({ children }) {
 
     if (speakerphoneSupported) {
       try {
-        await setCallSpeakerphone(speakerphone)
+        // Force the initial route: this is the first native call of the session.
+        await applyAudioRoute(speakerphone, { force: true })
         if (callRef.current?.id === id && callRef.current.state !== 'ended') {
           patchCall({ audioRoutePending: false, audioRouteError: '' })
         }
@@ -539,6 +567,7 @@ export function CallProvider({ children }) {
         }
       }
       if (callRef.current?.id !== id || callRef.current.state === 'ended') {
+        appliedRouteRef.current = null
         resetCallAudioRoute().catch((error) => console.error('Could not restore the call audio route.', error))
         return
       }
@@ -570,7 +599,7 @@ export function CallProvider({ children }) {
         if (callRef.current?.id === id && callRef.current.state === 'ringing') endCallInternal({ error: 'No answer' })
       }, RING_TIMEOUT_MS)
     }
-  }, [endCallInternal, openCallChannel, patchCall, setCallState, speakerphoneSupported, user])
+  }, [applyAudioRoute, endCallInternal, openCallChannel, patchCall, setCallState, speakerphoneSupported, user])
 
   // ---- Callee (incoming) ----
 

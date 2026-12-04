@@ -8,8 +8,10 @@
 // "random" assignment is verifiable. Timestamps are always placed inside the
 // window from 23 January 2024 up to the current date.
 
-// Exactly four sample posts are shown, per the product requirement.
-export const SAMPLE_FEED_COUNT = 4
+// The baseline sample feed seeds two full Feed pages (the Feed shows 7–10 posts
+// per page), so page navigation works out of the box before any new posts are
+// auto-created on top of it.
+export const SAMPLE_FEED_COUNT = 16
 
 // The oldest possible sample post: 23 January 2024 (UTC).
 export const SAMPLE_FEED_EARLIEST = Date.UTC(2024, 0, 23, 0, 0, 0)
@@ -68,16 +70,6 @@ function mulberry32(seed) {
   }
 }
 
-// Randomly selects `count` distinct items, preserving the source order of picks.
-function pickDistinct(pool, count, rng) {
-  const remaining = pool.slice()
-  const chosen = []
-  while (chosen.length < count && remaining.length) {
-    chosen.push(remaining.splice(Math.floor(rng() * remaining.length), 1)[0])
-  }
-  return chosen
-}
-
 function reactionCounts(rng) {
   const counts = {}
   const kinds = 1 + Math.floor(rng() * 3)
@@ -116,36 +108,34 @@ function buildComments(rng, post, end) {
   return comments
 }
 
-// Builds exactly SAMPLE_FEED_COUNT posts (newest first, matching the live feed
-// ordering) with timestamps that span 23 January 2024 to now.
+// Builds SAMPLE_FEED_COUNT posts (newest first, matching the live feed
+// ordering) with timestamps that span 23 January 2024 to now. Authors and copy
+// are drawn from the pools with repetition, so the count can exceed the pool
+// size while still reproducing exactly for a given seed.
 export function createSampleFeeds({ now = Date.now(), seed = now } = {}) {
   const rng = mulberry32(seed)
   const end = Math.max(Number(now) || Date.now(), SAMPLE_FEED_EARLIEST)
+  const count = Math.max(1, Math.floor(SAMPLE_FEED_COUNT))
 
-  const accounts = pickDistinct(ACCOUNTS, SAMPLE_FEED_COUNT, rng)
-  const copy = pickDistinct(POST_COPY, SAMPLE_FEED_COUNT, rng)
-
-  // The oldest post sits on the 23 January 2024 floor and the newest lands a
-  // few minutes before now; the two middle posts are spread between them.
+  // The oldest post sits on the 23 January 2024 floor and the newest lands a few
+  // minutes before now; the posts in between are spread evenly across the window
+  // so their ages step down one page at a time.
   const oldest = Math.min(end, SAMPLE_FEED_EARLIEST + Math.floor(rng() * 6 * HOUR))
   const newest = Math.max(oldest, end - (2 * MINUTE + Math.floor(rng() * 88 * MINUTE)))
   const range = Math.max(1, newest - oldest)
 
-  const offsets = [
-    oldest,
-    oldest + range * (0.3 + rng() * 0.08),
-    oldest + range * (0.62 + rng() * 0.08),
-    newest,
-  ]
-
-  const posts = accounts.map((account, index) => {
-    const createdAt = new Date(Math.round(offsets[index])).toISOString()
+  const posts = []
+  for (let index = 0; index < count; index += 1) {
+    const account = ACCOUNTS[Math.floor(rng() * ACCOUNTS.length)]
+    // index 0 is the oldest; the last index lands on `newest`.
+    const fraction = count === 1 ? 1 : index / (count - 1)
+    const createdAt = new Date(Math.round(oldest + range * fraction)).toISOString()
     const post = {
       id: `sample-post-${index + 1}`,
       userId: account.id,
       userName: account.name,
       userAvatar: null,
-      content: copy[index],
+      content: POST_COPY[Math.floor(rng() * POST_COPY.length)],
       media: [],
       status: 'active',
       isAdminPost: false,
@@ -158,8 +148,8 @@ export function createSampleFeeds({ now = Date.now(), seed = now } = {}) {
       sample: true,
     }
     post.comments = buildComments(rng, post, end)
-    return post
-  })
+    posts.push(post)
+  }
 
   // Newest first, matching the live feed's created_at descending order.
   return posts.reverse()

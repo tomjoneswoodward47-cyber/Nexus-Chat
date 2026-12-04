@@ -21,7 +21,7 @@ function fakeStorage(initial = {}) {
   }
 }
 
-test('a fresh load seeds the four-post baseline', () => {
+test('a fresh load seeds the baseline history', () => {
   const history = loadSampleHistory({ now: NOW, seed: 42 }, fakeStorage())
   assert.equal(history.length, SAMPLE_FEED_COUNT)
 })

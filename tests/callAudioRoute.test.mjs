@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import {
   isCallAudioRouteAvailable,
   readCallSpeakerPreference,
@@ -7,6 +8,10 @@ import {
   setCallSpeakerphone,
   writeCallSpeakerPreference,
 } from '../src/lib/callAudioRoute.js'
+
+function sourceOf(relativePath) {
+  return readFileSync(new URL(relativePath, import.meta.url), 'utf8')
+}
 
 test('speakerphone routing delegates to the native plugin', async () => {
   const previous = globalThis.Capacitor
@@ -81,4 +86,21 @@ test('a missing storage backend never throws or fabricates a preference', () => 
   } finally {
     if (previous !== undefined) globalThis.localStorage = previous
   }
+})
+
+test('the call context applies the route once and re-asserts it when media starts', () => {
+  const context = sourceOf('../src/lib/CallContext.jsx')
+  // Every route change goes through one helper that remembers the last applied
+  // route, so the live audio session is not reconfigured redundantly — repeated
+  // re-configuration deactivates/reactivates the session and drops the audio.
+  assert.ok(context.includes('const applyAudioRoute = useCallback'))
+  assert.ok(context.includes('const appliedRouteRef = useRef(null)'))
+  assert.ok(context.includes('if (!force && appliedRouteRef.current === next) return'))
+  // Remote audio starting is when the platform finalises its session, so the
+  // route is force re-asserted at that point.
+  assert.ok(context.includes('applyAudioRoute(activeCall.speakerphone === true, { force: true })'))
+  // The remote audio element is a stable, auto-playing output that is kept at
+  // full scale so loudspeaker and earpiece stay level-matched with no gaps.
+  assert.ok(/<audio id=\{AUDIO_ELEMENT_ID\} autoPlay \/>/.test(context))
+  assert.ok(context.includes('audio.volume = 1'))
 })

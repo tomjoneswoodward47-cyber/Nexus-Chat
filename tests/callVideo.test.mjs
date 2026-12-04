@@ -558,7 +558,7 @@ test('speakerphone routing is available before acceptance and registered on both
   assert.ok(context.includes('const speakerphone = readCallSpeakerPreference()'))
   assert.ok(context.includes('speakerphone: readCallSpeakerPreference()'))
   assert.ok(context.includes('writeCallSpeakerPreference'))
-  assert.ok(context.includes('await setCallSpeakerphone(speakerphone)'))
+  assert.ok(context.includes('await applyAudioRoute(speakerphone, { force: true })'))
   assert.ok(context.includes('audioRoutePending: speakerphoneSupported'))
   assert.ok(overlay.includes('disabled={speakerphoneBusy || call.audioRoutePending}'))
   assert.ok(overlay.includes('call.audioRouteError'))

@@ -27,6 +27,16 @@ test('relative time pluralises only when it should', () => {
   assert.equal(formatTimeAgo(ago(730 * DAY), NOW), '2 years ago')
 })
 
+test('relative time stays correct across the minute/hour boundary', () => {
+  // Just under an hour must read as minutes, never drift into "0 hours ago".
+  assert.equal(formatTimeAgo(ago(59 * MINUTE + 30000), NOW), '59 minutes ago')
+  assert.equal(formatTimeAgo(ago(60 * MINUTE - 1000), NOW), '59 minutes ago')
+  assert.equal(formatTimeAgo(ago(60 * MINUTE), NOW), '1 hour ago')
+  // Just under a day must read as hours, never drift into "0 days ago".
+  assert.equal(formatTimeAgo(ago(24 * HOUR - 1000), NOW), '23 hours ago')
+  assert.equal(formatTimeAgo(ago(24 * HOUR), NOW), '1 day ago')
+})
+
 test('relative time never runs backwards for clock skew or future timestamps', () => {
   assert.equal(formatTimeAgo(new Date(NOW + HOUR).toISOString(), NOW), 'Just now')
 })
@@ -49,6 +59,15 @@ test('the exact timestamp includes both a date and a time', () => {
   const exact = formatExactTime('2026-10-17T09:30:00.000Z')
   assert.match(exact, /2026/)
   assert.match(exact, /\d{1,2}:\d{2}/)
+})
+
+test('the exact timestamp renders the same instant regardless of how it is written', () => {
+  // The same moment expressed as UTC and with an explicit offset must format to
+  // the same string — timezone handling introduces no drift.
+  assert.equal(
+    formatExactTime('2026-10-17T09:30:00.000Z'),
+    formatExactTime('2026-10-17T10:30:00.000+01:00'),
+  )
 })
 
 // Local-time construction keeps these assertions independent of the machine's

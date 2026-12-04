@@ -49,6 +49,7 @@ import {
 import { FEED_COMMENT_MAX_LENGTH, FEED_POST_MAX_LENGTH } from '../lib/feedContent'
 import { appendSamplePost, loadSampleHistory, writeSampleHistory } from '../lib/sampleFeedHistory'
 import { DEFAULT_FEED_TIMEFRAME, FEED_TIMEFRAMES, filterFeedsByTimeframe } from '../lib/feedTimeframe'
+import { FEED_PAGE_SIZE, clampPageIndex, paginateFeeds } from '../lib/feedPagination'
 import { useMediaUrl } from '../hooks/useMediaUrl'
 
 const MEDIA_ACCEPT = 'image/jpeg,image/png,image/gif,image/webp,video/mp4,video/quicktime,video/x-msvideo,.jpg,.jpeg,.png,.gif,.webp,.mp4,.mov,.avi'
@@ -127,9 +128,12 @@ export default function FeedsPage() {
   const [usingSamples, setUsingSamples] = useState(false)
   const [sampleSeed] = useState(() => Date.now())
 
-  // Timeframe filter and sequential post navigation.
+  // Timeframe filter and page-level post navigation.
   const [timeframe, setTimeframe] = useState(DEFAULT_FEED_TIMEFRAME)
-  const [navIndex, setNavIndex] = useState(0)
+  const [pageIndex, setPageIndex] = useState(0)
+  // Scroll anchor for the post list, so changing page returns the reader to the
+  // top of the new page instead of leaving them mid-scroll.
+  const listRef = useRef(null)
 
   const [composerOpen, setComposerOpen] = useState(false)
   const [composerId, setComposerId] = useState(null)
@@ -241,32 +245,36 @@ export default function FeedsPage() {
   }, [activeShareFeedId])
 
   // Posts visible under the current timeframe filter. Recomputed when posts,
-  // the timeframe selection, or the shared clock change.
+  // the timeframe selection, or the shared clock change. The list is already in
+  // descending chronological order, so page 0 holds the newest posts.
   const visibleFeeds = useMemo(
     () => filterFeedsByTimeframe(feeds, timeframe, now),
     [feeds, timeframe, now],
   )
 
-  // Return to the newest post when the filter changes, and keep the index in
-  // range as the visible list grows or shrinks, so navigation can never point at
-  // a post that is no longer displayed.
-  useEffect(() => { setNavIndex(0) }, [timeframe])
-  useEffect(() => {
-    setNavIndex((prev) => Math.min(prev, Math.max(0, visibleFeeds.length - 1)))
-  }, [visibleFeeds.length])
+  // The current page of posts. FEED_PAGE_SIZE is a fixed constant in the 7–10
+  // range, so the same number of posts shows on every screen and device. The
+  // clamped index means a page can never point past the end of the list.
+  const { pageItems, pageIndex: currentPage, pageCount } = useMemo(
+    () => paginateFeeds(visibleFeeds, pageIndex, FEED_PAGE_SIZE),
+    [visibleFeeds, pageIndex],
+  )
 
-  // Sequential navigation: Back/Next step through the visible posts and scroll
-  // the target into view. The index is clamped (and the empty case guarded) so
-  // an invalid navigation state can never be reached.
-  const goToPost = useCallback((index) => {
-    if (!visibleFeeds.length) return
-    const bounded = Math.max(0, Math.min(index, visibleFeeds.length - 1))
-    setNavIndex(bounded)
-    const target = visibleFeeds[bounded]
-    if (target && typeof document !== 'undefined') {
-      document.getElementById(`post-${target.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-    }
-  }, [visibleFeeds])
+  // Return to the first page when the filter changes, and keep the page in range
+  // as the visible list grows or shrinks, so navigation can never reference a
+  // page that no longer exists.
+  useEffect(() => { setPageIndex(0) }, [timeframe])
+  useEffect(() => {
+    setPageIndex((prev) => clampPageIndex(prev, pageCount))
+  }, [pageCount])
+
+  // Page-level navigation: Back/Next move a whole page of posts at a time and
+  // return the reader to the top of the new page. The index is clamped and the
+  // empty case guarded so an invalid navigation state can never be reached.
+  const goToPage = useCallback((delta) => {
+    setPageIndex((prev) => clampPageIndex(prev + delta, pageCount))
+    listRef.current?.scrollTo?.({ top: 0, behavior: 'smooth' })
+  }, [pageCount])
 
   // ---- Composer -----------------------------------------------------------
   const resetComposer = () => {
@@ -645,20 +653,20 @@ export default function FeedsPage() {
           </label>
           <div className="flex items-center gap-1">
             <button
-              onClick={() => goToPost(navIndex - 1)}
-              disabled={visibleFeeds.length === 0 || navIndex <= 0}
-              aria-label="Previous post"
+              onClick={() => goToPage(-1)}
+              disabled={pageCount === 0 || currentPage <= 0}
+              aria-label="Previous page of posts"
               className="flex items-center gap-1 rounded-full border border-border px-3 py-1.5 text-xs font-medium transition hover:bg-muted disabled:opacity-40 disabled:hover:bg-transparent"
             >
               <ChevronLeftIcon className="h-3.5 w-3.5" /> Back
             </button>
             <span className="min-w-[3.5rem] text-center text-xs text-muted-foreground" aria-live="polite">
-              {visibleFeeds.length ? `${navIndex + 1} / ${visibleFeeds.length}` : '0 / 0'}
+              {pageCount ? `${currentPage + 1} / ${pageCount}` : '0 / 0'}
             </span>
             <button
-              onClick={() => goToPost(navIndex + 1)}
-              disabled={visibleFeeds.length === 0 || navIndex >= visibleFeeds.length - 1}
-              aria-label="Next post"
+              onClick={() => goToPage(1)}
+              disabled={pageCount === 0 || currentPage >= pageCount - 1}
+              aria-label="Next page of posts"
               className="flex items-center gap-1 rounded-full border border-border px-3 py-1.5 text-xs font-medium transition hover:bg-muted disabled:opacity-40 disabled:hover:bg-transparent"
             >
               Next <ChevronRightIcon className="h-3.5 w-3.5" />
@@ -667,7 +675,7 @@ export default function FeedsPage() {
         </div>
       </div>
 
-      <div className="mx-auto w-full max-w-2xl flex-1 space-y-4 overflow-y-auto p-4">
+      <div ref={listRef} className="mx-auto w-full max-w-2xl flex-1 space-y-4 overflow-y-auto p-4">
         {error && <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">{error}</p>}
         {notice && <p role="status" className="rounded-lg border border-primary/30 bg-primary/10 p-3 text-sm text-primary">{notice}</p>}
         {usingSamples && (
@@ -697,13 +705,12 @@ export default function FeedsPage() {
             </button>
           </div>
         ) : (
-          visibleFeeds.map((feed) => {
+          pageItems.map((feed) => {
             const isOwner = String(feed.userId) === String(user?.id)
             const myReaction = feed.reactedBy?.[String(user?.id)]
             const hidden = feed.status !== 'active'
-            const isActive = visibleFeeds[navIndex]?.id === feed.id
             return (
-              <article key={feed.id} id={`post-${feed.id}`} className={`rounded-xl border bg-card shadow-sm ${hidden ? 'opacity-80' : ''} ${isActive ? 'border-primary ring-1 ring-primary/60' : 'border-border'}`}>
+              <article key={feed.id} id={`post-${feed.id}`} className={`rounded-xl border bg-card shadow-sm ${hidden ? 'opacity-80' : 'border-border'}`}>
                 <div className="flex items-center justify-between p-4">
                   <div className="flex items-center gap-3">
                     <Avatar src={feed.userAvatar} alt={feed.userName} size="md" />

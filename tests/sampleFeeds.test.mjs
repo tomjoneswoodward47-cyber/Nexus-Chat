@@ -9,9 +9,10 @@ import {
 const NOW = Date.UTC(2026, 11, 4, 12, 0, 0)
 const SEED = 1234567
 
-test('the sample feed always shows exactly four posts', () => {
-  assert.equal(SAMPLE_FEED_COUNT, 4)
-  assert.equal(createSampleFeeds({ now: NOW, seed: SEED }).length, 4)
+test('the sample feed seeds at least a full Feed page of posts', () => {
+  // The Feed shows 7–10 posts per page, so the baseline must fill at least one.
+  assert.ok(SAMPLE_FEED_COUNT >= 7, 'the baseline fills a feed page')
+  assert.equal(createSampleFeeds({ now: NOW, seed: SEED }).length, SAMPLE_FEED_COUNT)
 })
 
 test('sample timestamps span 23 January 2024 to the current date', () => {
@@ -39,13 +40,14 @@ test('sample posts are ordered newest first like the live feed', () => {
   assert.deepEqual(times, sorted)
 })
 
-test('random user assignment is distinct and reproduces for a fixed seed', () => {
+test('random user assignment reproduces for a fixed seed and draws known authors', () => {
   const first = createSampleFeeds({ now: NOW, seed: SEED })
   const second = createSampleFeeds({ now: NOW, seed: SEED })
   assert.deepEqual(first, second, 'the same seed yields the same feed')
 
   const ids = first.map((post) => post.userId)
-  assert.equal(new Set(ids).size, SAMPLE_FEED_COUNT, 'every post has a distinct author')
+  for (const id of ids) assert.match(id, /^sample-/, 'author is from the sample pool')
+  assert.ok(new Set(ids).size > 1, 'the feed mixes more than one account')
 })
 
 test('different seeds vary the author assignment', () => {
@@ -81,7 +83,7 @@ test('sample comments never appear after the post or after now', () => {
   }
 })
 
-test('a clock before the start of the window still yields four posts', () => {
+test('a clock before the start of the window still yields the full baseline', () => {
   const posts = createSampleFeeds({ now: Date.UTC(2023, 0, 1), seed: SEED })
   assert.equal(posts.length, SAMPLE_FEED_COUNT)
   for (const post of posts) assert.ok(Number.isFinite(new Date(post.createdAt).getTime()))

@@ -3,7 +3,7 @@
 ## Overview
 Nexus Chat is a modern messaging and community experience built with React, Vite, Tailwind CSS, and a Supabase-ready persistence layer. The app now combines a polished landing experience, secure member authentication, a protected chat shell, and a private messaging hub.
 
-## Current Status (2026-11-23)
+## Current Status (2026-12-04)
 - ✅ Reworked the app from a mock preview into a branded multi-page experience
 - ✅ Added a public landing page with animated branding, theme switching, and stronger download CTA elements
 - ✅ Implemented polished auth routes for login, registration, password recovery, and reset flows
@@ -36,6 +36,11 @@ Nexus Chat is a modern messaging and community experience built with React, Vite
 - ✅ Identity verification includes device-side face detection, quality hints, confidence cascading, and live blink/movement liveness checks
 - ✅ ESLint and project-rule validation pass with zero warnings
 - ✅ Face detection and emoji assets are split into independently lazy-loaded production chunks
+- ✅ Feed shows a fixed 7–10 posts per page (constant `FEED_PAGE_SIZE = 8`) so the count is identical across every screen size and device
+- ✅ Feed Back/Next are page-level controls (they move whole pages of posts, not individual posts) with clamped, invalid-state-safe navigation
+- ✅ Feed posts are sorted newest-first and paginated in order, so older posts appear on later pages
+- ✅ Post timestamps are accurate with timezone-safe rendering and no minute/hour boundary drift
+- ✅ In-call audio routing is hardened: the route is applied once and re-asserted only when remote media starts, removing session gaps and distortion
 
 ## Main Experience Areas
 - Landing and auth: [src/pages/AuthLanding.jsx](src/pages/AuthLanding.jsx), [src/pages/Login.jsx](src/pages/Login.jsx), [src/pages/Register.jsx](src/pages/Register.jsx), [src/pages/ForgotPassword.jsx](src/pages/ForgotPassword.jsx), [src/pages/ResetPassword.jsx](src/pages/ResetPassword.jsx), [src/components/AuthShell.jsx](src/components/AuthShell.jsx)

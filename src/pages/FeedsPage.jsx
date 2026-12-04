@@ -1,7 +1,9 @@
-import { lazy, Suspense, useState, useEffect, useCallback, useRef } from 'react'
+import { lazy, Suspense, useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
   ArrowLeftIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
   HeartIcon,
   ChatBubbleOvalLeftEllipsisIcon,
   ShareIcon,
@@ -45,7 +47,8 @@ import {
   isFeedAvailable,
 } from '../lib/feeds'
 import { FEED_COMMENT_MAX_LENGTH, FEED_POST_MAX_LENGTH } from '../lib/feedContent'
-import { createSampleFeeds } from '../data/sampleFeeds'
+import { appendSamplePost, loadSampleHistory, writeSampleHistory } from '../lib/sampleFeedHistory'
+import { DEFAULT_FEED_TIMEFRAME, FEED_TIMEFRAMES, filterFeedsByTimeframe } from '../lib/feedTimeframe'
 import { useMediaUrl } from '../hooks/useMediaUrl'
 
 const MEDIA_ACCEPT = 'image/jpeg,image/png,image/gif,image/webp,video/mp4,video/quicktime,video/x-msvideo,.jpg,.jpeg,.png,.gif,.webp,.mp4,.mov,.avi'
@@ -124,6 +127,10 @@ export default function FeedsPage() {
   const [usingSamples, setUsingSamples] = useState(false)
   const [sampleSeed] = useState(() => Date.now())
 
+  // Timeframe filter and sequential post navigation.
+  const [timeframe, setTimeframe] = useState(DEFAULT_FEED_TIMEFRAME)
+  const [navIndex, setNavIndex] = useState(0)
+
   const [composerOpen, setComposerOpen] = useState(false)
   const [composerId, setComposerId] = useState(null)
   const [composerText, setComposerText] = useState('')
@@ -151,10 +158,11 @@ export default function FeedsPage() {
   const [menuFeedId, setMenuFeedId] = useState(null)
   const [reportTarget, setReportTarget] = useState(null)
 
-  // Shows the built-in sample feed (exactly four posts spanning 23 January 2024
-  // to now). `seedOffset` lets the auto-create timer rotate in fresh posts.
-  const showSamples = useCallback((seedOffset = 0) => {
-    setFeeds(createSampleFeeds({ now: Date.now(), seed: sampleSeed + seedOffset }))
+  // Shows the built-in sample feed. Posts are restored from the persistent
+  // history when present (so auto-created posts survive refreshes and sessions),
+  // otherwise a fresh four-post baseline spanning 23 January 2024 to now is used.
+  const showSamples = useCallback(() => {
+    setFeeds(loadSampleHistory({ now: Date.now(), seed: sampleSeed }))
     setUsingSamples(true)
     setError('')
   }, [sampleSeed])
@@ -198,17 +206,24 @@ export default function FeedsPage() {
   }, [feedAvailable, loadFeed])
 
   // Real-time updates for the sample feed: with no database events to listen to,
-  // the page auto-creates a fresh set of sample posts on a timer so new content
-  // appears without any manual refresh.
+  // a fresh sample post is appended on a timer so new content appears without a
+  // manual refresh. Posts are appended — never replaced — so the feed keeps its
+  // full history and nothing is ever lost.
   useEffect(() => {
     if (!usingSamples) return undefined
     let tick = 0
     const id = setInterval(() => {
       tick += 1
-      setFeeds(createSampleFeeds({ now: Date.now(), seed: sampleSeed + tick }))
+      setFeeds((prev) => appendSamplePost(prev, { now: Date.now(), seed: sampleSeed + tick }))
     }, SAMPLE_AUTO_CREATE_MS)
     return () => clearInterval(id)
   }, [usingSamples, sampleSeed])
+
+  // Persist the sample history whenever it changes so auto-created posts survive
+  // page refreshes and new sessions.
+  useEffect(() => {
+    if (usingSamples) writeSampleHistory(feeds)
+  }, [feeds, usingSamples])
 
   useEffect(() => {
     const loadContacts = async () => {
@@ -224,6 +239,34 @@ export default function FeedsPage() {
     setSharedStatus({})
     setCopiedStatus(false)
   }, [activeShareFeedId])
+
+  // Posts visible under the current timeframe filter. Recomputed when posts,
+  // the timeframe selection, or the shared clock change.
+  const visibleFeeds = useMemo(
+    () => filterFeedsByTimeframe(feeds, timeframe, now),
+    [feeds, timeframe, now],
+  )
+
+  // Return to the newest post when the filter changes, and keep the index in
+  // range as the visible list grows or shrinks, so navigation can never point at
+  // a post that is no longer displayed.
+  useEffect(() => { setNavIndex(0) }, [timeframe])
+  useEffect(() => {
+    setNavIndex((prev) => Math.min(prev, Math.max(0, visibleFeeds.length - 1)))
+  }, [visibleFeeds.length])
+
+  // Sequential navigation: Back/Next step through the visible posts and scroll
+  // the target into view. The index is clamped (and the empty case guarded) so
+  // an invalid navigation state can never be reached.
+  const goToPost = useCallback((index) => {
+    if (!visibleFeeds.length) return
+    const bounded = Math.max(0, Math.min(index, visibleFeeds.length - 1))
+    setNavIndex(bounded)
+    const target = visibleFeeds[bounded]
+    if (target && typeof document !== 'undefined') {
+      document.getElementById(`post-${target.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    }
+  }, [visibleFeeds])
 
   // ---- Composer -----------------------------------------------------------
   const resetComposer = () => {
@@ -567,21 +610,60 @@ export default function FeedsPage() {
 
   return (
     <div className="flex h-full flex-1 flex-col bg-background text-foreground">
-      <div className="sticky top-0 z-10 flex items-center gap-4 border-b border-border bg-card p-4 shadow-sm">
-        <button onClick={() => navigate('/app')} className="rounded-full p-2 transition hover:bg-muted">
-          <ArrowLeftIcon className="h-5 w-5" />
-        </button>
-        <h1 className="text-xl font-bold">Feed</h1>
-        <div className="ml-auto flex items-center gap-2">
-          {isAdmin && (
-            <span className="hidden rounded-full bg-badge-blue/15 px-2 py-1 text-xs font-medium text-badge-blue sm:inline">Admin posting</span>
-          )}
-          <button
-            onClick={() => { resetComposer(); setComposerOpen(true) }}
-            className="rounded-full bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
-          >
-            Create post
+      <div className="sticky top-0 z-10 border-b border-border bg-card shadow-sm">
+        <div className="flex items-center gap-4 p-4">
+          <button onClick={() => navigate('/app')} className="rounded-full p-2 transition hover:bg-muted">
+            <ArrowLeftIcon className="h-5 w-5" />
           </button>
+          <h1 className="text-xl font-bold">Feed</h1>
+          <div className="ml-auto flex items-center gap-2">
+            {isAdmin && (
+              <span className="hidden rounded-full bg-badge-blue/15 px-2 py-1 text-xs font-medium text-badge-blue sm:inline">Admin posting</span>
+            )}
+            <button
+              onClick={() => { resetComposer(); setComposerOpen(true) }}
+              className="rounded-full bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
+            >
+              Create post
+            </button>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-4 py-2">
+          <label className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
+            <span className="hidden sm:inline">Timeframe</span>
+            <select
+              value={timeframe}
+              onChange={(e) => setTimeframe(e.target.value)}
+              aria-label="Filter posts by timeframe"
+              className="rounded-lg border border-border bg-muted px-2 py-1.5 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+            >
+              {FEED_TIMEFRAMES.map((option) => (
+                <option key={option.id} value={option.id}>{option.label}</option>
+              ))}
+            </select>
+          </label>
+          <div className="flex items-center gap-1">
+            <button
+              onClick={() => goToPost(navIndex - 1)}
+              disabled={visibleFeeds.length === 0 || navIndex <= 0}
+              aria-label="Previous post"
+              className="flex items-center gap-1 rounded-full border border-border px-3 py-1.5 text-xs font-medium transition hover:bg-muted disabled:opacity-40 disabled:hover:bg-transparent"
+            >
+              <ChevronLeftIcon className="h-3.5 w-3.5" /> Back
+            </button>
+            <span className="min-w-[3.5rem] text-center text-xs text-muted-foreground" aria-live="polite">
+              {visibleFeeds.length ? `${navIndex + 1} / ${visibleFeeds.length}` : '0 / 0'}
+            </span>
+            <button
+              onClick={() => goToPost(navIndex + 1)}
+              disabled={visibleFeeds.length === 0 || navIndex >= visibleFeeds.length - 1}
+              aria-label="Next post"
+              className="flex items-center gap-1 rounded-full border border-border px-3 py-1.5 text-xs font-medium transition hover:bg-muted disabled:opacity-40 disabled:hover:bg-transparent"
+            >
+              Next <ChevronRightIcon className="h-3.5 w-3.5" />
+            </button>
+          </div>
         </div>
       </div>
 
@@ -590,7 +672,7 @@ export default function FeedsPage() {
         {notice && <p role="status" className="rounded-lg border border-primary/30 bg-primary/10 p-3 text-sm text-primary">{notice}</p>}
         {usingSamples && (
           <p role="status" className="rounded-lg border border-border bg-muted/50 p-3 text-xs text-muted-foreground">
-            Showing sample posts. New posts appear here automatically.
+            Showing sample posts. New posts appear here automatically and are kept in your feed history.
           </p>
         )}
 
@@ -602,13 +684,26 @@ export default function FeedsPage() {
             <p className="font-medium text-foreground">No posts yet</p>
             <p className="text-sm text-muted-foreground">Be the first to share something.</p>
           </div>
+        ) : visibleFeeds.length === 0 ? (
+          <div className="flex flex-col items-center py-16 text-center">
+            <ChatBubbleOvalLeftEllipsisIcon className="mb-2 h-12 w-12 text-muted-foreground/40" />
+            <p className="font-medium text-foreground">No posts in this timeframe</p>
+            <p className="text-sm text-muted-foreground">Try a wider timeframe to see more posts.</p>
+            <button
+              onClick={() => setTimeframe(DEFAULT_FEED_TIMEFRAME)}
+              className="mt-3 rounded-full bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
+            >
+              Show all posts
+            </button>
+          </div>
         ) : (
-          feeds.map((feed) => {
+          visibleFeeds.map((feed) => {
             const isOwner = String(feed.userId) === String(user?.id)
             const myReaction = feed.reactedBy?.[String(user?.id)]
             const hidden = feed.status !== 'active'
+            const isActive = visibleFeeds[navIndex]?.id === feed.id
             return (
-              <article key={feed.id} id={`post-${feed.id}`} className={`rounded-xl border border-border bg-card shadow-sm ${hidden ? 'opacity-80' : ''}`}>
+              <article key={feed.id} id={`post-${feed.id}`} className={`rounded-xl border bg-card shadow-sm ${hidden ? 'opacity-80' : ''} ${isActive ? 'border-primary ring-1 ring-primary/60' : 'border-border'}`}>
                 <div className="flex items-center justify-between p-4">
                   <div className="flex items-center gap-3">
                     <Avatar src={feed.userAvatar} alt={feed.userName} size="md" />

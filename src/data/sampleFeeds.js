@@ -95,7 +95,9 @@ function buildComments(rng, post, end) {
   const comments = []
   for (let i = 0; i < count; i += 1) {
     const author = ACCOUNTS[Math.floor(rng() * ACCOUNTS.length)]
-    const at = new Date(createdMs + Math.floor(rng() * window)).toISOString()
+    // Clamp so a comment never lands after the feed's "now", even when a post is
+    // created right at the window edge (auto-created posts are stamped at now).
+    const at = new Date(Math.min(end, createdMs + Math.floor(rng() * window))).toISOString()
     comments.push({
       id: `${post.id}-comment-${i + 1}`,
       userId: author.id,
@@ -161,4 +163,35 @@ export function createSampleFeeds({ now = Date.now(), seed = now } = {}) {
 
   // Newest first, matching the live feed's created_at descending order.
   return posts.reverse()
+}
+
+// A single freshly auto-created sample post, stamped at `now`. The Feeds page
+// appends these to its persistent history rather than replacing the list, so
+// every auto-created post stays in the feed for the life of the session and
+// beyond. The id encodes the timestamp plus a seed-derived suffix, so posts
+// created at the same millisecond still get distinct, stable ids.
+export function createSamplePost({ now = Date.now(), seed = now } = {}) {
+  const rng = mulberry32(seed)
+  const account = ACCOUNTS[Math.floor(rng() * ACCOUNTS.length)]
+  const at = Math.max(SAMPLE_FEED_EARLIEST, Math.round(Number(now) || Date.now()))
+  const createdAt = new Date(at).toISOString()
+  const post = {
+    id: `sample-post-${at}-${Math.floor(rng() * 16777216)}`,
+    userId: account.id,
+    userName: account.name,
+    userAvatar: null,
+    content: POST_COPY[Math.floor(rng() * POST_COPY.length)],
+    media: [],
+    status: 'active',
+    isAdminPost: false,
+    createdAt,
+    updatedAt: createdAt,
+    edited: false,
+    reactions: reactionCounts(rng),
+    reactedBy: {},
+    comments: [],
+    sample: true,
+  }
+  post.comments = buildComments(rng, post, at)
+  return post
 }

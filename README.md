@@ -32,10 +32,11 @@ storage, schema, identity review, and chat performance.
 ## Vercel environment variables
 
 Keep `VITE_AUTH_PROVIDER=supabase` unless the Appwrite identity-link migration
-and all required Appwrite server/client environment values are ready. Every run
-of the GitHub Actions production setup workflow requires a
-`VERCEL_DEPLOY_HOOK_URL` secret to trigger a production build after changing
-Vercel environment values.
+and all required Appwrite server/client environment values are ready. Routine
+production deploys are automated (see "Automated continuous deployment" below);
+the GitHub Actions production setup workflow is only for the one-off task of
+(changing) Vercel environment values and also uses the `VERCEL_DEPLOY_HOOK_URL`
+secret to trigger a production build afterwards.
 
 The Vercel sync command uploads application environment values to the Production target, encrypts private API credentials, and removes obsolete public-secret variables. It requires a Vercel access token and project ID; the token is read from `VERCEL_TOKEN` and is never written to project files or printed. Builds and browser-facing code do not execute schema changes. Database changes live in versioned files under `supabase/migrations/` and run only through the explicit, operator-invoked `npm run db:setup` command using a local `SUPABASE_DB_URL`. That highly privileged PostgreSQL URL is never uploaded to Vercel or included in generated runtime config.
 
@@ -73,11 +74,50 @@ try {
 
 The dry run reports missing variable names only. The sync command updates existing Production-only variables, creates missing ones, then removes the legacy public secret variables. It fails rather than changing variables currently shared with Preview or Development, so adjust those target scopes in Vercel first if prompted.
 
+## Automated continuous deployment
+
+Production is deployed automatically. `.github/workflows/deploy-production.yml`
+runs on every push to `main` (and on manual dispatch). It has two jobs:
+
+1. **validate** — the pre-deployment gate. It installs dependencies, runs
+   `npm run lint` (ESLint plus the four AGENTS.md project rules), the full test
+   suite (`node --test "tests/*.test.mjs"`), `npm run env:validate`, `npm run build`,
+   then `node scripts/verify-build-artifacts.mjs`, which confirms the `dist/` output
+   is complete (entry HTML, hashed JS/CSS bundles, the injected Supabase target) and
+   that no server secret leaked into the browser bundle. The build is uploaded as a
+   14-day audit artifact.
+2. **deploy** — runs only after `validate` succeeds (`needs: validate`). It runs
+   `node scripts/trigger-production-deploy.mjs`, which records the currently-live
+   production deployment as the rollback target, triggers the Vercel Production
+   deploy hook, polls the Vercel API until the deployment for the pushed commit is
+   `READY`, and rolls production back to the recorded deployment if the new build
+   fails or times out. It writes a GitHub step summary and exits non-zero on failure.
+
+No manual promotion step is required: a green push to `main` reaches production on
+its own. The deploy job never runs unless every gate in `validate` passes, so the
+security guardrails (least-privilege `contents: read` permissions, the project-rule
+lint, and the `.vercelignore` exclusions) stay in force. A `concurrency` group with
+`cancel-in-progress: false` queues deploys so two builds never race for the
+production alias.
+
+Required repository secrets (Settings → Secrets and variables → Actions):
+
+- `VERCEL_DEPLOY_HOOK_URL` — Vercel Production deploy hook for `main`. When unset,
+  the deploy step is skipped with a notice so an unconfigured fork stays green.
+- `VERCEL_TOKEN` — Vercel API token, used to verify the deployment and to roll back.
+- `VERCEL_PROJECT_ID` — Vercel project id.
+- `VERCEL_ORG_ID` — Vercel team/org id (omit for a personal project).
+
+Optional repository variables (browser-safe build input): `VITE_SUPABASE_URL` and
+`VITE_SUPABASE_ANON_KEY`.
+
 ## Safe Production deploy
 
-Vercel deploys the app and the `api/` serverless functions; Supabase remains the
-database host. After the Vercel project is linked and its Production environment
-variables are configured, use the Windows PowerShell runner:
+Routine deploys are automated (see above); this interactive runner remains for
+manual or recovery deploys. Vercel deploys the app and the `api/` serverless
+functions; Supabase remains the database host. After the Vercel project is linked
+and its Production environment variables are configured, use the Windows
+PowerShell runner:
 
 ```powershell
 .\scripts\deploy-production.ps1 -Plan

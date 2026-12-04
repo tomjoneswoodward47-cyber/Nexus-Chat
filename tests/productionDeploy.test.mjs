@@ -1,0 +1,255 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import {
+  deploymentSha,
+  fetchProductionDeployments,
+  pollForDeployment,
+  requestRollback,
+  resolveDeployConfig,
+  runProductionDeploy,
+  selectDeploymentForSha,
+  selectRollbackTarget,
+  triggerDeployHook,
+} from '../scripts/trigger-production-deploy.mjs'
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const sourceOf = (rel) => fs.readFileSync(path.join(root, rel), 'utf8')
+
+function jsonResponse(body, status = 200) {
+  return { ok: status < 400, status, text: async () => JSON.stringify(body) }
+}
+
+function makeFetch(handler) {
+  const calls = []
+  const fetchImpl = async (url, options = {}) => {
+    calls.push({ url: String(url), options })
+    return handler(String(url), options)
+  }
+  return { fetchImpl, calls }
+}
+
+// ---- runner behaviour -----------------------------------------------------
+
+test('deploy config resolves the hook, project and commit, preferring the org id', () => {
+  const config = resolveDeployConfig({
+    VERCEL_DEPLOY_HOOK_URL: ' https://api.vercel.com/v1/integrations/deploy/prj/hook ',
+    VERCEL_TOKEN: 'tok',
+    VERCEL_PROJECT_ID: 'prj_1',
+    VERCEL_ORG_ID: 'team_1',
+    GITHUB_SHA: 'abc123',
+  })
+  assert.deepEqual(config, {
+    hookUrl: 'https://api.vercel.com/v1/integrations/deploy/prj/hook',
+    token: 'tok',
+    projectId: 'prj_1',
+    teamId: 'team_1',
+    sha: 'abc123',
+  })
+  assert.equal(resolveDeployConfig({ VERCEL_TEAM_ID: 'team_2' }).teamId, 'team_2')
+})
+
+test('the deploy hook is triggered with a POST and returns the job', async () => {
+  const { fetchImpl, calls } = makeFetch(() => jsonResponse({ job: { id: 'job_1', state: 'PENDING' } }))
+  const job = await triggerDeployHook('https://hook', { fetchImpl })
+  assert.deepEqual(job, { id: 'job_1', state: 'PENDING' })
+  assert.equal(calls[0].options.method, 'POST')
+})
+
+test('a rejected deploy hook throws instead of pretending to deploy', async () => {
+  const { fetchImpl } = makeFetch(() => jsonResponse({ error: 'nope' }, 400))
+  await assert.rejects(triggerDeployHook('https://hook', { fetchImpl }), /rejected the request \(HTTP 400\)/)
+})
+
+test('production deployments are listed for the project and team', async () => {
+  const { fetchImpl, calls } = makeFetch(() => jsonResponse({ deployments: [{ uid: 'dpl' }] }))
+  const deployments = await fetchProductionDeployments(
+    { token: 'tok', projectId: 'prj_1', teamId: 'team_1' },
+    { fetchImpl },
+  )
+  assert.equal(deployments.length, 1)
+  const url = new URL(calls[0].url)
+  assert.equal(url.pathname, '/v7/deployments')
+  assert.equal(url.searchParams.get('projectId'), 'prj_1')
+  assert.equal(url.searchParams.get('target'), 'production')
+  assert.equal(url.searchParams.get('teamId'), 'team_1')
+  assert.equal(calls[0].options.headers.Authorization, 'Bearer tok')
+})
+
+test('deployments are matched to the pushed commit across metadata shapes', () => {
+  const deployments = [
+    { uid: 'a', state: 'READY', gitSource: { sha: 'aaa' } },
+    { uid: 'b', state: 'BUILDING', meta: { githubCommitSha: 'bbb' } },
+  ]
+  assert.equal(deploymentSha(deployments[1]), 'bbb')
+  assert.equal(selectDeploymentForSha(deployments, 'bbb').uid, 'b')
+  assert.equal(selectDeploymentForSha(deployments, 'zzz'), null)
+})
+
+test('the rollback target is the newest READY production deployment that is not the new commit', () => {
+  const deployments = [
+    { uid: 'new', state: 'BUILDING', meta: { githubCommitSha: 'sha-new' } },
+    { uid: 'prev', state: 'READY', meta: { githubCommitSha: 'sha-old' } },
+    { uid: 'older', state: 'READY', meta: { githubCommitSha: 'sha-older' } },
+  ]
+  assert.equal(selectRollbackTarget(deployments, 'sha-new').uid, 'prev')
+  assert.equal(
+    selectRollbackTarget([{ uid: 'x', state: 'ERROR', meta: { githubCommitSha: 'o' } }], 'sha-new'),
+    null,
+  )
+})
+
+test('a rollback posts to the documented rollback endpoint', async () => {
+  const { fetchImpl, calls } = makeFetch(() => jsonResponse({}, 201))
+  await requestRollback({ token: 'tok', projectId: 'prj_1', teamId: 'team_1' }, 'dpl_old', { fetchImpl })
+  const url = new URL(calls[0].url)
+  assert.equal(url.pathname, '/v1/projects/prj_1/rollback/dpl_old')
+  assert.equal(url.searchParams.get('teamId'), 'team_1')
+  assert.equal(calls[0].options.method, 'POST')
+})
+
+test('polling resolves once the deployment for the commit is READY', async () => {
+  let list = 0
+  const { fetchImpl } = makeFetch(() => {
+    list += 1
+    return jsonResponse({
+      deployments: [{ uid: 'dpl_new', state: list < 2 ? 'BUILDING' : 'READY', meta: { githubCommitSha: 'sha' } }],
+    })
+  })
+  const result = await pollForDeployment({ token: 't', projectId: 'p', sha: 'sha' }, { fetchImpl, sleep: async () => {} })
+  assert.equal(result.status, 'ready')
+  assert.equal(result.deployment.uid, 'dpl_new')
+})
+
+test('polling fails fast when the deployment errors', async () => {
+  const { fetchImpl } = makeFetch(() => jsonResponse({
+    deployments: [{ uid: 'dpl_new', state: 'ERROR', meta: { githubCommitSha: 'sha' } }],
+  }))
+  const result = await pollForDeployment({ token: 't', projectId: 'p', sha: 'sha' }, { fetchImpl, sleep: async () => {} })
+  assert.equal(result.status, 'failed')
+  assert.match(result.reason, /ERROR/)
+})
+
+test('polling times out when the deployment never becomes READY', async () => {
+  const { fetchImpl } = makeFetch(() => jsonResponse({ deployments: [] }))
+  let ticks = 0
+  const now = () => { ticks += 1_000_000; return ticks }
+  const result = await pollForDeployment(
+    { token: 't', projectId: 'p', sha: 'abcdef1' },
+    { fetchImpl, sleep: async () => {}, now, timeoutMs: 1000 },
+  )
+  assert.equal(result.status, 'timeout')
+  assert.match(result.reason, /abcdef1/)
+})
+
+test('the runner skips cleanly when no deploy hook is configured', async () => {
+  const { fetchImpl, calls } = makeFetch(() => { throw new Error('fetch must not be called') })
+  const result = await runProductionDeploy({ env: {}, fetchImpl, log: () => {}, writeSummary: () => {} })
+  assert.equal(result.status, 'skipped')
+  assert.equal(calls.length, 0)
+})
+
+test('the runner triggers the hook, verifies READY and does not roll back on success', async () => {
+  const env = {
+    VERCEL_DEPLOY_HOOK_URL: 'https://hook',
+    VERCEL_TOKEN: 't',
+    VERCEL_PROJECT_ID: 'prj',
+    GITHUB_SHA: 'sha-new',
+  }
+  let list = 0
+  const { fetchImpl, calls } = makeFetch((url) => {
+    if (url === 'https://hook') return jsonResponse({ job: { id: 'job_1', state: 'PENDING' } })
+    list += 1
+    if (list === 1) {
+      return jsonResponse({ deployments: [{ uid: 'dpl_old', state: 'READY', meta: { githubCommitSha: 'sha-old' } }] })
+    }
+    return jsonResponse({
+      deployments: [
+        { uid: 'dpl_new', state: 'READY', url: 'nexus.vercel.app', meta: { githubCommitSha: 'sha-new' } },
+        { uid: 'dpl_old', state: 'READY', meta: { githubCommitSha: 'sha-old' } },
+      ],
+    })
+  })
+  const result = await runProductionDeploy({ env, fetchImpl, sleep: async () => {}, log: () => {}, writeSummary: () => {} })
+  assert.equal(result.status, 'deployed')
+  assert.ok(calls.some((call) => call.url === 'https://hook' && call.options.method === 'POST'))
+  assert.ok(!calls.some((call) => call.url.includes('/rollback/')))
+})
+
+test('the runner rolls production back when the new deployment fails', async () => {
+  const env = {
+    VERCEL_DEPLOY_HOOK_URL: 'https://hook',
+    VERCEL_TOKEN: 't',
+    VERCEL_PROJECT_ID: 'prj',
+    GITHUB_SHA: 'sha-new',
+  }
+  let list = 0
+  const { fetchImpl, calls } = makeFetch((url) => {
+    if (url === 'https://hook') return jsonResponse({ job: { id: 'job_1' } })
+    list += 1
+    if (list === 1) {
+      return jsonResponse({ deployments: [{ uid: 'dpl_old', state: 'READY', meta: { githubCommitSha: 'sha-old' } }] })
+    }
+    return jsonResponse({ deployments: [{ uid: 'dpl_new', state: 'ERROR', meta: { githubCommitSha: 'sha-new' } }] })
+  })
+  const result = await runProductionDeploy({ env, fetchImpl, sleep: async () => {}, log: () => {}, writeSummary: () => {} })
+  assert.equal(result.status, 'failed')
+  assert.equal(result.rolledBack, true)
+  assert.ok(calls.some((call) => call.url.includes('/rollback/dpl_old') && call.options.method === 'POST'))
+})
+
+test('the runner triggers the hook even without verification secrets', async () => {
+  const env = { VERCEL_DEPLOY_HOOK_URL: 'https://hook', GITHUB_SHA: 'sha-new' }
+  const { fetchImpl, calls } = makeFetch(() => jsonResponse({ job: { id: 'job_1' } }))
+  const result = await runProductionDeploy({ env, fetchImpl, log: () => {}, writeSummary: () => {} })
+  assert.equal(result.status, 'triggered')
+  assert.equal(calls.length, 1)
+})
+
+// ---- workflow + script source contract ------------------------------------
+
+test('the deploy workflow runs on every push to main and supports manual runs', () => {
+  const workflow = sourceOf('.github/workflows/deploy-production.yml')
+  assert.match(workflow, /on:\s*\n\s*push:\s*\n\s*branches:\s*\[main\]/)
+  assert.match(workflow, /workflow_dispatch:/)
+})
+
+test('the deploy workflow keeps least-privilege permissions and never cancels a live deploy', () => {
+  const workflow = sourceOf('.github/workflows/deploy-production.yml')
+  assert.match(workflow, /permissions:\s*\n\s*contents:\s*read/)
+  assert.match(workflow, /concurrency:\s*\n\s*group:\s*production-deploy\s*\n\s*cancel-in-progress:\s*false/)
+})
+
+test('the deploy workflow gates deployment on lint, tests, env validation and a build', () => {
+  const workflow = sourceOf('.github/workflows/deploy-production.yml')
+  assert.match(workflow, /npm run lint/)
+  assert.match(workflow, /node --test "tests\/\*\.test\.mjs"/)
+  assert.match(workflow, /npm run env:validate/)
+  assert.match(workflow, /npm run build/)
+  assert.match(workflow, /verify-build-artifacts\.mjs/)
+  assert.match(workflow, /needs:\s*validate/)
+})
+
+test('the deploy workflow runs the self-verifying runner with the scoped secrets', () => {
+  const workflow = sourceOf('.github/workflows/deploy-production.yml')
+  assert.match(workflow, /node scripts\/trigger-production-deploy\.mjs/)
+  assert.match(workflow, /secrets\.VERCEL_DEPLOY_HOOK_URL/)
+  assert.match(workflow, /secrets\.VERCEL_TOKEN/)
+  assert.match(workflow, /secrets\.VERCEL_PROJECT_ID/)
+  assert.match(workflow, /GITHUB_SHA:\s*\$\{\{\s*github\.sha\s*\}\}/)
+})
+
+test('the deploy workflow never handles server secrets or local env files', () => {
+  const workflow = sourceOf('.github/workflows/deploy-production.yml')
+  assert.doesNotMatch(workflow, /secrets\.SUPABASE_SERVICE_ROLE|\.env\.local/)
+})
+
+test('the runner verifies against the Vercel API and reports through the step summary', () => {
+  const script = sourceOf('scripts/trigger-production-deploy.mjs')
+  assert.match(script, /\/v7\/deployments/)
+  assert.match(script, /\/rollback\//)
+  assert.match(script, /GITHUB_STEP_SUMMARY/)
+  assert.match(script, /VERCEL_DEPLOY_HOOK_URL/)
+})

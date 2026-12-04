@@ -121,3 +121,7 @@ supabase/.temp/
 # Encrypted credential vault: rotation history (current + superseded values).
 # The AES-256-GCM key lives only in CREDENTIAL_VAULT_KEY, never in the store or git.
 .nexus-credentials/
+
+# Agent-staged tooling (e.g. a locally downloaded GitHub CLI and its config).
+# Local-only helper binaries, never committed.
+.tools/

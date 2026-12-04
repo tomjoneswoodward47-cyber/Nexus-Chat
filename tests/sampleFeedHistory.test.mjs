@@ -6,10 +6,17 @@ import {
   writeSampleHistory,
   loadSampleHistory,
   appendSamplePost,
+  growSampleHistory,
 } from '../src/lib/sampleFeedHistory.js'
-import { SAMPLE_FEED_COUNT, createSamplePost } from '../src/data/sampleFeeds.js'
+import {
+  SAMPLE_FEED_DAYS,
+  SAMPLE_FEED_MIN_PER_DAY,
+  SAMPLE_FEED_RECENT_DAYS,
+  createSamplePost,
+} from '../src/data/sampleFeeds.js'
 
 const NOW = Date.UTC(2026, 11, 4, 12, 0, 0)
+const DAY = 86400000
 
 // Minimal in-memory stand-in for window.localStorage.
 function fakeStorage(initial = {}) {
@@ -22,8 +29,11 @@ function fakeStorage(initial = {}) {
 }
 
 test('a fresh load seeds the baseline history', () => {
-  const history = loadSampleHistory({ now: NOW, seed: 42 }, fakeStorage())
-  assert.equal(history.length, SAMPLE_FEED_COUNT)
+  const storage = fakeStorage()
+  const history = loadSampleHistory({ now: NOW, seed: 42 }, storage)
+  assert.ok(history.length >= SAMPLE_FEED_DAYS * SAMPLE_FEED_MIN_PER_DAY)
+  // The seeded baseline is written straight back so it stays stable.
+  assert.equal(readSampleHistory(storage)?.length, history.length)
 })
 
 test('sample history is append-only: appends grow the list and keep every post', () => {
@@ -38,10 +48,11 @@ test('sample history is append-only: appends grow the list and keep every post',
 
 test('appending repeatedly never drops or duplicates a post', () => {
   let history = loadSampleHistory({ now: NOW, seed: 1 }, fakeStorage())
+  const baseline = history.length
   for (let i = 1; i <= 25; i += 1) {
     history = appendSamplePost(history, { now: NOW + i * 60000, seed: 100 + i })
   }
-  assert.equal(history.length, SAMPLE_FEED_COUNT + 25)
+  assert.equal(history.length, baseline + 25)
   assert.equal(new Set(history.map((post) => post.id)).size, history.length)
 })
 
@@ -59,6 +70,20 @@ test('appending to an empty history yields exactly one post', () => {
   assert.equal(appendSamplePost([], { now: NOW, seed: 2 }).length, 1)
 })
 
+test('growing the history adds a post to storage without touching the caller view', () => {
+  const storage = fakeStorage()
+  const base = loadSampleHistory({ now: NOW, seed: 11 }, storage)
+  const baseline = base.length
+  const grown = growSampleHistory({ now: NOW, seed: 200 }, storage)
+  assert.equal(grown.length, baseline + 1)
+  // The on-screen list the caller already holds is never mutated by the growth.
+  assert.equal(base.length, baseline)
+  // A later load (a reload or Refresh) sees the silently grown post.
+  const restored = loadSampleHistory({ now: NOW, seed: 999 }, storage)
+  assert.equal(restored.length, grown.length)
+  assert.ok(restored.some((post) => post.id === grown[0].id))
+})
+
 test('history persists across loads via the storage backend', () => {
   const storage = fakeStorage()
   const history = appendSamplePost(loadSampleHistory({ now: NOW, seed: 5 }, storage), { now: NOW + 1, seed: 6 })
@@ -70,18 +95,21 @@ test('history persists across loads via the storage backend', () => {
 test('a corrupted payload falls back to the baseline instead of throwing', () => {
   const storage = fakeStorage({ [SAMPLE_HISTORY_KEY]: '{not json' })
   assert.equal(readSampleHistory(storage), null)
-  assert.equal(loadSampleHistory({ now: NOW, seed: 3 }, storage).length, SAMPLE_FEED_COUNT)
+  assert.ok(loadSampleHistory({ now: NOW, seed: 3 }, storage).length >= SAMPLE_FEED_DAYS * SAMPLE_FEED_MIN_PER_DAY)
 })
 
 test('a disabled storage backend degrades gracefully', () => {
   assert.equal(readSampleHistory(null), null)
   assert.doesNotThrow(() => writeSampleHistory([], null))
-  assert.equal(loadSampleHistory({ now: NOW, seed: 3 }, null).length, SAMPLE_FEED_COUNT)
+  assert.ok(loadSampleHistory({ now: NOW, seed: 3 }, null).length >= SAMPLE_FEED_DAYS * SAMPLE_FEED_MIN_PER_DAY)
 })
 
-test('an auto-created sample post is well-formed and stamped at now', () => {
+test('an auto-created sample post is well-formed and dated in the recent past', () => {
   const post = createSamplePost({ now: NOW, seed: 9 })
-  assert.equal(new Date(post.createdAt).getTime(), NOW)
+  const ms = new Date(post.createdAt).getTime()
+  const todayStart = Math.floor(NOW / DAY) * DAY
+  assert.ok(ms <= NOW, 'never future-dated')
+  assert.ok(ms >= todayStart - SAMPLE_FEED_RECENT_DAYS * DAY, 'within the recent window')
   assert.equal(post.sample, true)
   assert.equal(post.status, 'active')
   assert.ok(post.id.startsWith('sample-post-'))
@@ -89,7 +117,9 @@ test('an auto-created sample post is well-formed and stamped at now', () => {
     assert.ok(key in post, `post is missing ${key}`)
   }
   for (const comment of post.comments) {
-    assert.equal(new Date(comment.createdAt).getTime(), NOW, 'a comment lands at the post time, never later')
+    const commentMs = new Date(comment.createdAt).getTime()
+    assert.ok(commentMs >= ms, 'a comment never precedes its post')
+    assert.ok(commentMs <= NOW, 'a comment never lands in the future')
   }
 })
 

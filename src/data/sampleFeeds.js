@@ -1,23 +1,31 @@
 // Generic sample feed for the Feeds page. When the live feed is empty — or the
 // database is unavailable — the page shows these posts so the surface always
-// looks alive and keeps updating.
+// looks alive.
 //
 // The module is dependency-free so the Node test runner can import it directly
 // and the browser bundle stays small. The generator is deterministic for a
 // given seed: the same seed always picks the same accounts and copy, so the
-// "random" assignment is verifiable. Timestamps are always placed inside the
-// window from 23 January 2024 up to the current date.
+// "random" assignment is verifiable.
+//
+// Historical posts follow one rule: 3 to 5 posts per calendar day over a rolling
+// window of the last SAMPLE_FEED_DAYS days, spread evenly across each day and
+// never dated in the future.
 
-// The baseline sample feed seeds two full Feed pages (the Feed shows 7–10 posts
-// per page), so page navigation works out of the box before any new posts are
-// auto-created on top of it.
-export const SAMPLE_FEED_COUNT = 16
+// The rolling window of history, in days. The baseline seeds a full feed for
+// every day in this window so pagination and the timeframe filters all have
+// content, while staying small enough to persist comfortably in localStorage.
+export const SAMPLE_FEED_DAYS = 365
 
-// The oldest possible sample post: 23 January 2024 (UTC).
-export const SAMPLE_FEED_EARLIEST = Date.UTC(2024, 0, 23, 0, 0, 0)
+// Each calendar day in the window carries between this many and this many posts.
+export const SAMPLE_FEED_MIN_PER_DAY = 3
+export const SAMPLE_FEED_MAX_PER_DAY = 5
 
+// A newly auto-created post is placed on a random day within this many days of
+// now (inclusive), at a random time of day, clamped so it is never future-dated.
+export const SAMPLE_FEED_RECENT_DAYS = 14
+
+const DAY = 86400000
 const MINUTE = 60000
-const HOUR = 3600000
 
 // Generic, brand-safe accounts. Avatars are left null so the Avatar component
 // renders a themed initials badge (no external image dependency).
@@ -70,6 +78,18 @@ function mulberry32(seed) {
   }
 }
 
+function startOfUtcDay(ms) {
+  return Math.floor(ms / DAY) * DAY
+}
+
+// A stable, human-readable day key (YYYYMMDD, UTC) used to build unique ids.
+function dayKey(ms) {
+  const d = new Date(ms)
+  const month = String(d.getUTCMonth() + 1).padStart(2, '0')
+  const day = String(d.getUTCDate()).padStart(2, '0')
+  return `${d.getUTCFullYear()}${month}${day}`
+}
+
 function reactionCounts(rng) {
   const counts = {}
   const kinds = 1 + Math.floor(rng() * 3)
@@ -87,8 +107,7 @@ function buildComments(rng, post, end) {
   const comments = []
   for (let i = 0; i < count; i += 1) {
     const author = ACCOUNTS[Math.floor(rng() * ACCOUNTS.length)]
-    // Clamp so a comment never lands after the feed's "now", even when a post is
-    // created right at the window edge (auto-created posts are stamped at now).
+    // Clamp so a comment never lands after the feed's "now".
     const at = new Date(Math.min(end, createdMs + Math.floor(rng() * window))).toISOString()
     comments.push({
       id: `${post.id}-comment-${i + 1}`,
@@ -108,30 +127,23 @@ function buildComments(rng, post, end) {
   return comments
 }
 
-// Builds SAMPLE_FEED_COUNT posts (newest first, matching the live feed
-// ordering) with timestamps that span 23 January 2024 to now. Authors and copy
-// are drawn from the pools with repetition, so the count can exceed the pool
-// size while still reproducing exactly for a given seed.
-export function createSampleFeeds({ now = Date.now(), seed = now } = {}) {
-  const rng = mulberry32(seed)
-  const end = Math.max(Number(now) || Date.now(), SAMPLE_FEED_EARLIEST)
-  const count = Math.max(1, Math.floor(SAMPLE_FEED_COUNT))
-
-  // The oldest post sits on the 23 January 2024 floor and the newest lands a few
-  // minutes before now; the posts in between are spread evenly across the window
-  // so their ages step down one page at a time.
-  const oldest = Math.min(end, SAMPLE_FEED_EARLIEST + Math.floor(rng() * 6 * HOUR))
-  const newest = Math.max(oldest, end - (2 * MINUTE + Math.floor(rng() * 88 * MINUTE)))
-  const range = Math.max(1, newest - oldest)
-
-  const posts = []
-  for (let index = 0; index < count; index += 1) {
+// Builds the posts for one calendar day: 3–5 of them, spread evenly across the
+// day. `span` is the length of the day that has actually elapsed (a full day for
+// past days, the elapsed part of today for the current day), so nothing is ever
+// dated in the future.
+function buildDayPosts(rng, { dayStart, span, key, end }, sink) {
+  const perDay = SAMPLE_FEED_MIN_PER_DAY
+    + Math.floor(rng() * (SAMPLE_FEED_MAX_PER_DAY - SAMPLE_FEED_MIN_PER_DAY + 1))
+  for (let slot = 0; slot < perDay; slot += 1) {
     const account = ACCOUNTS[Math.floor(rng() * ACCOUNTS.length)]
-    // index 0 is the oldest; the last index lands on `newest`.
-    const fraction = count === 1 ? 1 : index / (count - 1)
-    const createdAt = new Date(Math.round(oldest + range * fraction)).toISOString()
+    // Each slot owns an equal slice of the day and the post sits near its
+    // centre; the small jitter breaks the regular cadence without letting the
+    // posts bunch up, so they stay evenly spread across the whole day.
+    const fraction = (slot + 0.5 + (rng() - 0.5) * 0.5) / perDay
+    const at = Math.round(dayStart + fraction * span)
+    const createdAt = new Date(Math.min(at, end)).toISOString()
     const post = {
-      id: `sample-post-${index + 1}`,
+      id: `sample-post-${key}-${slot + 1}`,
       userId: account.id,
       userName: account.name,
       userAvatar: null,
@@ -148,22 +160,45 @@ export function createSampleFeeds({ now = Date.now(), seed = now } = {}) {
       sample: true,
     }
     post.comments = buildComments(rng, post, end)
-    posts.push(post)
+    sink.push(post)
   }
-
-  // Newest first, matching the live feed's created_at descending order.
-  return posts.reverse()
 }
 
-// A single freshly auto-created sample post, stamped at `now`. The Feeds page
-// appends these to its persistent history rather than replacing the list, so
-// every auto-created post stays in the feed for the life of the session and
-// beyond. The id encodes the timestamp plus a seed-derived suffix, so posts
-// created at the same millisecond still get distinct, stable ids.
+// Builds the baseline feed: 3–5 posts for every calendar day in the rolling
+// SAMPLE_FEED_DAYS-day window ending today. Posts are returned newest first to
+// match the live feed's created_at descending order.
+export function createSampleFeeds({ now = Date.now(), seed = now } = {}) {
+  const rng = mulberry32(seed)
+  const end = Math.round(Number(now) || Date.now())
+  const todayStart = startOfUtcDay(end)
+
+  const posts = []
+  for (let offset = SAMPLE_FEED_DAYS - 1; offset >= 0; offset -= 1) {
+    const dayStart = todayStart - offset * DAY
+    // Past days are whole; today only runs up to "now", so nothing is future.
+    const span = Math.max(1, Math.min(DAY, end - dayStart + 1))
+    buildDayPosts(rng, { dayStart, span, key: dayKey(dayStart), end }, posts)
+  }
+
+  return posts.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+}
+
+// A single freshly auto-created sample post. Its timestamp is a random day
+// within the recent window and a random time of day, clamped so it is never in
+// the future — deliberately avoiding any predictable sequential cadence. The id
+// encodes the timestamp plus a seed-derived suffix, so posts created at the same
+// millisecond still get distinct, stable ids.
 export function createSamplePost({ now = Date.now(), seed = now } = {}) {
   const rng = mulberry32(seed)
+  const end = Math.round(Number(now) || Date.now())
+  const todayStart = startOfUtcDay(end)
+
+  const daysAgo = Math.floor(rng() * (SAMPLE_FEED_RECENT_DAYS + 1))
+  const dayStart = todayStart - daysAgo * DAY
+  const span = Math.max(1, Math.min(DAY, end - dayStart + 1))
+  const at = Math.min(end, Math.round(dayStart + rng() * span))
+
   const account = ACCOUNTS[Math.floor(rng() * ACCOUNTS.length)]
-  const at = Math.max(SAMPLE_FEED_EARLIEST, Math.round(Number(now) || Date.now()))
   const createdAt = new Date(at).toISOString()
   const post = {
     id: `sample-post-${at}-${Math.floor(rng() * 16777216)}`,
@@ -182,6 +217,6 @@ export function createSamplePost({ now = Date.now(), seed = now } = {}) {
     comments: [],
     sample: true,
   }
-  post.comments = buildComments(rng, post, at)
+  post.comments = buildComments(rng, post, end)
   return post
 }

@@ -1,0 +1,96 @@
+name: Deploy to production
+
+# Fully automated continuous deployment.
+#
+# A push to main runs the full pre-deployment gate (lint + project rules, the
+# complete test suite, environment validation, a production build and an artifact
+# check). Only when every check passes does the deploy job trigger the Vercel
+# Production deploy hook, then verify the resulting deployment reaches READY for
+# the pushed commit and roll production back to the previous deployment if it
+# does not. No manual promotion step is required.
+#
+# Required repository secrets (Settings -> Secrets and variables -> Actions):
+#   VERCEL_DEPLOY_HOOK_URL  Production deploy hook (branch: main)
+#   VERCEL_TOKEN            Vercel API token, for verification + rollback
+#   VERCEL_PROJECT_ID       Vercel project id
+#   VERCEL_ORG_ID           Vercel team/org id (omit for a personal project)
+# Optional repository variables (browser-safe build input):
+#   VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Never cancel an in-flight production deploy; queue the next one behind it so
+# two deploys can never race for the production alias.
+concurrency:
+  group: production-deploy
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+      VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
+      NODE_OPTIONS: --max-old-space-size=4096
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install JavaScript dependencies
+        run: npm ci
+
+      # `npm run lint` runs ESLint and then scripts/check-project-rules.mjs, which
+      # enforces the four AGENTS.md rules: no payments, reportable/blockable UGC,
+      # VITE_AUTH_PROVIDER stays supabase, and no service-role proxying of user data.
+      - name: Lint and enforce project rules
+        run: npm run lint
+
+      - name: Run the full test suite
+        run: node --test "tests/*.test.mjs"
+
+      - name: Validate the production environment
+        run: npm run env:validate
+
+      - name: Build production artifacts
+        run: npm run build
+
+      - name: Verify the build artifacts
+        run: node scripts/verify-build-artifacts.mjs
+
+      - name: Upload build artifacts for audit
+        uses: actions/upload-artifact@v4
+        with:
+          name: production-build
+          path: dist/
+          retention-days: 14
+
+  deploy:
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Trigger, verify and (if needed) roll back the production deploy
+        env:
+          VERCEL_DEPLOY_HOOK_URL: ${{ secrets.VERCEL_DEPLOY_HOOK_URL }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          GITHUB_SHA: ${{ github.sha }}
+        run: node scripts/trigger-production-deploy.mjs

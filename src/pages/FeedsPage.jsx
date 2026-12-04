@@ -2,6 +2,7 @@ import { lazy, Suspense, useState, useEffect, useCallback, useMemo, useRef } fro
 import { useNavigate } from 'react-router-dom'
 import {
   ArrowLeftIcon,
+  ArrowPathIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
   HeartIcon,
@@ -47,7 +48,7 @@ import {
   isFeedAvailable,
 } from '../lib/feeds'
 import { FEED_COMMENT_MAX_LENGTH, FEED_POST_MAX_LENGTH } from '../lib/feedContent'
-import { appendSamplePost, loadSampleHistory, writeSampleHistory } from '../lib/sampleFeedHistory'
+import { growSampleHistory, loadSampleHistory } from '../lib/sampleFeedHistory'
 import { DEFAULT_FEED_TIMEFRAME, FEED_TIMEFRAMES, filterFeedsByTimeframe } from '../lib/feedTimeframe'
 import { FEED_PAGE_SIZE, clampPageIndex, paginateFeeds, sortFeedsByDateDesc } from '../lib/feedPagination'
 import { useMediaUrl } from '../hooks/useMediaUrl'
@@ -56,7 +57,9 @@ const MEDIA_ACCEPT = 'image/jpeg,image/png,image/gif,image/webp,video/mp4,video/
 const MAX_MEDIA = 10
 
 // While the sample feed is on screen there are no real database events, so the
-// page auto-creates fresh sample posts on a timer to keep the feed live.
+// page grows fresh sample posts on a timer. Growth is silent: new posts are
+// written to the persistent history in the background and only surface when the
+// reader reloads the page or presses Refresh.
 const SAMPLE_AUTO_CREATE_MS = 30000
 
 // Feed media can be a Supabase signed URL or an `r2://` reference for large
@@ -120,6 +123,9 @@ export default function FeedsPage() {
 
   const [feeds, setFeeds] = useState([])
   const [loading, setLoading] = useState(true)
+  // True only while the reader's manual Refresh is in flight, so the button can
+  // show progress without swapping the whole feed out for the loading state.
+  const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [contacts, setContacts] = useState([])
@@ -163,8 +169,9 @@ export default function FeedsPage() {
   const [reportTarget, setReportTarget] = useState(null)
 
   // Shows the built-in sample feed. Posts are restored from the persistent
-  // history when present (so auto-created posts survive refreshes and sessions),
-  // otherwise a fresh four-post baseline spanning 23 January 2024 to now is used.
+  // history when present (so silently grown posts survive refreshes and
+  // sessions), otherwise a fresh baseline spanning the rolling history window is
+  // generated and persisted.
   const showSamples = useCallback(() => {
     setFeeds(loadSampleHistory({ now: Date.now(), seed: sampleSeed }))
     setUsingSamples(true)
@@ -196,6 +203,18 @@ export default function FeedsPage() {
 
   useEffect(() => { loadFeed() }, [loadFeed])
 
+  // The manual Refresh: a full re-fetch of the latest posts. It runs the same
+  // load path as a page reload but keeps the current view mounted, so the feed
+  // updates in place instead of flashing the loading screen.
+  const refreshFeed = useCallback(async () => {
+    setRefreshing(true)
+    try {
+      await loadFeed()
+    } finally {
+      setRefreshing(false)
+    }
+  }, [loadFeed])
+
   useEffect(() => {
     if (!feedAvailable) return undefined
     const handleError = (e) => {
@@ -209,25 +228,20 @@ export default function FeedsPage() {
     }
   }, [feedAvailable, loadFeed])
 
-  // Real-time updates for the sample feed: with no database events to listen to,
-  // a fresh sample post is appended on a timer so new content appears without a
-  // manual refresh. Posts are appended — never replaced — so the feed keeps its
-  // full history and nothing is ever lost.
+  // Silent background growth for the sample feed. With no database events to
+  // listen to, a fresh sample post is grown onto the persistent history on a
+  // timer. The new post is written to storage only — never to the on-screen
+  // list — so it stays invisible until the reader reloads the page or presses
+  // Refresh, which re-reads the history.
   useEffect(() => {
     if (!usingSamples) return undefined
     let tick = 0
     const id = setInterval(() => {
       tick += 1
-      setFeeds((prev) => appendSamplePost(prev, { now: Date.now(), seed: sampleSeed + tick }))
+      growSampleHistory({ now: Date.now(), seed: sampleSeed + tick })
     }, SAMPLE_AUTO_CREATE_MS)
     return () => clearInterval(id)
   }, [usingSamples, sampleSeed])
-
-  // Persist the sample history whenever it changes so auto-created posts survive
-  // page refreshes and new sessions.
-  useEffect(() => {
-    if (usingSamples) writeSampleHistory(feeds)
-  }, [feeds, usingSamples])
 
   useEffect(() => {
     const loadContacts = async () => {
@@ -630,6 +644,16 @@ export default function FeedsPage() {
               <span className="hidden rounded-full bg-badge-blue/15 px-2 py-1 text-xs font-medium text-badge-blue sm:inline">Admin posting</span>
             )}
             <button
+              onClick={refreshFeed}
+              disabled={refreshing}
+              aria-label="Refresh feed"
+              title="Refresh feed"
+              className="flex items-center gap-1.5 rounded-full border border-border px-3 py-2 text-sm font-medium text-foreground transition hover:bg-muted disabled:opacity-50"
+            >
+              <ArrowPathIcon className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} />
+              <span className="hidden sm:inline">{refreshing ? 'Refreshing…' : 'Refresh'}</span>
+            </button>
+            <button
               onClick={() => { resetComposer(); setComposerOpen(true) }}
               className="rounded-full bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
             >
@@ -680,9 +704,31 @@ export default function FeedsPage() {
         {error && <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">{error}</p>}
         {notice && <p role="status" className="rounded-lg border border-primary/30 bg-primary/10 p-3 text-sm text-primary">{notice}</p>}
         {usingSamples && (
-          <p role="status" className="rounded-lg border border-border bg-muted/50 p-3 text-xs text-muted-foreground">
-            Showing sample posts. New posts appear here automatically and are kept in your feed history.
-          </p>
+          <div
+            aria-hidden="true"
+            className="overflow-hidden rounded-xl border border-border bg-gradient-to-r from-primary/5 via-muted/40 to-primary/5"
+          >
+            <svg viewBox="0 0 400 48" preserveAspectRatio="none" className="h-12 w-full text-primary/25" role="presentation" focusable="false">
+              <defs>
+                <pattern id="feed-decor-dots" width="24" height="24" patternUnits="userSpaceOnUse">
+                  <circle cx="4" cy="4" r="1.6" fill="currentColor" />
+                  <circle cx="16" cy="16" r="1.2" fill="currentColor" />
+                </pattern>
+                <linearGradient id="feed-decor-fade" x1="0" y1="0" x2="1" y2="0">
+                  <stop offset="0" stopColor="white" stopOpacity="0" />
+                  <stop offset="0.5" stopColor="white" stopOpacity="1" />
+                  <stop offset="1" stopColor="white" stopOpacity="0" />
+                </linearGradient>
+                <mask id="feed-decor-mask">
+                  <rect width="400" height="48" fill="url(#feed-decor-fade)" />
+                </mask>
+              </defs>
+              <rect width="400" height="48" fill="url(#feed-decor-dots)" mask="url(#feed-decor-mask)" />
+              <path d="M0 24 H120 M280 24 H400" stroke="currentColor" strokeWidth="1" strokeLinecap="round" />
+              <circle cx="200" cy="24" r="7" fill="none" stroke="currentColor" strokeWidth="1.5" />
+              <circle cx="200" cy="24" r="2.5" fill="currentColor" />
+            </svg>
+          </div>
         )}
 
         {loading ? (

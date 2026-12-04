@@ -1,46 +1,79 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  SAMPLE_FEED_COUNT,
-  SAMPLE_FEED_EARLIEST,
+  SAMPLE_FEED_DAYS,
+  SAMPLE_FEED_MIN_PER_DAY,
+  SAMPLE_FEED_MAX_PER_DAY,
+  SAMPLE_FEED_RECENT_DAYS,
   createSampleFeeds,
+  createSamplePost,
 } from '../src/data/sampleFeeds.js'
 
 const NOW = Date.UTC(2026, 11, 4, 12, 0, 0)
 const SEED = 1234567
+const DAY = 86400000
 
-test('the sample feed seeds at least a full Feed page of posts', () => {
+const dayKey = (ms) => new Date(ms).toISOString().slice(0, 10)
+const at = (post) => new Date(post.createdAt).getTime()
+
+test('the baseline fills at least one Feed page and stays within the per-day bounds', () => {
+  const posts = createSampleFeeds({ now: NOW, seed: SEED })
   // The Feed shows 7–10 posts per page, so the baseline must fill at least one.
-  assert.ok(SAMPLE_FEED_COUNT >= 7, 'the baseline fills a feed page')
-  assert.equal(createSampleFeeds({ now: NOW, seed: SEED }).length, SAMPLE_FEED_COUNT)
+  assert.ok(posts.length >= 7, 'the baseline fills a feed page')
+  assert.ok(posts.length >= SAMPLE_FEED_DAYS * SAMPLE_FEED_MIN_PER_DAY)
+  assert.ok(posts.length <= SAMPLE_FEED_DAYS * SAMPLE_FEED_MAX_PER_DAY)
 })
 
-test('sample timestamps span 23 January 2024 to the current date', () => {
+test('every calendar day carries 3 to 5 posts', () => {
   const posts = createSampleFeeds({ now: NOW, seed: SEED })
+  const perDay = new Map()
   for (const post of posts) {
-    const at = new Date(post.createdAt).getTime()
-    assert.ok(Number.isFinite(at), 'createdAt must be a valid date')
-    assert.ok(at >= SAMPLE_FEED_EARLIEST, 'post is on or after 23 Jan 2024')
-    assert.ok(at <= NOW, 'post is on or before now')
+    const key = dayKey(at(post))
+    perDay.set(key, (perDay.get(key) ?? 0) + 1)
   }
+  assert.equal(perDay.size, SAMPLE_FEED_DAYS, 'the window spans a full year of days')
+  for (const [key, count] of perDay) {
+    assert.ok(
+      count >= SAMPLE_FEED_MIN_PER_DAY && count <= SAMPLE_FEED_MAX_PER_DAY,
+      `${key} has ${count} posts`,
+    )
+  }
+})
 
-  const times = posts.map((post) => new Date(post.createdAt).getTime())
-  const oldest = Math.min(...times)
-  const newest = Math.max(...times)
-  // The oldest post sits on the 23 January 2024 floor (within a few hours).
-  assert.ok(oldest - SAMPLE_FEED_EARLIEST <= 6 * 3600000)
-  // The newest post is within roughly an hour and a half of "now".
-  assert.ok(NOW - newest <= 92 * 60000)
+test('sample timestamps stay inside the rolling window and never land in the future', () => {
+  const posts = createSampleFeeds({ now: NOW, seed: SEED })
+  const todayStart = Math.floor(NOW / DAY) * DAY
+  const earliest = todayStart - (SAMPLE_FEED_DAYS - 1) * DAY
+  for (const post of posts) {
+    const ms = at(post)
+    assert.ok(Number.isFinite(ms), 'createdAt must be a valid date')
+    assert.ok(ms >= earliest, 'post is on or after the window start')
+    assert.ok(ms <= NOW, 'post is on or before now')
+  }
+})
+
+test('posts within a day are spread evenly rather than clustered', () => {
+  const posts = createSampleFeeds({ now: NOW, seed: SEED })
+  const groups = new Map()
+  for (const post of posts) {
+    const key = dayKey(at(post))
+    if (!groups.has(key)) groups.set(key, [])
+    groups.get(key).push(at(post))
+  }
+  // Inspect a full (non-current) day in the middle of the window.
+  const sample = groups.get(dayKey(NOW - 30 * DAY))
+  const spread = Math.max(...sample) - Math.min(...sample)
+  assert.ok(spread >= 0.5 * DAY, `posts span ${spread}ms of the day`)
 })
 
 test('sample posts are ordered newest first like the live feed', () => {
   const posts = createSampleFeeds({ now: NOW, seed: SEED })
-  const times = posts.map((post) => new Date(post.createdAt).getTime())
+  const times = posts.map(at)
   const sorted = [...times].sort((a, b) => b - a)
   assert.deepEqual(times, sorted)
 })
 
-test('random user assignment reproduces for a fixed seed and draws known authors', () => {
+test('generation reproduces for a fixed seed and draws known authors', () => {
   const first = createSampleFeeds({ now: NOW, seed: SEED })
   const second = createSampleFeeds({ now: NOW, seed: SEED })
   assert.deepEqual(first, second, 'the same seed yields the same feed')
@@ -72,19 +105,37 @@ test('sample posts carry the same shape the live feed renders', () => {
 test('sample comments never appear after the post or after now', () => {
   const posts = createSampleFeeds({ now: NOW, seed: SEED })
   for (const post of posts) {
-    const postAt = new Date(post.createdAt).getTime()
+    const postAt = at(post)
     for (const comment of post.comments) {
-      const at = new Date(comment.createdAt).getTime()
-      assert.ok(at >= postAt, 'comment is not before its post')
-      assert.ok(at <= NOW, 'comment is not in the future')
+      const commentAt = new Date(comment.createdAt).getTime()
+      assert.ok(commentAt >= postAt, 'comment is not before its post')
+      assert.ok(commentAt <= NOW, 'comment is not in the future')
       assert.equal(comment.status, 'active')
       assert.equal(comment.parentId, null)
     }
   }
 })
 
-test('a clock before the start of the window still yields the full baseline', () => {
-  const posts = createSampleFeeds({ now: Date.UTC(2023, 0, 1), seed: SEED })
-  assert.equal(posts.length, SAMPLE_FEED_COUNT)
-  for (const post of posts) assert.ok(Number.isFinite(new Date(post.createdAt).getTime()))
+test('a clock before the window still yields a full baseline', () => {
+  const early = Date.UTC(2023, 0, 1, 9, 0, 0)
+  const posts = createSampleFeeds({ now: early, seed: SEED })
+  assert.ok(posts.length >= SAMPLE_FEED_DAYS * SAMPLE_FEED_MIN_PER_DAY)
+  for (const post of posts) {
+    assert.ok(at(post) <= early, 'no post is future-dated')
+  }
+})
+
+test('a new auto-created post uses a random recent day and time, never the future', () => {
+  const todayStart = Math.floor(NOW / DAY) * DAY
+  const floor = todayStart - SAMPLE_FEED_RECENT_DAYS * DAY
+  const timestamps = new Set()
+  for (let seed = 1; seed <= 40; seed += 1) {
+    const post = createSamplePost({ now: NOW, seed })
+    const ms = at(post)
+    assert.ok(ms <= NOW, 'never future-dated')
+    assert.ok(ms >= floor, 'within the recent window')
+    timestamps.add(ms)
+  }
+  // A sequential 1-minute cadence would collapse to a handful of values.
+  assert.ok(timestamps.size > 20, 'timestamps are randomly distributed, not sequential')
 })

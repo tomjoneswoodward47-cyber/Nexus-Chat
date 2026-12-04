@@ -24,6 +24,16 @@ function statusLabel(call) {
   return 'Call ended'
 }
 
+// A single word describing where the call currently is. It drives the animated
+// status indicator and the tile entrance animations, and is exposed on the
+// overlay as `data-call-phase` so each state is addressable in tests and styling.
+function callPhase(call) {
+  if (call.state === 'ended') return 'ended'
+  if (call.state === 'connected') return call.reconnecting ? 'reconnecting' : 'connected'
+  if (call.state === 'connecting') return 'connecting'
+  return call.direction === 'incoming' ? 'incoming' : 'outgoing'
+}
+
 function cameraLabel(call) {
   if (call.kind !== CALL_KINDS.VIDEO) return 'Turn on camera'
   return call.localVideo ? 'Turn off camera' : 'Turn on camera'
@@ -62,6 +72,56 @@ function VideoSurface({ stream, muted = true, mirrored = false, className = '' }
   )
 }
 
+// Two rings that expand out from the peer avatar while the call rings, so an
+// incoming or outgoing call reads as "live" at a glance.
+function RingPulses({ active }) {
+  if (!active) return null
+  return (
+    <span aria-hidden="true" className="pointer-events-none absolute inset-0">
+      <span className="call-ring absolute inset-0 rounded-full border-2 border-white/40" />
+      <span className="call-ring call-ring-delay absolute inset-0 rounded-full border-2 border-white/25" />
+    </span>
+  )
+}
+
+// The trailing dots shown while the call is connecting or reconnecting.
+function ConnectingDots() {
+  return (
+    <span aria-hidden="true" className="inline-flex items-center gap-1">
+      <span className="call-dot h-1 w-1 rounded-full bg-current" />
+      <span className="call-dot call-dot-delay-1 h-1 w-1 rounded-full bg-current" />
+      <span className="call-dot call-dot-delay-2 h-1 w-1 rounded-full bg-current" />
+    </span>
+  )
+}
+
+// Live call-quality feedback: a three-bar signal meter that fills to match the
+// current video quality tier (low / medium / high).
+const QUALITY_LEVELS = { low: 1, medium: 2, high: 3 }
+const QUALITY_BAR_HEIGHTS = ['h-1.5', 'h-2.5', 'h-3.5']
+
+function QualityMeter({ quality }) {
+  const level = QUALITY_LEVELS[quality] ?? 2
+  return (
+    <span
+      role="status"
+      aria-live="polite"
+      aria-label={`Call quality ${quality}`}
+      className="inline-flex items-center gap-1 rounded-full bg-black/40 px-2 py-0.5 text-xs text-gray-200"
+    >
+      <span aria-hidden="true" className="inline-flex items-end gap-[2px]">
+        {QUALITY_BAR_HEIGHTS.map((height, index) => (
+          <span
+            key={height}
+            className={`w-[3px] rounded-sm ${height} ${index < level ? 'bg-emerald-400' : 'bg-white/25'}`}
+          />
+        ))}
+      </span>
+      <span className="uppercase tracking-wide">{quality}</span>
+    </span>
+  )
+}
+
 function ControlButton({ onClick, label, className, disabled = false, pressed, children }) {
   return (
     <button
@@ -71,7 +131,7 @@ function ControlButton({ onClick, label, className, disabled = false, pressed, c
       title={label}
       aria-label={label}
       aria-pressed={pressed}
-      className={`rounded-full p-4 text-white transition-colors disabled:cursor-wait disabled:opacity-60 ${className}`}
+      className={`rounded-full p-4 text-white transition duration-150 ease-out active:scale-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 disabled:cursor-wait disabled:opacity-60 disabled:active:scale-100 ${className}`}
     >
       {children}
     </button>
@@ -102,6 +162,9 @@ export default function VoiceCallOverlay() {
 
   if (!call) return null
 
+  const phase = callPhase(call)
+  const isRinging = call.state === 'ringing'
+  const connected = call.state === 'connected'
   const isIncomingRinging = call.direction === 'incoming' && call.state === 'ringing'
   const inCall = call.state === 'connecting' || call.state === 'connected'
   // The outgoing pre-connection screen (state `ringing`, direction `outgoing`)
@@ -109,6 +172,8 @@ export default function VoiceCallOverlay() {
   // and transport already exist while the callee's phone is ringing.
   const isOutgoingRinging = call.direction === 'outgoing' && call.state === 'ringing'
   const showMute = inCall || isOutgoingRinging
+  const showDots = call.state === 'connecting' || Boolean(call.reconnecting)
+  const pulsingStatus = isRinging || call.state === 'connecting' || Boolean(call.reconnecting)
   const showVideo = call.kind === CALL_KINDS.VIDEO && inCall
   const showRemoteVideo = showVideo && call.remoteVideo
   const toggleSpeakerphoneFromUi = async () => {
@@ -125,7 +190,7 @@ export default function VoiceCallOverlay() {
   }
 
   const controls = call.state !== 'ended' && (
-    <div className="flex items-center justify-center gap-3 sm:gap-6">
+    <div className="flex flex-wrap items-center justify-center gap-2.5 sm:gap-6">
       {isIncomingRinging && (
         <ControlButton onClick={acceptCall} label="Accept call" className="bg-green-600 p-5 hover:bg-green-700">
           <Phone className="h-7 w-7" />
@@ -174,7 +239,7 @@ export default function VoiceCallOverlay() {
         <ControlButton
           onClick={toggleCamera}
           label={cameraLabel(call)}
-          className={call.localVideo ? 'bg-gray-700 hover:bg-gray-600' : 'bg-gray-700 hover:bg-gray-600'}
+          className="bg-gray-700 hover:bg-gray-600"
         >
           {call.localVideo ? <Video className="h-6 w-6" /> : <VideoOff className="h-6 w-6" />}
         </ControlButton>
@@ -193,9 +258,7 @@ export default function VoiceCallOverlay() {
   const indicators = (
     <div className="flex flex-wrap items-center justify-center gap-2">
       {call.state === 'connected' && call.kind === CALL_KINDS.VIDEO && (
-        <span className="rounded-full bg-black/40 px-2 py-0.5 text-xs uppercase tracking-wide text-gray-200">
-          {call.quality}
-        </span>
+        <QualityMeter quality={call.quality} />
       )}
       {call.engine === 'native' && (
         <span className="rounded-full bg-black/40 px-2 py-0.5 text-xs uppercase tracking-wide text-gray-200">
@@ -226,25 +289,28 @@ export default function VoiceCallOverlay() {
 
   if (showVideo) {
     return (
-      <div className="fixed inset-0 z-[60] bg-gray-950">
+      <div data-call-phase={phase} className="call-overlay fixed inset-0 z-[60] bg-gray-950">
         <div className="absolute inset-0">
           {/* The native engine renders video into a platform surface on top of
               the WebView, so the placeholder stays behind it either way. */}
           <VideoSurface stream={remoteStream} className="h-full w-full object-cover" />
           {!showRemoteVideo && (
             <div className="absolute inset-0 flex flex-col items-center justify-center">
-              <Avatar src={call.peerAvatar} alt={call.peerName} size="2xl" />
+              <span className={`inline-flex rounded-full ${connected ? 'call-breathe' : ''}`}>
+                <Avatar src={call.peerAvatar} alt={call.peerName} size="2xl" />
+              </span>
               <p className="mt-4 text-sm text-gray-400">
-                {call.kind === CALL_KINDS.VIDEO && !call.remoteVideo ? "Camera off" : 'Waiting for video…'}
+                {call.kind === CALL_KINDS.VIDEO && !call.remoteVideo ? 'Camera off' : 'Waiting for video…'}
               </p>
             </div>
           )}
         </div>
 
-        <div className="absolute inset-x-0 top-0 flex flex-col items-center gap-2 bg-gradient-to-b from-black/60 to-transparent px-6 pt-6 pb-10">
+        <div className="call-bar-top absolute inset-x-0 top-0 flex flex-col items-center gap-2 bg-gradient-to-b from-black/70 to-transparent px-6 pt-6 pb-10">
           <h2 className="text-lg font-semibold text-white">{call.peerName}</h2>
-          <p className={`text-sm ${call.state === 'connected' && !call.reconnecting ? 'font-mono text-green-400' : 'text-gray-300'} ${call.reconnecting ? 'animate-pulse' : ''}`}>
+          <p className={`inline-flex items-center gap-1.5 text-sm ${call.state === 'connected' && !call.reconnecting ? 'font-mono text-green-400' : 'text-gray-300'} ${call.reconnecting ? 'animate-pulse' : ''}`}>
             {statusLabel(call)}
+            {showDots && <ConnectingDots />}
           </p>
           {indicators}
           {call.error && <p className="text-sm text-red-400">{call.error}</p>}
@@ -252,7 +318,9 @@ export default function VoiceCallOverlay() {
           {speakerphoneError && <p role="alert" className="text-sm text-red-400">{speakerphoneError}</p>}
         </div>
 
-        <div className="absolute right-4 top-4 h-40 w-28 overflow-hidden rounded-xl border border-white/20 bg-gray-800 shadow-lg sm:h-44 sm:w-32">
+        {/* Local self-view tile. Animated in slightly after the remote surface,
+            so the two tiles feel like separate participants joining the call. */}
+        <div className="call-tile call-tile-delay absolute right-4 top-4 h-40 w-28 overflow-hidden rounded-xl border border-white/20 bg-gray-800 shadow-lg sm:h-44 sm:w-32">
           {call.localVideo ? (
             <VideoSurface stream={localStream} mirrored className="h-full w-full object-cover" />
           ) : (
@@ -260,7 +328,7 @@ export default function VoiceCallOverlay() {
           )}
         </div>
 
-        <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 to-transparent px-6 pt-10 pb-10">
+        <div className="call-bar call-safe-bottom absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 to-transparent px-6 pt-10">
           {controls}
         </div>
       </div>
@@ -268,16 +336,27 @@ export default function VoiceCallOverlay() {
   }
 
   return (
-    <div className="fixed inset-0 z-[60] flex flex-col items-center justify-center bg-gray-900/95 px-6">
-      <div className="text-center">
-        <Avatar src={call.peerAvatar} alt={call.peerName} size="2xl" />
-        <h2 className="mt-6 text-2xl font-semibold text-white">{call.peerName}</h2>
+    <div data-call-phase={phase} className="call-overlay fixed inset-0 z-[60] flex flex-col items-center justify-center bg-gray-900/95 px-6">
+      {/* Slow-drifting ambient glow so the voice screen does not feel flat. */}
+      <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
+        <span className="call-aurora absolute left-1/2 top-1/3 h-72 w-72 rounded-full bg-primary/20 blur-3xl" />
+      </div>
+
+      <div className="call-rise relative w-full max-w-sm text-center">
+        <div className="relative mx-auto inline-flex">
+          <RingPulses active={isRinging} />
+          <span className={`inline-flex rounded-full ${connected ? 'call-breathe' : ''}`}>
+            <Avatar src={call.peerAvatar} alt={call.peerName} size="2xl" />
+          </span>
+        </div>
+        <h2 className="mt-6 truncate text-2xl font-semibold text-white">{call.peerName}</h2>
         <p
-          className={`mt-2 ${
+          className={`mt-2 inline-flex items-center gap-1.5 ${
             call.state === 'connected' ? 'font-mono text-lg text-green-400' : 'text-gray-400'
-          } ${call.state === 'ringing' || call.state === 'connecting' || call.reconnecting ? 'animate-pulse' : ''}`}
+          } ${pulsingStatus ? 'animate-pulse' : ''}`}
         >
           {statusLabel(call)}
+          {showDots && <ConnectingDots />}
         </p>
         <div className="mt-3">{indicators}</div>
         {call.error && <p className="mt-2 text-sm text-red-400">{call.error}</p>}
@@ -285,7 +364,9 @@ export default function VoiceCallOverlay() {
         {speakerphoneError && <p role="alert" className="mt-2 text-sm text-red-400">{speakerphoneError}</p>}
       </div>
 
-      {controls && <div className="mt-12">{controls}</div>}
+      <div className="call-bar call-safe-bottom relative flex w-full justify-center">
+        {controls && <div className="mt-12">{controls}</div>}
+      </div>
     </div>
   )
 }

@@ -340,6 +340,73 @@
   from { opacity: 0; transform: translateY(8px); }
   to { opacity: 1; transform: translateY(0); }
 }
+
+/* ---------------------------------------------------------------------------
+   Call surface (voice & video overlay)
+   Motion for the call states: an entrance per state, participant tiles joining,
+   the control bar rising, and the ringing / connecting / quality indicators.
+   All compositor-only (opacity + transform) so it stays smooth under load. The
+   reduced-motion rule at the end of the sheet disables every animation for users
+   who ask for less motion.
+--------------------------------------------------------------------------- */
+@keyframes call-overlay-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes call-rise-in {
+  from { opacity: 0; transform: translateY(18px) scale(0.97); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes call-tile-in {
+  from { opacity: 0; transform: scale(0.9); }
+  to { opacity: 1; transform: scale(1); }
+}
+@keyframes call-bar-rise {
+  from { opacity: 0; transform: translateY(28px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes call-bar-drop {
+  from { opacity: 0; transform: translateY(-20px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+/* Two rings that expand out from the peer avatar while the call rings. */
+@keyframes call-ring-pulse {
+  0% { transform: scale(0.85); opacity: 0.5; }
+  70% { transform: scale(1.75); opacity: 0; }
+  100% { transform: scale(1.75); opacity: 0; }
+}
+/* The three connected-state dots. */
+@keyframes call-dot-pulse {
+  0%, 100% { opacity: 0.3; transform: scale(0.8); }
+  50% { opacity: 1; transform: scale(1); }
+}
+/* A gentle glow that breathes around the avatar once the call is connected. */
+@keyframes call-breathe {
+  0%, 100% { transform: scale(1); box-shadow: 0 0 0 0 hsl(var(--primary) / 0.35); }
+  50% { transform: scale(1.04); box-shadow: 0 0 0 16px hsl(var(--primary) / 0); }
+}
+/* Slow drifting ambient glow behind the voice-call avatar. */
+@keyframes call-aurora-drift {
+  0%, 100% { transform: translate3d(-50%, -50%, 0) scale(1); opacity: 0.5; }
+  50% { transform: translate3d(-46%, -54%, 0) scale(1.15); opacity: 0.8; }
+}
+
+.call-overlay { animation: call-overlay-in 220ms ease-out both; }
+.call-rise { animation: call-rise-in 300ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+.call-tile { animation: call-tile-in 340ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+.call-tile-delay { animation-delay: 90ms; }
+.call-bar { animation: call-bar-rise 320ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+.call-bar-top { animation: call-bar-drop 300ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+.call-ring { animation: call-ring-pulse 2.2s ease-out infinite; }
+.call-ring-delay { animation-delay: 1.1s; }
+.call-dot { animation: call-dot-pulse 1.1s ease-in-out infinite; }
+.call-dot-delay-1 { animation-delay: 0.15s; }
+.call-dot-delay-2 { animation-delay: 0.3s; }
+.call-breathe { animation: call-breathe 2.8s ease-in-out infinite; }
+.call-aurora { animation: call-aurora-drift 7s ease-in-out infinite; }
+/* Keeps the control bar clear of the home indicator / gesture bar on native. */
+.call-safe-bottom { padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 1.25rem); }
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
 }

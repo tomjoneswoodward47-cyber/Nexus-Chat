@@ -20,6 +20,10 @@ function defaultStorage() {
   }
 }
 
+function byNewestFirst(a, b) {
+  return new Date(b?.createdAt).getTime() - new Date(a?.createdAt).getTime()
+}
+
 // Reads the persisted sample history, returning null when there is nothing
 // valid to restore (missing, empty or corrupted) so the caller can seed a fresh
 // baseline instead.
@@ -48,18 +52,34 @@ export function writeSampleHistory(posts, storage = defaultStorage()) {
 }
 
 // Returns the history to display: the persisted posts when present, otherwise a
-// freshly generated baseline of SAMPLE_FEED_COUNT posts spanning 23 January
-// 2024 to now.
+// freshly generated baseline spanning the rolling history window to now. A
+// freshly generated baseline is written straight back so its posts (and every
+// post later grown onto it) stay stable across reloads.
 export function loadSampleHistory({ now = Date.now(), seed = now } = {}, storage = defaultStorage()) {
-  return readSampleHistory(storage) ?? createSampleFeeds({ now, seed })
+  const existing = readSampleHistory(storage)
+  if (existing) return existing
+  const seeded = createSampleFeeds({ now, seed })
+  writeSampleHistory(seeded, storage)
+  return seeded
 }
 
-// Prepends one freshly auto-created post, preserving every existing post. A
-// duplicate id (vanishingly unlikely, but possible) is skipped rather than
-// inserted twice, so the history stays append-only and unique.
+// Prepends one freshly auto-created post, preserving every existing post, and
+// keeps the list newest-first. A duplicate id is skipped rather than inserted
+// twice, so the history stays append-only and unique.
 export function appendSamplePost(history, { now = Date.now(), seed = now } = {}) {
   const list = Array.isArray(history) ? history : []
   const post = createSamplePost({ now, seed })
   if (list.some((entry) => entry?.id === post.id)) return list
-  return [post, ...list]
+  return [post, ...list].sort(byNewestFirst)
+}
+
+// Grows the persisted history by one freshly auto-created post without the
+// caller ever having to hold it in view — the new post lands in storage only and
+// surfaces the next time the feed is loaded (a reload or the Refresh button).
+// Returns the updated history so callers can use it if they wish.
+export function growSampleHistory({ now = Date.now(), seed = now } = {}, storage = defaultStorage()) {
+  const current = readSampleHistory(storage) ?? []
+  const next = appendSamplePost(current, { now, seed })
+  if (next.length !== current.length) writeSampleHistory(next, storage)
+  return next
 }

@@ -73,6 +73,11 @@ const MAX_MEDIA = 10
 // reader reloads the page or presses Refresh.
 const SAMPLE_AUTO_CREATE_MS = 30000
 
+// Sample-feed mutations (reactions, comments, edits) are coalesced and
+// persisted on a short debounce instead of writing the whole history on every
+// interaction, so a burst of taps produces a single storage write.
+const SAMPLE_WRITE_DEBOUNCE_MS = 400
+
 // Third-party share destinations. Each entry turns a post's deep link and its
 // share text into the platform's compose/intent URL, so the same post can be
 // shared to any of them without per-platform special casing in the modal.
@@ -183,6 +188,12 @@ export default function FeedsPage() {
   // Scroll anchor for the post list, so changing page returns the reader to the
   // top of the new page instead of leaving them mid-scroll.
   const listRef = useRef(null)
+  // Persistence bookkeeping for sample-feed mutations: `dirty` marks that the
+  // on-screen list has an unsaved change, `writeTimer` coalesces writes, and
+  // `latest` lets a flush on exit persist the most recent list.
+  const sampleDirtyRef = useRef(false)
+  const sampleWriteTimerRef = useRef(null)
+  const latestSampleFeedsRef = useRef([])
 
   const [composerOpen, setComposerOpen] = useState(false)
   const [composerId, setComposerId] = useState(null)
@@ -217,6 +228,9 @@ export default function FeedsPage() {
   // sessions), otherwise a fresh baseline spanning the rolling history window is
   // generated and persisted.
   const showSamples = useCallback(() => {
+    // The freshly loaded history matches what is already in storage, so nothing
+    // is pending a write until the reader actually mutates it.
+    sampleDirtyRef.current = false
     setFeeds(loadSampleHistory({ now: Date.now(), seed: sampleSeed }))
     setUsingSamples(true)
     setError('')
@@ -230,15 +244,17 @@ export default function FeedsPage() {
     avatarUrl: user?.avatarUrl || null,
   }), [user])
 
-  // Applies a local mutation to the sample feed and persists it, so a reaction,
-  // comment or moderation action taken against a sample post behaves exactly
-  // like the live feed and survives a refresh. The pure helpers in
-  // sampleFeedInteractions return a new list without mutating the previous one.
+  // Applies a local mutation to the sample feed, so a reaction, comment or
+  // moderation action taken against a sample post behaves exactly like the live
+  // feed. The pure helpers in sampleFeedInteractions return a new list without
+  // mutating the previous one. Persisting is left to the debounced writer below,
+  // so the storage write never runs inside a state updater (which React may
+  // invoke twice) and rapid interactions coalesce into one write.
   const applySampleUpdate = useCallback((mutate) => {
     setFeeds((prev) => {
       const next = mutate(prev)
       if (next === prev) return prev
-      writeSampleHistory(next)
+      sampleDirtyRef.current = true
       return next
     })
   }, [])
@@ -307,6 +323,37 @@ export default function FeedsPage() {
     }, SAMPLE_AUTO_CREATE_MS)
     return () => clearInterval(id)
   }, [usingSamples, sampleSeed])
+
+  // Persists sample-feed mutations after a short debounce. Deferring the write
+  // keeps the large history serialisation off the interaction path and lets a
+  // burst of reactions, edits or deletes collapse into a single storage write.
+  useEffect(() => {
+    latestSampleFeedsRef.current = feeds
+    if (!usingSamples || !sampleDirtyRef.current) return undefined
+    clearTimeout(sampleWriteTimerRef.current)
+    sampleWriteTimerRef.current = setTimeout(() => {
+      sampleDirtyRef.current = false
+      writeSampleHistory(feeds)
+    }, SAMPLE_WRITE_DEBOUNCE_MS)
+    return () => clearTimeout(sampleWriteTimerRef.current)
+  }, [feeds, usingSamples])
+
+  // Flushes a pending write when the page is hidden or the component unmounts,
+  // so a reaction made just before leaving the feed is never lost to the
+  // debounce window.
+  useEffect(() => {
+    const flush = () => {
+      if (!sampleDirtyRef.current) return
+      clearTimeout(sampleWriteTimerRef.current)
+      sampleDirtyRef.current = false
+      writeSampleHistory(latestSampleFeedsRef.current)
+    }
+    window.addEventListener('pagehide', flush)
+    return () => {
+      window.removeEventListener('pagehide', flush)
+      flush()
+    }
+  }, [])
 
   useEffect(() => {
     const loadContacts = async () => {

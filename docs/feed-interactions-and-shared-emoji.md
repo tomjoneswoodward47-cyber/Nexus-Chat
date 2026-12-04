@@ -113,8 +113,21 @@ untouched items keep their identity and React re-renders efficiently.
 | `deleteSamplePost(posts, { postId })` | Removes a post. |
 
 `FeedsPage` branches on `usingSamples`: live posts use the `feeds.js` database
-calls, sample posts use these helpers and `applySampleUpdate`, which persists the
-new list via `writeSampleHistory` (`nexus.sample-feed-history.v2`).
+calls, sample posts use these helpers and `applySampleUpdate`, which marks the
+list dirty so it is persisted via `writeSampleHistory`
+(`nexus.sample-feed-history.v2`).
+
+Persistence is deliberately cheap and bounded:
+
+- The write runs in a debounced effect, **not** inside the state updater (React
+  may invoke updaters twice), and rapid interactions coalesce into a single
+  storage write. A pending write is flushed on `pagehide` and unmount so a
+  reaction made just before leaving is never lost.
+- `sampleFeedHistory.js` caps the persisted history at
+  `SAMPLE_HISTORY_MAX_POSTS` (`(SAMPLE_FEED_DAYS + SAMPLE_FEED_RECENT_DAYS) *
+  SAMPLE_FEED_MAX_PER_DAY`), trimming the oldest posts on write, read and append,
+  so localStorage stays bounded instead of growing without limit. The full-year
+  baseline the timeframe filters rely on always fits under the ceiling.
 
 ## 6. Cross-component consistency guarantees
 

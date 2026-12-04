@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   SAMPLE_HISTORY_KEY,
+  SAMPLE_HISTORY_MAX_POSTS,
   readSampleHistory,
   writeSampleHistory,
   loadSampleHistory,
@@ -102,6 +103,37 @@ test('a disabled storage backend degrades gracefully', () => {
   assert.equal(readSampleHistory(null), null)
   assert.doesNotThrow(() => writeSampleHistory([], null))
   assert.ok(loadSampleHistory({ now: NOW, seed: 3 }, null).length >= SAMPLE_FEED_DAYS * SAMPLE_FEED_MIN_PER_DAY)
+})
+
+test('the full-year baseline fits under the persistence ceiling', () => {
+  const baseline = loadSampleHistory({ now: NOW, seed: 42 }, fakeStorage())
+  assert.ok(baseline.length <= SAMPLE_HISTORY_MAX_POSTS, 'the baseline is never trimmed')
+})
+
+test('an oversized history is capped on write and read, keeping the newest posts', () => {
+  const storage = fakeStorage()
+  const posts = []
+  for (let i = 0; i < SAMPLE_HISTORY_MAX_POSTS + 50; i += 1) {
+    posts.push({ id: `p${i}`, createdAt: new Date(NOW - i * 1000).toISOString() })
+  }
+  writeSampleHistory(posts, storage)
+  const restored = readSampleHistory(storage)
+  assert.equal(restored.length, SAMPLE_HISTORY_MAX_POSTS)
+  assert.equal(restored[0].id, 'p0', 'the newest post is kept')
+  assert.ok(!restored.some((post) => post.id === `p${SAMPLE_HISTORY_MAX_POSTS + 49}`), 'the oldest is trimmed')
+})
+
+test('appending past the ceiling trims the oldest posts and keeps the new one', () => {
+  // A history that already sits at the ceiling, all older than the recent
+  // window a freshly auto-created post lands in.
+  const full = []
+  for (let i = 0; i < SAMPLE_HISTORY_MAX_POSTS; i += 1) {
+    full.push({ id: `old${i}`, createdAt: new Date(NOW - 30 * DAY - i * 60000).toISOString() })
+  }
+  const grown = appendSamplePost(full, { now: NOW, seed: 5 })
+  assert.equal(grown.length, SAMPLE_HISTORY_MAX_POSTS, 'the history never exceeds the ceiling')
+  assert.ok(grown.some((post) => String(post.id).startsWith('sample-post-')), 'the new post is kept')
+  assert.ok(!grown.some((post) => post.id === `old${SAMPLE_HISTORY_MAX_POSTS - 1}`), 'the oldest post is trimmed')
 })
 
 test('an auto-created sample post is well-formed and dated in the recent past', () => {

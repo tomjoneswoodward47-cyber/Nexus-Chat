@@ -4,9 +4,9 @@
 // Run with:  node scripts/generate-brand-assets.mjs
 //
 // The master lives at assets/brand/logo-master.png and is the one file that must
-// never be regenerated: it was derived (losslessly, alpha-trimmed) from the
-// original 1536x1024 brand export, which is recoverable with
-//   git show 5f7f8ba:public/logo.png
+// never be regenerated: it is the transparent 1024x1024 emblem from the AppIcons
+// pack (AppIcons/AppIcon.icon/Assets/icon.png). It is alpha-trimmed below, so the
+// generator stays correct if the pack artwork is re-cut.
 //
 // Why the generated assets are split into two families:
 //
@@ -70,7 +70,12 @@ async function tightBox(file) {
  */
 async function tile(mark, { size, content, plate = PLATE }) {
   const markHeight = Math.max(1, Math.round(size * content))
-  const resized = await sharp(mark).resize({ height: markHeight, kernel: 'lanczos3' }).png().toBuffer()
+  // Fit inside the square so a mark that is slightly wider than tall (or vice
+  // versa) never overflows the tile it is composited onto.
+  const resized = await sharp(mark)
+    .resize({ width: markHeight, height: markHeight, fit: 'inside', kernel: 'lanczos3' })
+    .png()
+    .toBuffer()
   const canvas = sharp({
     create: {
       width: size,

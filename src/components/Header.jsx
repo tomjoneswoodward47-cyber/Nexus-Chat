@@ -35,10 +35,10 @@ export default function Header({ showSignIn = true, children }) {
               <span aria-hidden="true" className="select-none text-sm font-black leading-none text-cyan-300 sm:text-lg">N</span>
             ) : (
               <img
-                src="/nexus-logo.svg"
+                src="/logo-192.png"
                 alt="Nexus Chat logo"
-                width="128"
-                height="128"
+                width="192"
+                height="192"
                 decoding="async"
                 onError={() => setLogoFailed(true)}
                 className="h-full w-full object-cover"

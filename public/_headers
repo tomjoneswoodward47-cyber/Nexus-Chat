@@ -7,6 +7,8 @@
 
 # Browser-chrome icons keep stable filenames while their artwork changes, so they
 # must revalidate. Caching them immutably would pin a stale logo after an update.
+/logo-mark-128.png
+  Cache-Control: public, max-age=0, must-revalidate
 /favicon.ico
   Cache-Control: public, max-age=0, must-revalidate
 /logo.png

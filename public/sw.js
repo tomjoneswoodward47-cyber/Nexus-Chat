@@ -83,7 +83,7 @@ self.addEventListener('push', (event) => {
 
   event.waitUntil(self.registration.showNotification(payload.title || 'Nexus Chat', {
     body: payload.body || payload.preview || 'You received a new message.',
-    icon: payload.icon || '/nexus-logo.svg',
+    icon: payload.icon || '/logo-192.png',
     tag: payload.tag,
     data: { url: payload.url || '/app' },
     actions: [

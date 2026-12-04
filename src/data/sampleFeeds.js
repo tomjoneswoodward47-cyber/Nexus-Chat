@@ -7,9 +7,13 @@
 // given seed: the same seed always picks the same accounts and copy, so the
 // "random" assignment is verifiable.
 //
-// Historical posts follow one rule: 3 to 5 posts per calendar day over a rolling
+// Historical posts follow one rule: 6 to 9 posts per calendar day over a rolling
 // window of the last SAMPLE_FEED_DAYS days, spread evenly across each day and
-// never dated in the future.
+// never dated in the future. The copy is drawn from a multi-language pool so a
+// single feed mixes many languages, and every post carries the name of the
+// language it is written in (`language`) so the UI can label it.
+
+import { REACTION_EMOJIS } from '../lib/emoji.js'
 
 // The rolling window of history, in days. The baseline seeds a full feed for
 // every day in this window so pagination and the timeframe filters all have
@@ -17,8 +21,8 @@
 export const SAMPLE_FEED_DAYS = 365
 
 // Each calendar day in the window carries between this many and this many posts.
-export const SAMPLE_FEED_MIN_PER_DAY = 3
-export const SAMPLE_FEED_MAX_PER_DAY = 5
+export const SAMPLE_FEED_MIN_PER_DAY = 6
+export const SAMPLE_FEED_MAX_PER_DAY = 9
 
 // A newly auto-created post is placed on a random day within this many days of
 // now (inclusive), at a random time of day, clamped so it is never future-dated.
@@ -42,18 +46,140 @@ const ACCOUNTS = [
   { id: 'sample-mason', name: 'Mason Blake' },
 ]
 
-const POST_COPY = [
-  'Just discovered Nexus Chat and the encrypted messaging is a game changer.',
-  'Anyone else loving the dark theme? So much easier on the eyes at night.',
-  'Group calls have been rock solid all week. Really smooth audio.',
-  'Finally a chat app where my privacy actually feels respected.',
-  'Voice notes are so handy for quick updates with the team.',
-  'Sharing files in chat is quick and clean — no more email attachments.',
-  'Started a reading group on here and the threaded replies are perfect.',
-  'Weekend hiking photos incoming. The media preview looks sharp.',
-  'Set up a study group for my course and the group chat keeps everyone on track.',
-  'Morning coffee and catching up on the feed. A great way to start the day.',
+// Generic, brand-safe copy in several languages. Each entry names the language
+// (used as the post's `language` label) and carries a small pool of posts
+// written in it, so a single feed reads as a genuinely multi-language community
+// and every post can be labelled with the language it uses.
+export const LANGUAGES = [
+  {
+    code: 'en',
+    name: 'English',
+    posts: [
+      'Just discovered Nexus Chat and the encrypted messaging feels really solid.',
+      'Anyone else loving the dark theme? Much easier on the eyes at night.',
+      'Group calls were rock solid all week — really smooth audio.',
+      'Voice notes are so handy for quick updates with the team.',
+    ],
+  },
+  {
+    code: 'es',
+    name: 'Spanish',
+    posts: [
+      'Acabo de descubrir Nexus Chat y el cifrado me parece excelente.',
+      '¿Alguien más ama el tema oscuro? Descansa mucho la vista.',
+      'Las llamadas grupales funcionaron perfectas toda la semana.',
+      'Los mensajes de voz son perfectos para avisos rápidos al equipo.',
+    ],
+  },
+  {
+    code: 'fr',
+    name: 'French',
+    posts: [
+      'Je viens de découvrir Nexus Chat et le chiffrement est excellent.',
+      'Qui d’autre aime le thème sombre ? Beaucoup plus reposant.',
+      'Les appels de groupe ont été impeccables toute la semaine.',
+      'Les messages vocaux sont parfaits pour les nouvelles rapides.',
+    ],
+  },
+  {
+    code: 'de',
+    name: 'German',
+    posts: [
+      'Ich habe Nexus Chat gerade entdeckt — die Verschlüsselung überzeugt.',
+      'Mag noch jemand das dunkle Design? Viel angenehmer nachts.',
+      'Gruppenanrufe liefen die ganze Woche stabil und klar.',
+      'Sprachnachrichten sind ideal für kurze Updates im Team.',
+    ],
+  },
+  {
+    code: 'pt',
+    name: 'Portuguese',
+    posts: [
+      'Acabei de descobrir o Nexus Chat e a criptografia é excelente.',
+      'Alguém mais adora o tema escuro? Muito melhor à noite.',
+      'As chamadas em grupo funcionaram perfeitamente a semana toda.',
+      'Mensagens de voz são ótimas para recados rápidos à equipe.',
+    ],
+  },
+  {
+    code: 'it',
+    name: 'Italian',
+    posts: [
+      'Ho appena scoperto Nexus Chat e la crittografia è ottima.',
+      'A qualcun altro piace il tema scuro? Molto più riposante.',
+      'Le chiamate di gruppo sono state perfette tutta la settimana.',
+      'I messaggi vocali sono comodi per aggiornamenti rapidi.',
+    ],
+  },
+  {
+    code: 'hi',
+    name: 'Hindi',
+    posts: [
+      'मैंने अभी Nexus Chat खोजा और एन्क्रिप्शन शानदार लगता है।',
+      'डार्क थीम किसे पसंद नहीं? रात में आँखों के लिए बेहतर है।',
+      'ग्रुप कॉल पूरे हफ़्ते बहुत साफ़ और स्थिर रहीं।',
+      'वॉइस नोट्स टीम को जल्दी अपडेट भेजने के लिए बहुत उपयोगी हैं।',
+    ],
+  },
+  {
+    code: 'ja',
+    name: 'Japanese',
+    posts: [
+      'Nexus Chat を見つけました。暗号化が本当にしっかりしています。',
+      'ダークテーマいいですね。夜でも目が楽です。',
+      'グループ通話が一週間ずっと快適でした。',
+      'ボイスメモはチームへの手軽な連絡に便利です。',
+    ],
+  },
+  {
+    code: 'ko',
+    name: 'Korean',
+    posts: [
+      'Nexus Chat을 알게 됐는데 암호화가 아주 탄탄해요.',
+      '다크 테마 정말 좋아요. 밤에도 눈이 편해요.',
+      '이번 주 내내 그룹 통화가 아주 안정적이었어요.',
+      '음성 메모는 팀에 빠르게 알릴 때 편리해요.',
+    ],
+  },
+  {
+    code: 'zh',
+    name: 'Chinese',
+    posts: [
+      '刚发现 Nexus Chat，加密保护做得很到位。',
+      '有人也喜欢深色主题吗？晚上看眼睛舒服多了。',
+      '这一周群组通话一直很稳定清晰。',
+      '语音留言用来给团队快速留言非常方便。',
+    ],
+  },
+  {
+    code: 'ru',
+    name: 'Russian',
+    posts: [
+      'Только что нашёл Nexus Chat — шифрование на высоте.',
+      'Кому ещё нравится тёмная тема? Ночью глазам легче.',
+      'Групповые звонки всю неделю работали отлично.',
+      'Голосовые сообщения удобны для быстрых новостей команде.',
+    ],
+  },
+  {
+    code: 'ar',
+    name: 'Arabic',
+    posts: [
+      'اكتشفت Nexus Chat للتو، والتشفير رائع حقًا.',
+      'من أيضًا يحب المظهر الداكن؟ أرحم للعين ليلًا.',
+      'مكالمات المجموعة كانت ممتازة طوال الأسبوع.',
+      'الرسائل الصوتية مفيدة للتحديثات السريعة للفريق.',
+    ],
+  },
 ]
+
+// Picks a language and one of its posts in a single deterministic step so the
+// content always matches the language it is labelled with.
+function pickLanguage(rng) {
+  const language = LANGUAGES[Math.floor(rng() * LANGUAGES.length)]
+  const text = language.posts[Math.floor(rng() * language.posts.length)]
+  return { language, text }
+}
 
 const COMMENT_COPY = [
   'Love this!',
@@ -64,7 +190,9 @@ const COMMENT_COPY = [
   'Thanks for sharing!',
 ]
 
-const REACTIONS = ['👍', '❤️', '😂', '🎉', '🔥']
+// Seed reactions use the same shared set the feed and chat reaction interfaces
+// offer, so a seeded post reacts with emojis the picker can also produce.
+const REACTIONS = REACTION_EMOJIS
 
 // Small deterministic PRNG (mulberry32) so a fixed seed always yields the same
 // account/content assignment.
@@ -136,6 +264,7 @@ function buildDayPosts(rng, { dayStart, span, key, end }, sink) {
     + Math.floor(rng() * (SAMPLE_FEED_MAX_PER_DAY - SAMPLE_FEED_MIN_PER_DAY + 1))
   for (let slot = 0; slot < perDay; slot += 1) {
     const account = ACCOUNTS[Math.floor(rng() * ACCOUNTS.length)]
+    const { language, text } = pickLanguage(rng)
     // Each slot owns an equal slice of the day and the post sits near its
     // centre; the small jitter breaks the regular cadence without letting the
     // posts bunch up, so they stay evenly spread across the whole day.
@@ -147,7 +276,8 @@ function buildDayPosts(rng, { dayStart, span, key, end }, sink) {
       userId: account.id,
       userName: account.name,
       userAvatar: null,
-      content: POST_COPY[Math.floor(rng() * POST_COPY.length)],
+      content: text,
+      language: language.name,
       media: [],
       status: 'active',
       isAdminPost: false,
@@ -199,13 +329,15 @@ export function createSamplePost({ now = Date.now(), seed = now } = {}) {
   const at = Math.min(end, Math.round(dayStart + rng() * span))
 
   const account = ACCOUNTS[Math.floor(rng() * ACCOUNTS.length)]
+  const { language, text } = pickLanguage(rng)
   const createdAt = new Date(at).toISOString()
   const post = {
     id: `sample-post-${at}-${Math.floor(rng() * 16777216)}`,
     userId: account.id,
     userName: account.name,
     userAvatar: null,
-    content: POST_COPY[Math.floor(rng() * POST_COPY.length)],
+    content: text,
+    language: language.name,
     media: [],
     status: 'active',
     isAdminPost: false,

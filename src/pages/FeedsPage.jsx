@@ -48,9 +48,20 @@ import {
   isFeedAvailable,
 } from '../lib/feeds'
 import { FEED_COMMENT_MAX_LENGTH, FEED_POST_MAX_LENGTH } from '../lib/feedContent'
-import { growSampleHistory, loadSampleHistory } from '../lib/sampleFeedHistory'
+import { EMOJI_PICKER_CONFIG } from '../lib/emoji'
+import {
+  addSampleComment,
+  deleteSampleComment,
+  deleteSamplePost,
+  setSampleCommentReaction,
+  setSampleCommentStatus,
+  setSamplePostStatus,
+  setSampleReaction,
+  updateSampleComment,
+} from '../lib/sampleFeedInteractions'
+import { growSampleHistory, loadSampleHistory, writeSampleHistory } from '../lib/sampleFeedHistory'
 import { DEFAULT_FEED_TIMEFRAME, FEED_TIMEFRAMES, filterFeedsByTimeframe } from '../lib/feedTimeframe'
-import { FEED_PAGE_SIZE, clampPageIndex, paginateFeeds, sortFeedsByDateDesc } from '../lib/feedPagination'
+import { FEED_PAGE_SIZE, clampPageIndex, feedPagePosition, paginateFeeds, sortFeedsByDateDesc } from '../lib/feedPagination'
 import { useMediaUrl } from '../hooks/useMediaUrl'
 
 const MEDIA_ACCEPT = 'image/jpeg,image/png,image/gif,image/webp,video/mp4,video/quicktime,video/x-msvideo,.jpg,.jpeg,.png,.gif,.webp,.mp4,.mov,.avi'
@@ -61,6 +72,19 @@ const MAX_MEDIA = 10
 // written to the persistent history in the background and only surface when the
 // reader reloads the page or presses Refresh.
 const SAMPLE_AUTO_CREATE_MS = 30000
+
+// Third-party share destinations. Each entry turns a post's deep link and its
+// share text into the platform's compose/intent URL, so the same post can be
+// shared to any of them without per-platform special casing in the modal.
+const SHARE_PLATFORMS = [
+  { id: 'x', label: 'X', build: (url, text) => `https://twitter.com/intent/tweet?text=${encodeURIComponent(text)}&url=${encodeURIComponent(url)}` },
+  { id: 'facebook', label: 'Facebook', build: (url) => `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(url)}` },
+  { id: 'whatsapp', label: 'WhatsApp', build: (url, text) => `https://wa.me/?text=${encodeURIComponent(`${text} ${url}`)}` },
+  { id: 'telegram', label: 'Telegram', build: (url, text) => `https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent(text)}` },
+  { id: 'linkedin', label: 'LinkedIn', build: (url) => `https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(url)}` },
+  { id: 'reddit', label: 'Reddit', build: (url, text) => `https://www.reddit.com/submit?url=${encodeURIComponent(url)}&title=${encodeURIComponent(text)}` },
+  { id: 'email', label: 'Email', build: (url, text) => `mailto:?subject=${encodeURIComponent('Shared from Nexus Chat')}&body=${encodeURIComponent(`${text}\n\n${url}`)}` },
+]
 
 // Feed media can be a Supabase signed URL or an `r2://` reference for large
 // files; both resolve to a usable source here.
@@ -111,6 +135,25 @@ function ReactionSummary({ reactions, reactedBy, userId }) {
       {mine && <span className="text-xs text-primary">You reacted {mine}</span>}
     </div>
   )
+}
+
+// Locates a comment anywhere in a post's nested comment tree, so the viewer's
+// current reaction on it can be read before toggling.
+function findComment(posts, commentId) {
+  const target = String(commentId)
+  const walk = (comments) => {
+    for (const comment of comments || []) {
+      if (String(comment.id) === target) return comment
+      const nested = walk(comment.replies)
+      if (nested) return nested
+    }
+    return null
+  }
+  for (const post of posts || []) {
+    const found = walk(post.comments)
+    if (found) return found
+  }
+  return null
 }
 
 export default function FeedsPage() {
@@ -164,6 +207,7 @@ export default function FeedsPage() {
   const [copiedStatus, setCopiedStatus] = useState(false)
   const [sharedStatus, setSharedStatus] = useState({})
   const [shareError, setShareError] = useState('')
+  const [shareNotice, setShareNotice] = useState('')
 
   const [menuFeedId, setMenuFeedId] = useState(null)
   const [reportTarget, setReportTarget] = useState(null)
@@ -177,6 +221,27 @@ export default function FeedsPage() {
     setUsingSamples(true)
     setError('')
   }, [sampleSeed])
+
+  // Identity used to attribute a sample-feed comment or reaction to the signed-in
+  // member (the live feed derives this from the database instead).
+  const viewer = useMemo(() => ({
+    id: user?.id,
+    name: user?.fullName || user?.name || 'You',
+    avatarUrl: user?.avatarUrl || null,
+  }), [user])
+
+  // Applies a local mutation to the sample feed and persists it, so a reaction,
+  // comment or moderation action taken against a sample post behaves exactly
+  // like the live feed and survives a refresh. The pure helpers in
+  // sampleFeedInteractions return a new list without mutating the previous one.
+  const applySampleUpdate = useCallback((mutate) => {
+    setFeeds((prev) => {
+      const next = mutate(prev)
+      if (next === prev) return prev
+      writeSampleHistory(next)
+      return next
+    })
+  }, [])
 
   const loadFeed = useCallback(async () => {
     if (!feedAvailable) {
@@ -256,6 +321,8 @@ export default function FeedsPage() {
   useEffect(() => {
     setSharedStatus({})
     setCopiedStatus(false)
+    setShareError('')
+    setShareNotice('')
   }, [activeShareFeedId])
 
   // Posts visible under the current timeframe filter. Sorted newest-first by
@@ -273,6 +340,14 @@ export default function FeedsPage() {
   const { pageItems, pageIndex: currentPage, pageCount } = useMemo(
     () => paginateFeeds(visibleFeeds, pageIndex, FEED_PAGE_SIZE),
     [visibleFeeds, pageIndex],
+  )
+
+  // Where the current page sits in the series. Drives the Back/Next controls:
+  // Back is painted green on the first page and Next red on the last page, and
+  // the same flags gate the buttons so navigation stays in range.
+  const pagePosition = useMemo(
+    () => feedPagePosition(currentPage, pageCount),
+    [currentPage, pageCount],
   )
 
   // Return to the first page when the filter changes, and keep the page in range
@@ -369,6 +444,11 @@ export default function FeedsPage() {
   const removePost = async (feedId) => {
     if (!window.confirm('Delete this post permanently?')) return
     setMenuFeedId(null)
+    if (usingSamples) {
+      applySampleUpdate((posts) => deleteSamplePost(posts, { postId: feedId }))
+      setNotice('Post deleted.')
+      return
+    }
     try {
       await deleteFeedPost(feedId)
       setFeeds((prev) => prev.filter((feed) => feed.id !== feedId))
@@ -380,6 +460,11 @@ export default function FeedsPage() {
 
   const moderatePost = async (feedId, status) => {
     setMenuFeedId(null)
+    if (usingSamples) {
+      applySampleUpdate((posts) => setSamplePostStatus(posts, { postId: feedId, status }))
+      setNotice(status === 'active' ? 'Post restored.' : 'Post hidden from the public feed.')
+      return
+    }
     try {
       await setFeedPostStatus({ id: feedId, status })
       setNotice(status === 'active' ? 'Post restored.' : 'Post hidden from the public feed.')
@@ -404,24 +489,38 @@ export default function FeedsPage() {
   }
 
   // ---- Reactions ----------------------------------------------------------
+  // Tapping the emoji the viewer already chose clears it, matching the chat
+  // message reaction toggle; any other emoji switches their reaction.
   const reactToPost = async (feedId, emoji) => {
     if (!user?.id) return
     setReactionPickerId(null)
     setPickerTarget(null)
+    const mine = feeds.find((feed) => feed.id === feedId)?.reactedBy?.[String(user.id)]
+    const next = mine === emoji ? '' : emoji
+    if (usingSamples) {
+      applySampleUpdate((posts) => setSampleReaction(posts, { postId: feedId, userId: user.id, emoji: next }))
+      return
+    }
     try {
-      await setFeedReaction({ postId: feedId, userId: user.id, emoji })
+      await setFeedReaction({ postId: feedId, userId: user.id, emoji: next })
       await loadFeed()
     } catch (reactionError) {
       setError(reactionError?.message || 'Your reaction could not be saved.')
     }
   }
 
-  const reactToComment = async (commentId, emoji) => {
+  const reactToComment = async (commentId, emoji, feedId) => {
     if (!user?.id) return
     setCommentReactionPickerId(null)
     setPickerTarget(null)
+    const mine = findComment(feeds, commentId)?.reactedBy?.[String(user.id)]
+    const next = mine === emoji ? '' : emoji
+    if (usingSamples) {
+      applySampleUpdate((posts) => setSampleCommentReaction(posts, { postId: feedId, commentId, userId: user.id, emoji: next }))
+      return
+    }
     try {
-      await setFeedCommentReaction({ commentId, userId: user.id, emoji })
+      await setFeedCommentReaction({ commentId, userId: user.id, emoji: next })
       await loadFeed()
     } catch (reactionError) {
       setError(reactionError?.message || 'Your reaction could not be saved.')
@@ -432,6 +531,12 @@ export default function FeedsPage() {
   const addComment = async (feedId, parentId = null) => {
     const text = parentId ? (replyInputs[parentId] || '') : commentInput
     if (!text.trim()) return
+    if (usingSamples) {
+      applySampleUpdate((posts) => addSampleComment(posts, { postId: feedId, parentId, content: text, author: viewer, now: Date.now() }))
+      if (parentId) { setReplyInputs((prev) => ({ ...prev, [parentId]: '' })); setActiveReplyId(null) }
+      else setCommentInput('')
+      return
+    }
     try {
       await createFeedComment({ postId: feedId, content: text, parentId })
       if (parentId) { setReplyInputs((prev) => ({ ...prev, [parentId]: '' })); setActiveReplyId(null) }
@@ -442,8 +547,13 @@ export default function FeedsPage() {
     }
   }
 
-  const saveCommentEdit = async (commentId) => {
+  const saveCommentEdit = async (commentId, feedId) => {
     if (!editingComment.text.trim()) return
+    if (usingSamples) {
+      applySampleUpdate((posts) => updateSampleComment(posts, { postId: feedId, commentId, content: editingComment.text, now: Date.now() }))
+      setEditingComment({ id: null, text: '' })
+      return
+    }
     try {
       await updateFeedComment({ id: commentId, content: editingComment.text })
       setEditingComment({ id: null, text: '' })
@@ -453,8 +563,12 @@ export default function FeedsPage() {
     }
   }
 
-  const removeComment = async (commentId) => {
+  const removeComment = async (commentId, feedId) => {
     if (!window.confirm('Delete this comment?')) return
+    if (usingSamples) {
+      applySampleUpdate((posts) => deleteSampleComment(posts, { postId: feedId, commentId }))
+      return
+    }
     try {
       await deleteFeedComment(commentId)
       await loadFeed()
@@ -463,7 +577,11 @@ export default function FeedsPage() {
     }
   }
 
-  const moderateComment = async (commentId, status) => {
+  const moderateComment = async (commentId, status, feedId) => {
+    if (usingSamples) {
+      applySampleUpdate((posts) => setSampleCommentStatus(posts, { postId: feedId, commentId, status }))
+      return
+    }
     try {
       await setFeedCommentStatus({ id: commentId, status })
       await loadFeed()
@@ -473,16 +591,49 @@ export default function FeedsPage() {
   }
 
   // ---- Share --------------------------------------------------------------
+  // Every post has a stable deep link; the same link is used for the copy action,
+  // the native share sheet and each third-party platform.
+  const buildShareUrl = (feedId) => `${window.location.origin}/app/feeds#post-${feedId}`
+  const shareTextFor = (feed) => `Nexus Chat — ${feed.userName}: "${String(feed.content || '').slice(0, 200)}"`
+  const canNativeShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function'
+
   const handleCopyLink = () => {
-    const link = `${window.location.origin}/app/feeds#post-${activeShareFeedId}`
+    const link = buildShareUrl(activeShareFeedId)
     navigator.clipboard?.writeText(link)
     setCopiedStatus(true)
+    setShareNotice('Link copied to the clipboard.')
     setTimeout(() => setCopiedStatus(false), 2000)
   }
 
-  const handleSendToContact = async (contact) => {
-    const activeShareFeed = feeds.find((feed) => feed.id === activeShareFeedId)
+  const handleNativeShare = async () => {
     if (!activeShareFeed) return
+    setShareError('')
+    setShareNotice('')
+    try {
+      await navigator.share({
+        title: 'Nexus Chat',
+        text: shareTextFor(activeShareFeed),
+        url: buildShareUrl(activeShareFeed.id),
+      })
+      setShareNotice('Shared successfully.')
+    } catch (nativeError) {
+      // A dismissed share sheet is not an error worth surfacing.
+      if (nativeError?.name !== 'AbortError') setShareError(nativeError?.message || 'Sharing was not completed.')
+    }
+  }
+
+  const handleShareToPlatform = (platform) => {
+    if (!activeShareFeed) return
+    setShareError('')
+    const url = buildShareUrl(activeShareFeed.id)
+    const text = shareTextFor(activeShareFeed)
+    window.open(platform.build(url, text), '_blank', 'noopener,noreferrer')
+    setShareNotice(`Opening ${platform.label} to share this post.`)
+  }
+
+  const handleSendToContact = async (contact) => {
+    const feed = feeds.find((item) => item.id === activeShareFeedId)
+    if (!feed) return
     setShareError('')
     try {
       const recipient = await searchUserByNexusId(contact.nexusId)
@@ -502,7 +653,7 @@ export default function FeedsPage() {
           participantIds: participants,
         })
       }
-      const content = `📢 Shared post by ${activeShareFeed.userName}:\n\n"${activeShareFeed.content}"`
+      const content = `📢 Shared post by ${feed.userName}:\n\n"${feed.content}"`
       const encrypted = await encryptMessage(chat.id, content)
       if (!encrypted.encrypted) throw new Error('Text messages must be end-to-end encrypted.')
       await sendChatMessage(chat.id, {
@@ -512,6 +663,7 @@ export default function FeedsPage() {
         encrypted: true,
       })
       setSharedStatus((prev) => ({ ...prev, [contact.id]: true }))
+      setShareNotice(`Sent to ${contact.name}.`)
     } catch (shareSendError) {
       setShareError(shareSendError?.message || 'The post could not be delivered.')
     }
@@ -531,11 +683,11 @@ export default function FeedsPage() {
               <input
                 value={editingComment.text}
                 onChange={(e) => setEditingComment({ id: comment.id, text: e.target.value })}
-                onKeyDown={(e) => { if (e.key === 'Enter') saveCommentEdit(comment.id) }}
+                onKeyDown={(e) => { if (e.key === 'Enter') saveCommentEdit(comment.id, feedId) }}
                 maxLength={FEED_COMMENT_MAX_LENGTH}
                 className="flex-1 rounded-lg border border-border bg-background px-2 py-1 text-sm"
               />
-              <button onClick={() => saveCommentEdit(comment.id)} className="text-xs font-semibold text-primary">Save</button>
+              <button onClick={() => saveCommentEdit(comment.id, feedId)} className="text-xs font-semibold text-primary">Save</button>
               <button onClick={() => setEditingComment({ id: null, text: '' })} className="text-xs text-muted-foreground">Cancel</button>
             </span>
           ) : (
@@ -569,10 +721,10 @@ export default function FeedsPage() {
                 <div className="fixed inset-0 z-10" onClick={() => setCommentReactionPickerId(null)} />
                 <div className="absolute bottom-full left-0 z-20 mb-1.5 flex items-center gap-1.5 rounded-full border border-border bg-card px-2 py-1.5 shadow-lg">
                   {FEED_REACTION_EMOJIS.map((emoji) => (
-                    <button key={emoji} onClick={() => reactToComment(comment.id, emoji)} className="text-base transition hover:scale-125">{emoji}</button>
+                    <button key={emoji} onClick={() => reactToComment(comment.id, emoji, feedId)} className={`${EMOJI_PICKER_CONFIG.quickReactionTextClass} transition hover:scale-125`}>{emoji}</button>
                   ))}
                   <button
-                    onClick={() => { setPickerTarget({ kind: 'comment', id: comment.id }); setCommentReactionPickerId(null) }}
+                    onClick={() => { setPickerTarget({ kind: 'comment', id: comment.id, feedId }); setCommentReactionPickerId(null) }}
                     className="flex h-6 w-6 items-center justify-center rounded-full bg-muted text-sm font-bold text-muted-foreground"
                     title="More reactions"
                   >+</button>
@@ -588,7 +740,7 @@ export default function FeedsPage() {
           {(String(comment.userId) === String(user?.id)) && (
             <>
               <button onClick={() => setEditingComment({ id: comment.id, text: comment.content })} className="hover:underline">Edit</button>
-              <button onClick={() => removeComment(comment.id)} className="text-destructive hover:underline">Delete</button>
+              <button onClick={() => removeComment(comment.id, feedId)} className="text-destructive hover:underline">Delete</button>
             </>
           )}
           {String(comment.userId) !== String(user?.id) && (
@@ -601,12 +753,12 @@ export default function FeedsPage() {
           )}
           {isAdmin && comment.status === 'active' && (
             <>
-              <button onClick={() => moderateComment(comment.id, 'hidden')} className="hover:underline">Hide</button>
-              <button onClick={() => moderateComment(comment.id, 'removed')} className="text-destructive hover:underline">Remove</button>
+              <button onClick={() => moderateComment(comment.id, 'hidden', feedId)} className="hover:underline">Hide</button>
+              <button onClick={() => moderateComment(comment.id, 'removed', feedId)} className="text-destructive hover:underline">Remove</button>
             </>
           )}
           {isAdmin && comment.status !== 'active' && (
-            <button onClick={() => moderateComment(comment.id, 'active')} className="hover:underline">Restore</button>
+            <button onClick={() => moderateComment(comment.id, 'active', feedId)} className="hover:underline">Restore</button>
           )}
         </div>
 
@@ -676,23 +828,26 @@ export default function FeedsPage() {
               ))}
             </select>
           </label>
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-2">
             <button
               onClick={() => goToPage(-1)}
-              disabled={pageCount === 0 || currentPage <= 0}
+              disabled={!pagePosition.canGoBack}
               aria-label="Previous page of posts"
-              className="flex items-center gap-1 rounded-full border border-border px-3 py-1.5 text-xs font-medium transition hover:bg-muted disabled:opacity-40 disabled:hover:bg-transparent"
+              title="Previous page of posts"
+              className={`flex items-center gap-1 rounded-full border px-3 py-1.5 text-xs font-medium transition ${pagePosition.atFirstPage
+                ? 'border-green-500 bg-green-500/15 text-green-600 disabled:opacity-100 dark:text-green-400'
+                : 'border-border hover:bg-muted disabled:opacity-40 disabled:hover:bg-transparent'}`}
             >
               <ChevronLeftIcon className="h-3.5 w-3.5" /> Back
             </button>
-            <span className="min-w-[3.5rem] text-center text-xs text-muted-foreground" aria-live="polite">
-              {pageCount ? `${currentPage + 1} / ${pageCount}` : '0 / 0'}
-            </span>
             <button
               onClick={() => goToPage(1)}
-              disabled={pageCount === 0 || currentPage >= pageCount - 1}
+              disabled={!pagePosition.canGoNext}
               aria-label="Next page of posts"
-              className="flex items-center gap-1 rounded-full border border-border px-3 py-1.5 text-xs font-medium transition hover:bg-muted disabled:opacity-40 disabled:hover:bg-transparent"
+              title="Next page of posts"
+              className={`flex items-center gap-1 rounded-full border px-3 py-1.5 text-xs font-medium transition ${pagePosition.atLastPage
+                ? 'border-red-500 bg-red-500/15 text-red-600 disabled:opacity-100 dark:text-red-400'
+                : 'border-border hover:bg-muted disabled:opacity-40 disabled:hover:bg-transparent'}`}
             >
               Next <ChevronRightIcon className="h-3.5 w-3.5" />
             </button>
@@ -767,6 +922,11 @@ export default function FeedsPage() {
                         {feed.isAdminPost && (
                           <span className="rounded-full bg-primary px-2 py-0.5 text-[10px] font-medium text-primary-foreground">Admin</span>
                         )}
+                        {feed.language && (
+                          <span title={`Written in ${feed.language}`} className="rounded-full bg-badge-blue/15 px-2 py-0.5 text-[10px] font-medium text-badge-blue">
+                            {feed.language}
+                          </span>
+                        )}
                         {hidden && <span className="rounded-full bg-destructive/10 px-2 py-0.5 text-[10px] text-destructive">{feed.status}</span>}
                       </div>
                       <FeedTimestamp createdAt={feed.createdAt} now={now} className="text-xs text-muted-foreground" edited={feed.edited} />
@@ -833,7 +993,7 @@ export default function FeedsPage() {
                       <div className="fixed inset-0 z-10" onClick={() => setReactionPickerId(null)} />
                       <div className="absolute bottom-full left-2 z-20 mb-1 flex items-center gap-1.5 rounded-full border border-border bg-card px-2 py-1.5 shadow-lg">
                         {FEED_REACTION_EMOJIS.map((emoji) => (
-                          <button key={emoji} onClick={() => reactToPost(feed.id, emoji)} className="text-lg transition hover:scale-125">{emoji}</button>
+                          <button key={emoji} onClick={() => reactToPost(feed.id, emoji)} className={`${EMOJI_PICKER_CONFIG.quickReactionTextClass} transition hover:scale-125`}>{emoji}</button>
                         ))}
                         <button
                           onClick={() => { setPickerTarget({ kind: 'post', id: feed.id }); setReactionPickerId(null) }}
@@ -989,14 +1149,37 @@ export default function FeedsPage() {
             </div>
             <div className="flex-1 space-y-5 overflow-y-auto p-4">
               {shareError && <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">{shareError}</p>}
+              {shareNotice && <p role="status" className="flex items-center gap-1.5 rounded-lg border border-primary/30 bg-primary/10 p-3 text-sm text-primary"><CheckIcon className="h-4 w-4" /> {shareNotice}</p>}
               <div className="space-y-2">
                 <h4 className="text-sm font-semibold text-foreground">Copy link</h4>
                 <div className="flex items-center gap-2 rounded-xl border border-border bg-muted p-2.5">
                   <LinkIcon className="h-4 w-4 flex-shrink-0 text-muted-foreground" />
-                  <span className="flex-1 select-all truncate text-xs text-muted-foreground">{`${window.location.origin}/app/feeds#post-${activeShareFeed.id}`}</span>
+                  <span className="flex-1 select-all truncate text-xs text-muted-foreground">{buildShareUrl(activeShareFeed.id)}</span>
                   <button onClick={handleCopyLink} className={`flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-medium ${copiedStatus ? 'bg-green-500 text-white' : 'bg-primary text-primary-foreground'}`}>
                     {copiedStatus ? <><CheckIcon className="h-3.5 w-3.5" /> Copied</> : 'Copy'}
                   </button>
+                </div>
+              </div>
+              <div className="space-y-2">
+                <h4 className="text-sm font-semibold text-foreground">Share to</h4>
+                <div className="flex flex-wrap gap-2">
+                  {canNativeShare && (
+                    <button
+                      onClick={handleNativeShare}
+                      className="flex items-center gap-1.5 rounded-full bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:opacity-90"
+                    >
+                      <ShareIcon className="h-3.5 w-3.5" /> Share…
+                    </button>
+                  )}
+                  {SHARE_PLATFORMS.map((platform) => (
+                    <button
+                      key={platform.id}
+                      onClick={() => handleShareToPlatform(platform)}
+                      className="rounded-full border border-border bg-secondary px-3 py-1.5 text-xs font-medium text-secondary-foreground hover:bg-muted"
+                    >
+                      {platform.label}
+                    </button>
+                  ))}
                 </div>
               </div>
               <div className="space-y-2">
@@ -1039,7 +1222,7 @@ export default function FeedsPage() {
           <UniversalEmojiPicker
             onSelect={(emoji) => {
               if (pickerTarget.kind === 'post') reactToPost(pickerTarget.id, emoji)
-              else reactToComment(pickerTarget.id, emoji)
+              else reactToComment(pickerTarget.id, emoji, pickerTarget.feedId)
             }}
             onClose={() => setPickerTarget(null)}
           />

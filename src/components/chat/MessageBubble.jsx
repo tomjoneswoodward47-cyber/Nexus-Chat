@@ -1,12 +1,18 @@
 /* eslint-disable react/prop-types */
-import { memo, useCallback, useEffect, useMemo, useState } from 'react'
+import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import { format } from 'date-fns'
 import { Check, CheckCheck, Copy, Expand, File, FileText, Image as ImageIcon, Music, Reply, SmilePlus, Video } from 'lucide-react'
 import ChatButton from './ChatButton'
 import MediaPreviewModal from './MediaPreviewModal'
 import { useMediaUrl } from '../../hooks/useMediaUrl'
 import { REACTIONS, decodeContent } from '../../lib/chatProtocol'
+import { EMOJI_PICKER_CONFIG } from '../../lib/emoji.js'
 import { formatBytes } from '../../lib/chatAttachments'
+
+// The full reaction picker is only needed once the reader taps "more", so it is
+// loaded on demand. It is the same shared component the feed uses, which keeps
+// the reaction interface identical across chat and the feed.
+const UniversalEmojiPicker = lazy(() => import('./UniversalEmojiPicker'))
 
 function formatTime(dateString) {
   try {
@@ -22,6 +28,7 @@ function formatTime(dateString) {
 
 function MessageBubble({ message, isOwn, userId, onReact, onReply, reacting, receiptsEnabled = true }) {
   const [showReactions, setShowReactions] = useState(false)
+  const [showFullPicker, setShowFullPicker] = useState(false)
   const [showMediaPreview, setShowMediaPreview] = useState(false)
   const [mediaError, setMediaError] = useState('')
   const [audioPlaybackError, setAudioPlaybackError] = useState('')
@@ -173,7 +180,7 @@ function MessageBubble({ message, isOwn, userId, onReact, onReply, reacting, rec
           <ChatButton title="Reply to message" onClick={() => onReply?.({ ...message, content: decoded.text })} className={`!min-h-7 w-7 ${isOwn && !isSticker ? '!text-primary-foreground hover:!bg-background/10' : ''}`}><Reply className="w-3.5 h-3.5" /></ChatButton>
           {message.type === 'text' && <ChatButton title={copied ? 'Copied' : 'Copy message'} onClick={copyText} className={`!min-h-7 w-7 ${isOwn ? '!text-primary-foreground hover:!bg-background/10' : ''}`}>{copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}</ChatButton>}
         </div>
-        {showReactions && <div className="flex flex-wrap gap-1 p-1 mt-1 bg-popover text-popover-foreground rounded-lg border border-border chat-enter" aria-label="Choose reaction">{REACTIONS.map(emoji => <ChatButton key={emoji} title={`React ${emoji}`} disabled={reacting} onClick={() => { onReact?.(message, emoji); setShowReactions(false) }} className="w-8 text-lg">{emoji}</ChatButton>)}</div>}
+        {showReactions && <div className="flex flex-wrap items-center gap-1 p-1 mt-1 bg-popover text-popover-foreground rounded-lg border border-border chat-enter" aria-label="Choose reaction">{REACTIONS.map(emoji => <ChatButton key={emoji} title={`React ${emoji}`} disabled={reacting} onClick={() => { onReact?.(message, emoji); setShowReactions(false) }} className={`w-8 ${EMOJI_PICKER_CONFIG.quickReactionTextClass}`}>{emoji}</ChatButton>)}<ChatButton title="More reactions" disabled={reacting} onClick={() => { setShowReactions(false); setShowFullPicker(true) }} className="w-8 text-xs font-bold text-muted-foreground">+</ChatButton></div>}
         {groups.length > 0 && <div className="flex flex-wrap gap-1 mt-2">{groups.map(({ emoji, users }) => <ChatButton key={emoji} title={`${emoji}: ${users.length} reaction${users.length > 1 ? 's' : ''}`} aria-pressed={users.includes(String(userId))} disabled={reacting} onClick={() => onReact?.(message, emoji)} className={`!min-h-7 px-2 text-xs border ${users.includes(String(userId)) ? 'bg-accent text-accent-foreground border-accent' : 'bg-card text-card-foreground border-border'}`}>{emoji} {users.length}</ChatButton>)}</div>}
       </div>
       <MediaPreviewModal
@@ -185,6 +192,14 @@ function MessageBubble({ message, isOwn, userId, onReact, onReply, reacting, rec
         mediaError={mediaError}
         hasSource={Boolean(message.file_url)}
       />
+      {showFullPicker && (
+        <Suspense fallback={<div role="status" aria-label="Loading emoji picker" className="fixed inset-0 z-50" />}>
+          <UniversalEmojiPicker
+            onSelect={(emoji) => { onReact?.(message, emoji); setShowFullPicker(false) }}
+            onClose={() => setShowFullPicker(false)}
+          />
+        </Suspense>
+      )}
     </div>
   )
 }

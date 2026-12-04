@@ -35,6 +35,25 @@ export function clampPageIndex(index, pageCount) {
   return Math.min(Math.max(value, 0), count - 1)
 }
 
+// Resolves where a page sits within the page series. The Feeds page uses this
+// to drive the Back/Next controls: `atFirstPage` paints Back green, `atLastPage`
+// paints Next red, and `canGoBack`/`canGoNext` gate the buttons so a navigation
+// can never leave the valid range. An empty list has no pages, so every flag is
+// false and neither button is tinted.
+export function feedPagePosition(pageIndex, pageCount) {
+  const count = Number.isFinite(pageCount) ? Math.max(0, Math.trunc(pageCount)) : 0
+  const hasPages = count > 0
+  const index = clampPageIndex(pageIndex, count)
+  return {
+    index,
+    pageCount: count,
+    atFirstPage: hasPages && index <= 0,
+    atLastPage: hasPages && index >= count - 1,
+    canGoBack: hasPages && index > 0,
+    canGoNext: hasPages && index < count - 1,
+  }
+}
+
 // Slices `feeds` down to a single page. Returns the items to render plus the
 // clamped index and total page count, so the Back/Next controls can never point
 // at a page that does not exist. Ordering is preserved: page 0 holds the first

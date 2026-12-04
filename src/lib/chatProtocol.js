@@ -1,5 +1,9 @@
+import { REACTION_EMOJIS } from './emoji.js'
+
 const PREFIX = 'nexus:v1:'
-export const REACTIONS = ['❤️', '👍', '😂', '😮', '😢', '🙏']
+// The message reaction set is the shared app-wide reaction set, so chat and the
+// feed always offer the same emojis.
+export const REACTIONS = REACTION_EMOJIS
 
 export function encodeReply(text, reply) {
   return reply ? PREFIX + JSON.stringify({ kind: 'reply', text, reply: { id: reply.id, preview: reply.content.slice(0, 160) } }) : text

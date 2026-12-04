@@ -24,7 +24,7 @@ test('the baseline fills at least one Feed page and stays within the per-day bou
   assert.ok(posts.length <= SAMPLE_FEED_DAYS * SAMPLE_FEED_MAX_PER_DAY)
 })
 
-test('every calendar day carries 3 to 5 posts', () => {
+test('every calendar day carries the configured per-day number of posts', () => {
   const posts = createSampleFeeds({ now: NOW, seed: SEED })
   const perDay = new Map()
   for (const post of posts) {

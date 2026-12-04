@@ -9,7 +9,10 @@
 
 import { createSampleFeeds, createSamplePost } from '../data/sampleFeeds.js'
 
-export const SAMPLE_HISTORY_KEY = 'nexus.sample-feed-history.v1'
+// v2: the sample feed gained multi-language copy and language labels, so the
+// key is bumped to retire any previously cached single-language history and
+// seed the new labelled baseline on the next load.
+export const SAMPLE_HISTORY_KEY = 'nexus.sample-feed-history.v2'
 
 function defaultStorage() {
   try {

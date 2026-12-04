@@ -17,11 +17,14 @@ export { formatTimeAgo, formatExactTime } from './relativeTime'
 
 import { withSync } from './syncStatus'
 import { getBlockedUserIds } from './moderation'
+import { REACTION_EMOJIS } from './emoji.js'
 
 const POST_COLUMNS = 'id, author_id, content, media, is_admin_post, status, created_at, updated_at'
 const COMMENT_COLUMNS = 'id, post_id, author_id, parent_id, content, status, created_at, updated_at'
 
-export const FEED_REACTION_EMOJIS = ['👍', '❤️', '😂', '😮', '😢', '🙏', '🎉', '🔥']
+// Feed reactions use the same shared set as chat messages, so both surfaces
+// offer an identical reaction interface.
+export const FEED_REACTION_EMOJIS = REACTION_EMOJIS
 
 export function isFeedAvailable() {
   return Boolean(supabase && isSupabaseConfigured())

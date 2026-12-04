@@ -1,4 +1,4 @@
-const CACHE_NAME = 'nexus-chat-v6';
+const CACHE_NAME = 'nexus-chat-v7';
 const APP_SHELL = ['/', '/index.html', '/manifest.webmanifest'];
 
 self.addEventListener('install', (event) => {

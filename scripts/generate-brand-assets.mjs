@@ -43,6 +43,12 @@ const PLATE = { r: 255, g: 255, b: 255 }
 
 const PNG = { compressionLevel: 9, effort: 10, adaptiveFiltering: true }
 
+// Corner radius as a share of the tile, so the rounding stays proportional at
+// 16px and 512px. It is the macOS/Android squircle ratio (~22%), which is what
+// the browser tab, notification avatar and in-app badge containers round their
+// own frames to, so the plate corners line up instead of poking out square.
+const ROUND = 0.22
+
 /** Alpha bounding box of the master, so the generator stays correct if the master is re-cut. */
 async function tightBox(file) {
   const { data, info } = await sharp(file).ensureAlpha().raw().toBuffer({ resolveWithObject: true })
@@ -65,10 +71,13 @@ async function tightBox(file) {
 /**
  * A square tile of `size` px with the mark centred.
  * `content` is the share of the tile height the mark occupies; `plate` is null
- * for a transparent tile. iOS rejects icons with an alpha channel, so every
- * plated tile is fully flattened.
+ * for a transparent tile. `radius` (0..1) rounds the plate corners for assets
+ * that are shown as-is inside rounded/circular frames; leave it 0 for tiles an
+ * operating system masks itself (iOS app icons, Android maskable/adaptive), where
+ * pre-rounding would leave transparent corners the OS then double-crops. iOS
+ * rejects icons with an alpha channel, so every square plated tile is flattened.
  */
-async function tile(mark, { size, content, plate = PLATE }) {
+async function tile(mark, { size, content, plate = PLATE, radius = 0 }) {
   const markHeight = Math.max(1, Math.round(size * content))
   // Fit inside the square so a mark that is slightly wider than tall (or vice
   // versa) never overflows the tile it is composited onto.
@@ -76,16 +85,41 @@ async function tile(mark, { size, content, plate = PLATE }) {
     .resize({ width: markHeight, height: markHeight, fit: 'inside', kernel: 'lanczos3' })
     .png()
     .toBuffer()
+
+  if (!plate) {
+    return sharp({
+      create: { width: size, height: size, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } },
+    })
+      .composite([{ input: resized, gravity: 'center' }])
+      .png(PNG)
+      .toBuffer()
+  }
+
+  if (radius > 0) {
+    // Draw the plate itself as a rounded rect, then lay the mark on top. The
+    // corners stay transparent (never flattened) so the asset reads as rounded
+    // wherever it lands.
+    const corner = Math.round(size * radius)
+    const plateSvg = Buffer.from(
+      `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}">` +
+        `<rect width="${size}" height="${size}" rx="${corner}" ry="${corner}" ` +
+        `fill="rgb(${plate.r},${plate.g},${plate.b})"/></svg>`,
+    )
+    return sharp(plateSvg)
+      .composite([{ input: resized, gravity: 'center' }])
+      .png(PNG)
+      .toBuffer()
+  }
+
   const canvas = sharp({
     create: {
       width: size,
       height: size,
       channels: 4,
-      background: plate ? { ...plate, alpha: 1 } : { r: 0, g: 0, b: 0, alpha: 0 },
+      background: { ...plate, alpha: 1 },
     },
   }).composite([{ input: resized, gravity: 'center' }])
-  const flattened = plate ? canvas.flatten({ background: plate }) : canvas
-  return flattened.png(PNG).toBuffer()
+  return canvas.flatten({ background: plate }).png(PNG).toBuffer()
 }
 
 /** Minimal ICO container wrapping PNG entries (understood by every browser since IE11). */
@@ -127,19 +161,23 @@ async function generateWebAssets(mark) {
   // Header mark: transparent, fills the tile height. The light plate is CSS.
   await write('logo-mark-128.png', await tile(mark, { size: 128, content: 1, plate: null }))
 
-  // Manifest / notification fallback icons. Not masked, so the mark runs large.
-  await write('logo.png', await tile(mark, { size: 512, content: 0.8 }))
-  await write('logo-192.png', await tile(mark, { size: 192, content: 0.8 }))
+  // Manifest / notification fallback icons. Not masked by any platform, so the
+  // mark runs large and the plate carries the rounded corners these icons are
+  // displayed inside (browser tab, notification avatar, in-app badge).
+  await write('logo.png', await tile(mark, { size: 512, content: 0.8, radius: ROUND }))
+  await write('logo-192.png', await tile(mark, { size: 192, content: 0.8, radius: ROUND }))
 
-  // Maskable icon: Android may crop to a circle covering 80% of the tile.
+  // Maskable icon: Android may crop to a circle covering 80% of the tile, so the
+  // plate stays a full square and the OS applies the mask itself.
   await write('logo-maskable-512.png', await tile(mark, { size: 512, content: 0.6 }))
 
-  // iOS home-screen icon, plus the meta tags that point at it.
+  // iOS home-screen icon. iOS applies its own squircle mask, so a pre-rounded
+  // plate would leave dark corners inside it; keep it square and opaque.
   await write('apple-touch-icon.png', await tile(mark, { size: 180, content: 0.72 }))
 
   const ico = []
   for (const size of [16, 24, 32, 48]) {
-    ico.push({ size, png: await tile(mark, { size, content: 0.88 }) })
+    ico.push({ size, png: await tile(mark, { size, content: 0.88, radius: ROUND }) })
   }
   await write('favicon.ico', buildIco(ico))
 

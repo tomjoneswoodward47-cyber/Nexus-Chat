@@ -20,16 +20,22 @@ const alphaRange = async (relative) => {
   }
   return { min, max };
 };
+const pixelAlpha = async (relative, x, y) => {
+  const { data, info } = await sharp(await read(relative)).ensureAlpha().raw().toBuffer({
+    resolveWithObject: true,
+  });
+  return data[(y * info.width + x) * 4 + 3];
+};
 
 const expectedPngs = new Map([
-  ['web/nexus-chat-logo.png', [761, 927]],
-  ['web/nexus-chat-logo-light.png', [761, 927]],
-  ['web/nexus-chat-logo-dark.png', [761, 927]],
+  ['web/nexus-chat-logo.png', [576, 717]],
+  ['web/nexus-chat-logo-light.png', [576, 717]],
+  ['web/nexus-chat-logo-dark.png', [576, 717]],
   ['icons/nexus-chat-mark-transparent-512.png', [512, 512]],
   ['icons/nexus-chat-app-icon-1024.png', [1024, 1024]],
   ['icons/nexus-chat-app-icon-maskable-512.png', [512, 512]],
   ['icons/nexus-chat-app-icon-light-512.png', [512, 512]],
-  ['print/nexus-chat-logo-300dpi.png', [761, 927]],
+  ['print/nexus-chat-logo-300dpi.png', [576, 717]],
 ]);
 for (const size of [16, 32, 48, 64, 128, 256]) {
   expectedPngs.set(`icons/favicon-${size}.png`, [size, size]);
@@ -57,6 +63,14 @@ for (const relative of [
   'icons/nexus-chat-app-icon-light-512.png',
 ]) {
   assert.equal((await alphaRange(relative)).min, 255, `${relative} opaque background`);
+}
+// Browser-tab and desktop icons keep the rounded plate from the shipped web
+// logo, so their corners are transparent while the centre stays opaque. The
+// OS-masked app icons above stay fully square.
+for (const size of [16, 32, 48, 64, 128, 256]) {
+  const relative = `icons/favicon-${size}.png`;
+  assert.equal(await pixelAlpha(relative, 0, 0), 0, `${relative} rounded corner`);
+  assert.equal(await pixelAlpha(relative, size / 2, size / 2), 255, `${relative} opaque centre`);
 }
 assert.equal((await imageInfo('print/nexus-chat-logo-300dpi.png')).density, 300);
 assert.equal((await imageInfo('web/nexus-chat-logo.webp')).format, 'webp');

@@ -8,6 +8,9 @@ const sourcePath = path.join(root, 'assets', 'brand', 'logo-master-provided.png'
 const out = path.join(root, 'assets', 'brand', 'exports');
 const navy = { r: 11, g: 16, b: 37, alpha: 1 };
 const white = { r: 255, g: 255, b: 255, alpha: 1 };
+// Corner radius as a share of the tile, matching the shipped web logo so the
+// browser-tab and desktop icons round to the same shape.
+const ROUND = 0.22;
 
 await fs.mkdir(out, { recursive: true });
 for (const entry of await fs.readdir(out)) {
@@ -151,7 +154,7 @@ async function writeSvg(file, pngPath, width, height, accessibleTitle) {
   await fs.writeFile(file, svg, 'utf8');
 }
 
-async function pngBuffer(size, scale) {
+async function pngBuffer(size, scale, { rounded = false } = {}) {
   const inner = Math.round(size * scale);
   const foreground = await sharp(mark)
     .resize({
@@ -162,6 +165,19 @@ async function pngBuffer(size, scale) {
     })
     .png()
     .toBuffer();
+  if (rounded) {
+    // Rounded plate with transparent corners, for icons shown as-is inside the
+    // rounded/circular frames browsers and desktops draw around them.
+    const corner = Math.round(size * ROUND);
+    const plate = Buffer.from(
+      `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}">` +
+        `<rect width="${size}" height="${size}" rx="${corner}" ry="${corner}" fill="rgb(${navy.r},${navy.g},${navy.b})"/></svg>`,
+    );
+    return sharp(plate)
+      .composite([{ input: foreground, gravity: 'centre' }])
+      .png({ compressionLevel: 9 })
+      .toBuffer();
+  }
   return sharp({
     create: {
       width: size,
@@ -312,7 +328,7 @@ await writeSvg(
 const faviconSizes = [16, 32, 48, 64, 128, 256];
 const faviconImages = [];
 for (const size of faviconSizes) {
-  const data = await pngBuffer(size, 0.88);
+  const data = await pngBuffer(size, 0.88, { rounded: true });
   await fs.writeFile(path.join(icons, `favicon-${size}.png`), data);
   faviconImages.push({ size, data });
 }
@@ -389,7 +405,7 @@ const icnsEntries = [
 ];
 const icnsImages = [];
 for (const [type, size] of icnsEntries) {
-  icnsImages.push({ type, data: await pngBuffer(size, 0.78) });
+  icnsImages.push({ type, data: await pngBuffer(size, 0.78, { rounded: true }) });
 }
 await fs.writeFile(path.join(desktop, 'nexus-chat.icns'), makeIcns(icnsImages));
 

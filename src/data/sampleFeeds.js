@@ -1,0 +1,164 @@
+// Generic sample feed for the Feeds page. When the live feed is empty — or the
+// database is unavailable — the page shows these posts so the surface always
+// looks alive and keeps updating.
+//
+// The module is dependency-free so the Node test runner can import it directly
+// and the browser bundle stays small. The generator is deterministic for a
+// given seed: the same seed always picks the same accounts and copy, so the
+// "random" assignment is verifiable. Timestamps are always placed inside the
+// window from 23 January 2024 up to the current date.
+
+// Exactly four sample posts are shown, per the product requirement.
+export const SAMPLE_FEED_COUNT = 4
+
+// The oldest possible sample post: 23 January 2024 (UTC).
+export const SAMPLE_FEED_EARLIEST = Date.UTC(2024, 0, 23, 0, 0, 0)
+
+const MINUTE = 60000
+const HOUR = 3600000
+
+// Generic, brand-safe accounts. Avatars are left null so the Avatar component
+// renders a themed initials badge (no external image dependency).
+const ACCOUNTS = [
+  { id: 'sample-ava', name: 'Ava Thompson' },
+  { id: 'sample-noah', name: 'Noah Bennett' },
+  { id: 'sample-mia', name: 'Mia Carter' },
+  { id: 'sample-liam', name: 'Liam Hayes' },
+  { id: 'sample-sofia', name: 'Sofia Reyes' },
+  { id: 'sample-ethan', name: 'Ethan Brooks' },
+  { id: 'sample-isla', name: 'Isla Morgan' },
+  { id: 'sample-lucas', name: 'Lucas Reed' },
+  { id: 'sample-chloe', name: 'Chloe Simmons' },
+  { id: 'sample-mason', name: 'Mason Blake' },
+]
+
+const POST_COPY = [
+  'Just discovered Nexus Chat and the encrypted messaging is a game changer.',
+  'Anyone else loving the dark theme? So much easier on the eyes at night.',
+  'Group calls have been rock solid all week. Really smooth audio.',
+  'Finally a chat app where my privacy actually feels respected.',
+  'Voice notes are so handy for quick updates with the team.',
+  'Sharing files in chat is quick and clean — no more email attachments.',
+  'Started a reading group on here and the threaded replies are perfect.',
+  'Weekend hiking photos incoming. The media preview looks sharp.',
+  'Set up a study group for my course and the group chat keeps everyone on track.',
+  'Morning coffee and catching up on the feed. A great way to start the day.',
+]
+
+const COMMENT_COPY = [
+  'Love this!',
+  'So true.',
+  'Great to hear!',
+  'Nice one 🙌',
+  'Could not agree more.',
+  'Thanks for sharing!',
+]
+
+const REACTIONS = ['👍', '❤️', '😂', '🎉', '🔥']
+
+// Small deterministic PRNG (mulberry32) so a fixed seed always yields the same
+// account/content assignment.
+function mulberry32(seed) {
+  let state = seed >>> 0
+  return () => {
+    state = (state + 0x6d2b79f5) | 0
+    let t = Math.imul(state ^ (state >>> 15), 1 | state)
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+}
+
+// Randomly selects `count` distinct items, preserving the source order of picks.
+function pickDistinct(pool, count, rng) {
+  const remaining = pool.slice()
+  const chosen = []
+  while (chosen.length < count && remaining.length) {
+    chosen.push(remaining.splice(Math.floor(rng() * remaining.length), 1)[0])
+  }
+  return chosen
+}
+
+function reactionCounts(rng) {
+  const counts = {}
+  const kinds = 1 + Math.floor(rng() * 3)
+  for (let i = 0; i < kinds; i += 1) {
+    const emoji = REACTIONS[Math.floor(rng() * REACTIONS.length)]
+    counts[emoji] = (counts[emoji] || 0) + 1 + Math.floor(rng() * 40)
+  }
+  return counts
+}
+
+function buildComments(rng, post, end) {
+  const createdMs = new Date(post.createdAt).getTime()
+  const window = Math.max(MINUTE, end - createdMs)
+  const count = Math.floor(rng() * 3) // 0, 1 or 2 comments
+  const comments = []
+  for (let i = 0; i < count; i += 1) {
+    const author = ACCOUNTS[Math.floor(rng() * ACCOUNTS.length)]
+    const at = new Date(createdMs + Math.floor(rng() * window)).toISOString()
+    comments.push({
+      id: `${post.id}-comment-${i + 1}`,
+      userId: author.id,
+      userName: author.name,
+      parentId: null,
+      content: COMMENT_COPY[Math.floor(rng() * COMMENT_COPY.length)],
+      status: 'active',
+      createdAt: at,
+      updatedAt: at,
+      edited: false,
+      reactions: {},
+      reactedBy: {},
+      replies: [],
+    })
+  }
+  return comments
+}
+
+// Builds exactly SAMPLE_FEED_COUNT posts (newest first, matching the live feed
+// ordering) with timestamps that span 23 January 2024 to now.
+export function createSampleFeeds({ now = Date.now(), seed = now } = {}) {
+  const rng = mulberry32(seed)
+  const end = Math.max(Number(now) || Date.now(), SAMPLE_FEED_EARLIEST)
+
+  const accounts = pickDistinct(ACCOUNTS, SAMPLE_FEED_COUNT, rng)
+  const copy = pickDistinct(POST_COPY, SAMPLE_FEED_COUNT, rng)
+
+  // The oldest post sits on the 23 January 2024 floor and the newest lands a
+  // few minutes before now; the two middle posts are spread between them.
+  const oldest = Math.min(end, SAMPLE_FEED_EARLIEST + Math.floor(rng() * 6 * HOUR))
+  const newest = Math.max(oldest, end - (2 * MINUTE + Math.floor(rng() * 88 * MINUTE)))
+  const range = Math.max(1, newest - oldest)
+
+  const offsets = [
+    oldest,
+    oldest + range * (0.3 + rng() * 0.08),
+    oldest + range * (0.62 + rng() * 0.08),
+    newest,
+  ]
+
+  const posts = accounts.map((account, index) => {
+    const createdAt = new Date(Math.round(offsets[index])).toISOString()
+    const post = {
+      id: `sample-post-${index + 1}`,
+      userId: account.id,
+      userName: account.name,
+      userAvatar: null,
+      content: copy[index],
+      media: [],
+      status: 'active',
+      isAdminPost: false,
+      createdAt,
+      updatedAt: createdAt,
+      edited: false,
+      reactions: reactionCounts(rng),
+      reactedBy: {},
+      comments: [],
+      sample: true,
+    }
+    post.comments = buildComments(rng, post, end)
+    return post
+  })
+
+  // Newest first, matching the live feed's created_at descending order.
+  return posts.reverse()
+}

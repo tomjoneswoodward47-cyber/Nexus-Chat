@@ -45,10 +45,15 @@ import {
   isFeedAvailable,
 } from '../lib/feeds'
 import { FEED_COMMENT_MAX_LENGTH, FEED_POST_MAX_LENGTH } from '../lib/feedContent'
+import { createSampleFeeds } from '../data/sampleFeeds'
 import { useMediaUrl } from '../hooks/useMediaUrl'
 
 const MEDIA_ACCEPT = 'image/jpeg,image/png,image/gif,image/webp,video/mp4,video/quicktime,video/x-msvideo,.jpg,.jpeg,.png,.gif,.webp,.mp4,.mov,.avi'
 const MAX_MEDIA = 10
+
+// While the sample feed is on screen there are no real database events, so the
+// page auto-creates fresh sample posts on a timer to keep the feed live.
+const SAMPLE_AUTO_CREATE_MS = 30000
 
 // Feed media can be a Supabase signed URL or an `r2://` reference for large
 // files; both resolve to a usable source here.
@@ -114,6 +119,10 @@ export default function FeedsPage() {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [contacts, setContacts] = useState([])
+  // True when the page is showing the built-in sample feed rather than the live
+  // database feed. The seed keeps the random sample accounts stable per session.
+  const [usingSamples, setUsingSamples] = useState(false)
+  const [sampleSeed] = useState(() => Date.now())
 
   const [composerOpen, setComposerOpen] = useState(false)
   const [composerId, setComposerId] = useState(null)
@@ -142,22 +151,36 @@ export default function FeedsPage() {
   const [menuFeedId, setMenuFeedId] = useState(null)
   const [reportTarget, setReportTarget] = useState(null)
 
+  // Shows the built-in sample feed (exactly four posts spanning 23 January 2024
+  // to now). `seedOffset` lets the auto-create timer rotate in fresh posts.
+  const showSamples = useCallback((seedOffset = 0) => {
+    setFeeds(createSampleFeeds({ now: Date.now(), seed: sampleSeed + seedOffset }))
+    setUsingSamples(true)
+    setError('')
+  }, [sampleSeed])
+
   const loadFeed = useCallback(async () => {
     if (!feedAvailable) {
+      showSamples()
       setLoading(false)
-      setError('The feed needs a connected database. Ask an administrator to apply the Supabase migrations.')
       return
     }
     try {
       const next = await listFeed()
-      setFeeds(next)
+      if (next.length) {
+        setFeeds(next)
+        setUsingSamples(false)
+      } else {
+        showSamples()
+      }
       setError('')
-    } catch (loadError) {
-      setError(loadError?.message || 'The feed could not be loaded.')
+    } catch {
+      // Keep the page usable: fall back to the sample feed instead of a dead end.
+      showSamples()
     } finally {
       setLoading(false)
     }
-  }, [feedAvailable])
+  }, [feedAvailable, showSamples])
 
   useEffect(() => { loadFeed() }, [loadFeed])
 
@@ -173,6 +196,19 @@ export default function FeedsPage() {
       unsubscribe()
     }
   }, [feedAvailable, loadFeed])
+
+  // Real-time updates for the sample feed: with no database events to listen to,
+  // the page auto-creates a fresh set of sample posts on a timer so new content
+  // appears without any manual refresh.
+  useEffect(() => {
+    if (!usingSamples) return undefined
+    let tick = 0
+    const id = setInterval(() => {
+      tick += 1
+      setFeeds(createSampleFeeds({ now: Date.now(), seed: sampleSeed + tick }))
+    }, SAMPLE_AUTO_CREATE_MS)
+    return () => clearInterval(id)
+  }, [usingSamples, sampleSeed])
 
   useEffect(() => {
     const loadContacts = async () => {
@@ -552,6 +588,11 @@ export default function FeedsPage() {
       <div className="mx-auto w-full max-w-2xl flex-1 space-y-4 overflow-y-auto p-4">
         {error && <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">{error}</p>}
         {notice && <p role="status" className="rounded-lg border border-primary/30 bg-primary/10 p-3 text-sm text-primary">{notice}</p>}
+        {usingSamples && (
+          <p role="status" className="rounded-lg border border-border bg-muted/50 p-3 text-xs text-muted-foreground">
+            Showing sample posts. New posts appear here automatically.
+          </p>
+        )}
 
         {loading ? (
           <p className="py-12 text-center text-sm text-muted-foreground">Loading feed…</p>

@@ -22,6 +22,7 @@ const {
   getMyPublicKey,
   generateSafetyNumber,
   registerPeerPublicKey,
+  getPeerPublicKey,
   encryptMessage,
   decryptMessage,
   clearPeerKeyCache,
@@ -352,4 +353,54 @@ test('the default-enable migration stamps existing rows off before flipping the 
   assert.match(migration, /if auth\.uid\(\) is null then\s+raise exception/i)
   assert.match(migration, /revoke execute on function public\.set_my_e2ee_status[\s\S]*from public, anon/i)
   assert.match(migration, /grant execute on function public\.set_my_e2ee_status[\s\S]*to authenticated/i)
+})
+
+// --- Decrypt self-heal: stale-key eviction + bounded retry ------------------
+
+test('a failed decrypt evicts the cached peer key so a rotated key is re-read', async () => {
+  setE2EEEnabled(true)
+  clearPeerKeyCache()
+  const myPublicKey = await getMyPublicKey()
+  const correct = await makeParty()
+  const wrong = await makeParty()
+
+  registerPeerPublicKey('chat-evict', correct.publicKey)
+  assert.equal(await getPeerPublicKey('chat-evict'), correct.publicKey, 'the peer key starts cached')
+
+  // An envelope encrypted by a different contact cannot decrypt under the cached
+  // key. The failure must invalidate the cached key so a later attempt re-reads
+  // the directory instead of replaying the same stale key forever.
+  const wrongAes = await deriveAes(wrong.pair.privateKey, myPublicKey)
+  const iv = crypto.getRandomValues(new Uint8Array(12))
+  const ciphertext = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, wrongAes, new TextEncoder().encode('rotated'))
+  const wrongEnvelope = JSON.stringify({ alg: 'ECDH-P256+AES-256-GCM', iv: toBase64(iv), data: toBase64(ciphertext) })
+  await assert.rejects(() => decryptMessage('chat-evict', wrongEnvelope, true))
+
+  assert.equal(await getPeerPublicKey('chat-evict'), null, 'the stale peer key was dropped for a re-read')
+})
+
+test('the decrypt path invalidates stale key material and never caches a rejected derivation', () => {
+  const e2ee = fs.readFileSync(path.join(root, 'src', 'lib', 'crypto', 'e2ee.js'), 'utf8')
+  const decrypt = e2ee.slice(
+    e2ee.indexOf('export async function decryptMessage'),
+    e2ee.indexOf('export async function generateSafetyNumber'),
+  )
+  assert.match(decrypt, /catch \(error\) \{[\s\S]*clearPeerKeyCache\(chatId\)[\s\S]*throw error/)
+  const chatKey = e2ee.slice(
+    e2ee.indexOf('async function getChatKey'),
+    e2ee.indexOf('export async function encryptMessage'),
+  )
+  assert.match(chatKey, /keyPromise\.catch\(/, 'a rejected derivation must not stay cached')
+})
+
+test('ChatView retries a failed decrypt a bounded number of times instead of stranding the placeholder', () => {
+  const chatView = fs.readFileSync(path.join(root, 'src', 'components', 'chat', 'ChatView.jsx'), 'utf8')
+  assert.match(chatView, /const MAX_DECRYPT_RETRIES = \d+/)
+  const effect = chatView.slice(
+    chatView.indexOf('const pending = messages.filter'),
+    chatView.indexOf('// Feed the newest decrypted body'),
+  )
+  assert.match(effect, /decryptRetryTimerRef\.current = setTimeout/)
+  assert.match(effect, /attempts <= MAX_DECRYPT_RETRIES/)
+  assert.match(effect, /\}, \[messages, chat\.id, decryptedMessages, decryptRetryTick\]\)/)
 })

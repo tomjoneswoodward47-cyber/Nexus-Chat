@@ -47,7 +47,7 @@ test('an aria-live indicator names the currently active output device', () => {
 test('the controls render for both voice and video calls', () => {
   // One control bar shared by both presentations.
   assert.ok(overlay.includes("const controls = call.state !== 'ended' && ("))
-  assert.ok(overlay.includes('const showVideo = call.kind === CALL_KINDS.VIDEO && inCall'))
+  assert.ok(overlay.includes('const showVideo = call.kind === CALL_KINDS.VIDEO && (inCall || isOutgoingRinging)'))
   // The voice overlay renders the bar and the video overlay renders the same bar.
   assert.ok(overlay.includes('{controls && <div className="mt-12">{controls}</div>}'))
   const video = overlay.indexOf('{controls}')

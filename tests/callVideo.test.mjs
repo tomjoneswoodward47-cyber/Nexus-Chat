@@ -544,7 +544,7 @@ test('the call UI renders both video surfaces and the camera control', () => {
 test('speakerphone routing is available before acceptance and registered on both native platforms', () => {
   const overlay = sourceOf('../src/components/chat/VoiceCallOverlay.jsx')
   const speakerControl = overlay.indexOf('{speakerphoneSupported && (')
-  const connectedControls = overlay.indexOf('{inCall && (')
+  const connectedControls = overlay.indexOf('{showCameraToggle && (')
   assert.ok(speakerControl >= 0 && speakerControl < connectedControls)
   assert.ok(overlay.includes('Switch to loudspeaker'))
   assert.ok(overlay.includes('Switch to earpiece'))
@@ -635,3 +635,22 @@ test('the outgoing caller captures its microphone before ringing the peer', () =
   assert.ok(ring >= 0, 'initiateCall must send the RING to the peer inbox')
   assert.ok(acquire < ring, 'the caller must acquire its media before the peer is rung')
 })
+
+test('a video call shows its camera surfaces and controls from the outgoing ring', () => {
+  const overlay = sourceOf('../src/components/chat/VoiceCallOverlay.jsx')
+  // The full-screen video surfaces are shown while connecting/connected AND
+  // while the outgoing call is still ringing, so the caller's front-camera
+  // preview is visible before the peer answers (incoming video stays on the
+  // avatar screen until consent).
+  assert.match(overlay, /const showVideo = call\.kind === CALL_KINDS\.VIDEO && \(inCall \|\| isOutgoingRinging\)/)
+  // The camera on/off toggle is offered on the outgoing video ring as well as
+  // during an active call, and for an active voice call to upgrade to video.
+  assert.match(overlay, /const showCameraToggle = inCall \|\| \(isOutgoingRinging && call\.kind === CALL_KINDS\.VIDEO\)/)
+  // The switch-camera control is gated on the live video surface, not on inCall,
+  // so it is reachable the moment the local camera is live.
+  assert.ok(overlay.includes('{showVideo && call.localVideo && ('))
+  assert.ok(overlay.includes('onClick={switchCamera}'))
+  // The local self-view is mirrored to match the front-camera default.
+  assert.ok(overlay.includes('mirrored'))
+})
+

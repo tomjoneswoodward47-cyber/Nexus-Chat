@@ -25,6 +25,12 @@ import { blockUser, unblockUser, getBlockedUserIds, isModerationAvailable } from
 // key or a payload from another key), so pending and failed never look different.
 const UNDECRYPTABLE_MESSAGE = '🔒 Encrypted message — unable to decrypt'
 
+// Bounded self-heal for a failed decrypt: a message usually fails because the
+// contact's key was not reachable yet (or was rotated mid-session), so retry a
+// few times with a delay before leaving the shared placeholder up.
+const MAX_DECRYPT_RETRIES = 3
+const DECRYPT_RETRY_DELAY_MS = 2500
+
 // One row inside the recipient action menu. Non-primary so it stays focusable
 // only through the menu's roving-focus keyboard handling.
 function MenuItem({ icon: Icon, children, onClick, disabled = false, tone = 'default' }) {
@@ -59,6 +65,12 @@ export default function ChatView({ chat, onBack, autoStartCall = false }) {
   // retrying a failure on every render while still allowing a retry after the
   // next realtime refetch brings a fresh message list.
   const decryptAttemptsRef = useRef(new Set())
+  // Per-message failure counts for the bounded self-heal retry below.
+  const decryptFailuresRef = useRef(new Map())
+  // Handle to the single pending retry timer so it can be replaced or cleared.
+  const decryptRetryTimerRef = useRef(null)
+  // Bumped to force the decrypt effect to re-run once a retry is due.
+  const [decryptRetryTick, setDecryptRetryTick] = useState(0)
   const [chatWallpaper] = useSetting('chatWallpaper', 'nature')
   const wallpaper = getWallpaperById(chatWallpaper)
   const [readReceiptsEnabled] = useSetting('readReceipts', true)
@@ -257,6 +269,11 @@ export default function ChatView({ chat, onBack, autoStartCall = false }) {
   // Cached plaintext and in-flight attempts belong to one conversation only.
   useEffect(() => {
     setDecryptedMessages({})
+    decryptFailuresRef.current = new Map()
+    if (decryptRetryTimerRef.current) {
+      clearTimeout(decryptRetryTimerRef.current)
+      decryptRetryTimerRef.current = null
+    }
     decryptAttemptsRef.current = new Set()
   }, [chat?.id])
 
@@ -283,6 +300,25 @@ export default function ChatView({ chat, onBack, autoStartCall = false }) {
         })
       )
       if (controller.cancelled) return
+
+      // Bounded self-heal: clear the attempt marker for the messages that failed
+      // and retry them a few times with a delay, so a contact key that arrives
+      // late (or is re-read after the cache is invalidated) heals on its own.
+      const failed = results.filter((result) => result.text == null).map((result) => result.id)
+      const retryable = []
+      for (const id of failed) {
+        const attempts = (decryptFailuresRef.current.get(id) || 0) + 1
+        decryptFailuresRef.current.set(id, attempts)
+        if (attempts <= MAX_DECRYPT_RETRIES) retryable.push(id)
+      }
+      if (retryable.length > 0) {
+        if (decryptRetryTimerRef.current) clearTimeout(decryptRetryTimerRef.current)
+        decryptRetryTimerRef.current = setTimeout(() => {
+          decryptRetryTimerRef.current = null
+          retryable.forEach((id) => decryptAttemptsRef.current.delete(id))
+          setDecryptRetryTick((tick) => tick + 1)
+        }, DECRYPT_RETRY_DELAY_MS)
+      }
       setDecryptedMessages((prev) => {
         const next = { ...prev }
         // Only successes are cached; failures stay uncached and fall back to the
@@ -295,7 +331,7 @@ export default function ChatView({ chat, onBack, autoStartCall = false }) {
     return () => {
       controller.cancelled = true
     }
-  }, [messages, chat.id, decryptedMessages])
+  }, [messages, chat.id, decryptedMessages, decryptRetryTick])
 
   // Feed the newest decrypted body back to the contact list so its preview shows
   // the real text instead of a placeholder. Best-effort: only fires once this

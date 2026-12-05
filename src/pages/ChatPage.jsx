@@ -2,7 +2,7 @@ import { useParams, useNavigate, useLocation } from 'react-router-dom'
 import { useEffect, useState } from 'react'
 import ChatView from '../components/chat/ChatView'
 import { SyncSpinner } from '../components/SyncIndicator'
-import { getChatById } from '../lib/persistence'
+import { getCachedChat, getChatById } from '../lib/persistence'
 import { useAuth } from '../lib/authContextState'
 
 export default function ChatPage() {
@@ -10,8 +10,11 @@ export default function ChatPage() {
   const navigate = useNavigate()
   const location = useLocation()
   const { user } = useAuth()
-  const [chat, setChat] = useState(null)
-  const [loading, setLoading] = useState(true)
+  // Seed from the on-device cache so a previously opened thread paints its
+  // stored messages on the first frame. Only a thread with nothing cached yet
+  // starts in the loading state.
+  const [chat, setChat] = useState(() => getCachedChat(chatId))
+  const [loading, setLoading] = useState(() => !getCachedChat(chatId))
   const [error, setError] = useState(null)
   // Capture once: the lookup "Call" action navigates here with a transient flag
   // that should start the call a single time and must not replay on history nav.
@@ -45,8 +48,12 @@ export default function ChatPage() {
         }
       }
     }
-    setChat(null)
-    syncChat(true)
+    // Render the cached thread (if any) immediately, then refresh from the
+    // network in the background. This removes the full-screen spinner and the
+    // empty-first-frame delay when opening or switching to a known conversation.
+    const cached = getCachedChat(chatId)
+    setChat(cached)
+    syncChat(!cached)
 
     // Bursts of updates (one sync tick can change several threads) collapse into
     // a single refetch instead of one full chat load per notification.

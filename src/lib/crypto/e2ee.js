@@ -213,6 +213,12 @@ async function getChatKey(chatId) {
   })()
 
   chatKeyCache.set(id, { peerKey, keyPromise })
+  // Never keep a rejected derivation cached: evict it so the next call derives a
+  // fresh key instead of replaying the same failure forever.
+  keyPromise.catch(() => {
+    const current = chatKeyCache.get(id)
+    if (current && current.keyPromise === keyPromise) chatKeyCache.delete(id)
+  })
   return keyPromise
 }
 
@@ -248,14 +254,23 @@ export async function encryptMessage(chatId, plaintext) {
 export async function decryptMessage(chatId, content, isEncrypted) {
   if (!isEncrypted) return content
 
-  const { iv, data } = JSON.parse(content)
-  const key = await getChatKey(chatId)
-  const decrypted = await crypto.subtle.decrypt(
-    { name: 'AES-GCM', iv: fromBase64(iv) },
-    key,
-    fromBase64(data)
-  )
-  return new TextDecoder().decode(decrypted)
+  try {
+    const { iv, data } = JSON.parse(content)
+    const key = await getChatKey(chatId)
+    const decrypted = await crypto.subtle.decrypt(
+      { name: 'AES-GCM', iv: fromBase64(iv) },
+      key,
+      fromBase64(data)
+    )
+    return new TextDecoder().decode(decrypted)
+  } catch (error) {
+    // A failed decrypt means the cached key material may be stale: the contact
+    // published or rotated a key after we cached it, or the fetch failed
+    // transiently. Drop the cached peer key and derived key so the next attempt
+    // re-reads the directory instead of replaying the same bad key forever.
+    clearPeerKeyCache(chatId)
+    throw error
+  }
 }
 
 // A safety number derived from BOTH participants' published keys. Both parties

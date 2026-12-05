@@ -60,7 +60,7 @@ import {
   updateSampleComment,
 } from '../lib/sampleFeedInteractions'
 import { growSampleHistory, loadSampleHistory, writeSampleHistory } from '../lib/sampleFeedHistory'
-import { DEFAULT_FEED_TIMEFRAME, FEED_TIMEFRAMES, filterFeedsByTimeframe } from '../lib/feedTimeframe'
+import { DEFAULT_FEED_TIMEFRAME, FEED_TIMEFRAMES, filterFeedsByTimeframe, readStoredFeedTimeframe, resolveTimeframe, storeFeedTimeframe } from '../lib/feedTimeframe'
 import { FEED_PAGE_SIZE, clampPageIndex, feedPagePosition, paginateFeeds, sortFeedsByDateDesc } from '../lib/feedPagination'
 import { useMediaUrl } from '../hooks/useMediaUrl'
 
@@ -182,8 +182,10 @@ export default function FeedsPage() {
   const [usingSamples, setUsingSamples] = useState(false)
   const [sampleSeed] = useState(() => Date.now())
 
-  // Timeframe filter and page-level post navigation.
-  const [timeframe, setTimeframe] = useState(DEFAULT_FEED_TIMEFRAME)
+  // Timeframe filter and page-level post navigation. The chosen timeframe is
+  // seeded from and written back to device storage so the applied window
+  // persists across navigation and reloads instead of resetting to the default.
+  const [timeframe, setTimeframe] = useState(readStoredFeedTimeframe)
   const [pageIndex, setPageIndex] = useState(0)
   // Scroll anchor for the post list, so changing page returns the reader to the
   // top of the new page instead of leaving them mid-scroll.
@@ -401,6 +403,8 @@ export default function FeedsPage() {
   // as the visible list grows or shrinks, so navigation can never reference a
   // page that no longer exists.
   useEffect(() => { setPageIndex(0) }, [timeframe])
+  // Remember the selection so it survives navigating away from the feed.
+  useEffect(() => { storeFeedTimeframe(timeframe) }, [timeframe])
   useEffect(() => {
     setPageIndex((prev) => clampPageIndex(prev, pageCount))
   }, [pageCount])
@@ -863,19 +867,31 @@ export default function FeedsPage() {
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-4 py-2">
-          <label className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
-            <span className="hidden sm:inline">Timeframe</span>
-            <select
-              value={timeframe}
-              onChange={(e) => setTimeframe(e.target.value)}
-              aria-label="Filter posts by timeframe"
-              className="rounded-lg border border-border bg-muted px-2 py-1.5 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
+              <span>Timeframe</span>
+              <select
+                value={timeframe}
+                onChange={(e) => setTimeframe(e.target.value)}
+                aria-label="Filter posts by timeframe"
+                className="rounded-lg border border-border bg-muted px-2 py-1.5 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+              >
+                {FEED_TIMEFRAMES.map((option) => (
+                  <option key={option.id} value={option.id}>{option.label}</option>
+                ))}
+              </select>
+            </label>
+            {/* Persistent, always-visible chip naming the window currently
+                applied, so the active filter is clear at a glance and remains
+                shown after navigating away and back. */}
+            <span
+              data-testid="active-timeframe"
+              aria-live="polite"
+              className="inline-flex items-center gap-1 rounded-full border border-primary/40 bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary"
             >
-              {FEED_TIMEFRAMES.map((option) => (
-                <option key={option.id} value={option.id}>{option.label}</option>
-              ))}
-            </select>
-          </label>
+              Active: {resolveTimeframe(timeframe).label}
+            </span>
+          </div>
           <div className="flex items-center gap-2">
             <button
               onClick={() => goToPage(-1)}

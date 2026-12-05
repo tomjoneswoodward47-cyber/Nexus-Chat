@@ -174,8 +174,16 @@ export default function VoiceCallOverlay() {
   const showMute = inCall || isOutgoingRinging
   const showDots = call.state === 'connecting' || Boolean(call.reconnecting)
   const pulsingStatus = isRinging || call.state === 'connecting' || Boolean(call.reconnecting)
-  const showVideo = call.kind === CALL_KINDS.VIDEO && inCall
+  // A video call owns the full-screen surfaces while connecting/connected and
+  // while the outgoing call is still ringing — the caller's camera is already
+  // live by then. An incoming video call stays on the avatar screen until the
+  // user accepts, so the camera is never opened before consent.
+  const showVideo = call.kind === CALL_KINDS.VIDEO && (inCall || isOutgoingRinging)
   const showRemoteVideo = showVideo && call.remoteVideo
+  // The camera on/off toggle is offered for a video call at every stage from
+  // the outgoing ring onward, and for an active voice call so it can be upgraded
+  // to video without dropping the audio session.
+  const showCameraToggle = inCall || (isOutgoingRinging && call.kind === CALL_KINDS.VIDEO)
   const toggleSpeakerphoneFromUi = async () => {
     if (speakerphoneBusy) return
     setSpeakerphoneBusy(true)
@@ -229,13 +237,13 @@ export default function VoiceCallOverlay() {
         </ControlButton>
       )}
 
-      {inCall && call.kind === CALL_KINDS.VIDEO && call.localVideo && (
+      {showVideo && call.localVideo && (
         <ControlButton onClick={switchCamera} label="Switch camera" className="bg-gray-700 hover:bg-gray-600">
           <FlipHorizontal className="h-6 w-6" />
         </ControlButton>
       )}
 
-      {inCall && (
+      {showCameraToggle && (
         <ControlButton
           onClick={toggleCamera}
           label={cameraLabel(call)}

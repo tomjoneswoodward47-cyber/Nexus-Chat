@@ -3,6 +3,10 @@ import assert from 'node:assert/strict'
 import {
   FEED_TIMEFRAMES,
   DEFAULT_FEED_TIMEFRAME,
+  FEED_TIMEFRAME_STORAGE_KEY,
+  isValidFeedTimeframe,
+  readStoredFeedTimeframe,
+  storeFeedTimeframe,
   resolveTimeframe,
   filterFeedsByTimeframe,
 } from '../src/lib/feedTimeframe.js'
@@ -58,4 +62,58 @@ test('posts with an unparseable timestamp are kept only in all-time', () => {
   const feeds = [{ id: 'bad', createdAt: 'not-a-date' }, post('good', NOW - 1000)]
   assert.deepEqual(filterFeedsByTimeframe(feeds, 'day', NOW).map((feed) => feed.id), ['good'])
   assert.deepEqual(filterFeedsByTimeframe(feeds, 'all', NOW).map((feed) => feed.id), ['bad', 'good'])
+})
+
+// ---- persistence (the selected timeframe survives navigation) ----------------
+
+function withLocalStorage(impl, run) {
+  const previous = globalThis.localStorage
+  globalThis.localStorage = impl
+  try {
+    return run()
+  } finally {
+    if (previous === undefined) delete globalThis.localStorage
+    else globalThis.localStorage = previous
+  }
+}
+
+test('the stored timeframe round-trips and validates against the known options', () => {
+  const store = new Map()
+  withLocalStorage({
+    getItem: (key) => (store.has(key) ? store.get(key) : null),
+    setItem: (key, value) => { store.set(key, String(value)) },
+  }, () => {
+    assert.equal(readStoredFeedTimeframe(), DEFAULT_FEED_TIMEFRAME)
+
+    storeFeedTimeframe('year')
+    assert.equal(globalThis.localStorage.getItem(FEED_TIMEFRAME_STORAGE_KEY), 'year')
+    assert.equal(readStoredFeedTimeframe(), 'year')
+
+    assert.equal(isValidFeedTimeframe('week'), true)
+    assert.equal(isValidFeedTimeframe('fortnight'), false)
+  })
+})
+
+test('an unknown or invalid stored timeframe falls back instead of blanking the page', () => {
+  const store = new Map([[FEED_TIMEFRAME_STORAGE_KEY, 'fortnight']])
+  withLocalStorage({
+    getItem: (key) => (store.has(key) ? store.get(key) : null),
+    setItem: (key, value) => { store.set(key, String(value)) },
+  }, () => {
+    assert.equal(readStoredFeedTimeframe(), DEFAULT_FEED_TIMEFRAME)
+    // An invalid write is ignored, leaving the previous valid value untouched.
+    store.set(FEED_TIMEFRAME_STORAGE_KEY, 'week')
+    storeFeedTimeframe('fortnight')
+    assert.equal(readStoredFeedTimeframe(), 'week')
+  })
+})
+
+test('reading and writing survive storage being unavailable', () => {
+  withLocalStorage({
+    getItem() { throw new Error('denied') },
+    setItem() { throw new Error('denied') },
+  }, () => {
+    assert.equal(readStoredFeedTimeframe(), DEFAULT_FEED_TIMEFRAME)
+    assert.doesNotThrow(() => storeFeedTimeframe('month'))
+  })
 })

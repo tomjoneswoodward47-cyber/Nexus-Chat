@@ -422,6 +422,15 @@ export async function getChatById(chatId, userId) {
   return withSync('chat', () => loadChatById(chatId, userId))
 }
 
+// Synchronous read of a thread already stored on this device. The chat page
+// seeds its first render from this so the stored messages paint immediately
+// instead of waiting on a network round-trip (the network refresh still runs in
+// the background and replaces the cached copy once it resolves).
+export function getCachedChat(chatId) {
+  if (chatId === undefined || chatId === null) return null
+  return readLocalChats().find((chat) => String(chat.id) === String(chatId)) || null
+}
+
 // A full chat load replaces the cached row but never recomputes the contact-list
 // summary, so the stored preview fields are carried over instead of dropped.
 function mergeLoadedChat(hydrated) {

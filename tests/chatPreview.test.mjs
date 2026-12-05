@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  cacheChatPreviewText,
   chatDisplayName,
   chatListPreview,
   messageSnippet,
@@ -104,10 +105,37 @@ test('an attachment with no caption is described rather than shown as blank', ()
 })
 
 test('an encrypted message never leaks ciphertext into the preview', () => {
-  const preview = chatListPreview(chat(storedLast('Encrypted message', { encrypted: true })), ME, NOW)
+  const preview = chatListPreview(chat(storedLast('', { encrypted: true })), ME, NOW)
 
   assert.equal(preview.snippet, 'Encrypted message')
+  assert.equal(preview.hasHistory, true)
   assert.equal(messageSnippet({ content: 'BASE64CIPHERTEXTNOISE', encrypted: true }), 'Encrypted message')
+})
+
+test('an encrypted message previews its decrypted text once this device has read it', () => {
+  const message = {
+    id: 'm-enc', sender_id: PEER, content: 'ciphertext-noise', type: 'text', encrypted: true,
+    created_at: new Date(NOW - 60000).toISOString(),
+  }
+  const target = chat({
+    messages: [message],
+    last_message: '', last_message_time: message.created_at,
+    last_message_sender_id: PEER, last_message_type: 'text', last_message_encrypted: true,
+  })
+
+  assert.equal(chatListPreview(target, ME, NOW).snippet, 'Encrypted message')
+  assert.equal(cacheChatPreviewText('chat-1', message, 'Meet me at noon'), true)
+  assert.equal(chatListPreview(target, ME, NOW).snippet, 'Meet me at noon')
+  // Re-caching the same body is a no-op so it never announces a phantom update.
+  assert.equal(cacheChatPreviewText('chat-1', message, 'Meet me at noon'), false)
+})
+
+test('an encrypted attachment with no readable body falls back to its media label', () => {
+  const target = chat({
+    messages: [{ id: 'm-img', sender_id: PEER, content: '', type: 'image', encrypted: true, created_at: new Date(NOW - 60000).toISOString() }],
+  })
+
+  assert.equal(chatListPreview(target, ME, NOW).snippet, 'Photo')
 })
 
 test('reactions and receipts never become the preview; the last real message is used', () => {

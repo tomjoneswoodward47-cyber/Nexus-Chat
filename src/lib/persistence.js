@@ -53,7 +53,10 @@ export function applyLastMessageSummary(chat, latest) {
   if (!isPreviewRow(latest) || (storedTime && (!latestTime || latestTime < storedTime))) return chat
   return {
     ...chat,
-    last_message: latest.encrypted ? 'Encrypted message' : (latest.content || ''),
+    // Ciphertext is never stored as a preview: an encrypted message is flagged
+    // (last_message_encrypted) and the readable body is filled in at render time
+    // once the open thread has decrypted it.
+    last_message: latest.encrypted ? '' : (latest.content || ''),
     last_message_time: latest.created_at || chat.last_message_time || null,
     last_message_sender_id: latest.sender_id ? String(latest.sender_id) : null,
     last_message_type: latest.type || 'text',
@@ -336,7 +339,9 @@ function applyMessagesToChats(chats, chatId, messages) {
       const nextTime = Date.parse(nextMessage.created_at)
       const currentTime = lastMessageTime ? Date.parse(lastMessageTime) : NaN
       if (!Number.isFinite(currentTime) || !Number.isFinite(nextTime) || nextTime >= currentTime) {
-        lastMessage = nextMessage.encrypted ? 'Encrypted message' : nextMessage.content
+        // An encrypted body is never persisted as a preview; the readable text is
+        // supplied at render time from the decrypted thread (see chatPreview.js).
+        lastMessage = nextMessage.encrypted ? '' : nextMessage.content
         lastMessageTime = nextMessage.created_at
         lastMessageSenderId = nextMessage.sender_id
         lastMessageType = nextMessage.type

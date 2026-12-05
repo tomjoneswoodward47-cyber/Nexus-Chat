@@ -18,6 +18,9 @@ export default function ChatSidebar({ activeTab, onTabChange }) {
   const [chatsLoading, setChatsLoading] = useState(true)
   const [listError, setListError] = useState('')
   const [reloadToken, setReloadToken] = useState(0)
+  // Bumped when the open thread decrypts a message so hidden rows refresh their
+  // preview from the shared decrypted-preview cache without a full refetch.
+  const [previewTick, setPreviewTick] = useState(0)
   const [foundUser, setFoundUser] = useState(null)
   const [isSearching, setIsSearching] = useState(false)
   const [chatError, setChatError] = useState('')
@@ -65,6 +68,14 @@ export default function ChatSidebar({ activeTab, onTabChange }) {
       window.removeEventListener('nexus-chat:updated', scheduleRefresh)
     }
   }, [user?.id, reloadToken])
+
+  // A decrypted preview is a local-only change: refresh the affected rows without
+  // a network refetch.
+  useEffect(() => {
+    const bumpPreview = () => setPreviewTick((tick) => tick + 1)
+    window.addEventListener('nexus-chat:preview', bumpPreview)
+    return () => window.removeEventListener('nexus-chat:preview', bumpPreview)
+  }, [])
 
   // Function to detect if the search query is a Nexus number (format: 10-xxxx-xxxx or 10xxxxxxxx)
   const isNexusNumber = (query) => {
@@ -330,6 +341,7 @@ export default function ChatSidebar({ activeTab, onTabChange }) {
                   key={chat.id}
                   chat={chat}
                   now={now}
+                  previewTick={previewTick}
                   selected={chatId === chat.id}
                   onClick={() => handleChatSelect(chat)}
                 />

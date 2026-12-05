@@ -6,10 +6,13 @@ import VerificationBadge from './VerificationBadge'
 import { useAuth } from '../../lib/authContextState'
 import { chatListPreview, peerIdOf } from '../../lib/chatPreview'
 
-function ChatListItem({ chat, selected, now, onClick }) {
+function ChatListItem({ chat, selected, now, previewTick, onClick }) {
   const { user } = useAuth()
   const peerId = peerIdOf(chat, user?.id)
-  const preview = useMemo(() => chatListPreview(chat, user?.id, now), [chat, user?.id, now])
+  // previewTick is a signal, not data: it nudges this row to re-read the shared
+  // decrypted-preview cache after the open thread has read a message.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const preview = useMemo(() => chatListPreview(chat, user?.id, now), [chat, user?.id, now, previewTick])
 
   return (
     <ChatButton
@@ -66,6 +69,7 @@ export default memo(ChatListItem, (prev, next) => {
     prev.chat.avatar_url === next.chat.avatar_url &&
     prev.chat.encrypted === next.chat.encrypted &&
     prev.now === next.now &&
+    prev.previewTick === next.previewTick &&
     prev.selected === next.selected && prev.onClick === next.onClick
   )
 })

@@ -26,7 +26,7 @@ const CHAT_INPUT_HINTS = {
   autoCapitalize: 'sentences',
 }
 
-export default function MessageInput({ onSendMessage, reply, onCancelReply, chatId }) {
+export default function MessageInput({ onSendMessage, reply, onCancelReply, chatId, focusSignal = 0 }) {
   const { user } = useAuth()
   const [inputText, setInputText] = useState('')
   const [activePanel, setActivePanel] = useState(null) // 'stickers' | 'emoji' | null
@@ -58,6 +58,9 @@ export default function MessageInput({ onSendMessage, reply, onCancelReply, chat
     }
   }, [])
   useEffect(() => { if (reply) textareaRef.current?.focus() }, [reply])
+  // An external "send message" action focuses the composer without grabbing the
+  // keyboard on first paint (which is why the initial 0 is ignored).
+  useEffect(() => { if (focusSignal > 0) textareaRef.current?.focus() }, [focusSignal])
 
   // Auto-grows the composer up to a cap derived from the *visible* viewport: on
   // mobile the keyboard shrinks visualViewport but not window.innerHeight, so

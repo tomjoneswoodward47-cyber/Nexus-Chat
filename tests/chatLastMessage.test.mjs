@@ -25,7 +25,7 @@ if (typeof globalThis.CustomEvent === 'undefined') {
 }
 
 const { applyChatSyncBatch, appendMessage, applyLastMessageSummary } = await import('../src/lib/persistence.js')
-const { chatListPreview } = await import('../src/lib/chatPreview.js')
+const { chatListPreview, cacheChatPreviewText } = await import('../src/lib/chatPreview.js')
 
 const CHAT_KEY = 'nexus-chat-state-v1'
 const ME = 'user-1'
@@ -79,7 +79,7 @@ test('a new inbound message refreshes the contact-list preview immediately', asy
   assert.equal(events.filter((event) => event.type === 'nexus-chat:updated').length, 1)
 })
 
-test('the latest outgoing encrypted message always appears as "You: Encrypted message"', async () => {
+test('an encrypted message never leaks ciphertext into the contact-list preview', async () => {
   const chats = seed([seedChat('chat-0', 'peer-0')])
 
   await appendMessage(chats[0].id, {
@@ -95,7 +95,26 @@ test('the latest outgoing encrypted message always appears as "You: Encrypted me
   const preview = chatListPreview(updated, ME, NOW)
   assert.equal(preview.snippet, 'Encrypted message')
   assert.equal(preview.sentByViewer, true)
-  assert.equal(updated.last_message, 'Encrypted message')
+  // The ciphertext is flagged, never stored as the preview.
+  assert.equal(updated.last_message, '')
+  assert.equal(updated.last_message_encrypted, true)
+})
+
+test('a decrypted last message replaces the placeholder in the preview', async () => {
+  const chats = seed([seedChat('chat-0', 'peer-0')])
+
+  await appendMessage(chats[0].id, {
+    id: 'enc-incoming', sender_id: 'peer-0', content: 'cipher-noise', type: 'text', encrypted: true, created_at: at(1),
+  })
+
+  const [updated] = JSON.parse(store.get(CHAT_KEY))
+  const resident = updated.messages.find((message) => message.id === 'enc-incoming')
+  assert.equal(chatListPreview(updated, ME, NOW).snippet, 'Encrypted message')
+
+  cacheChatPreviewText(updated.id, resident, 'See you soon')
+  const decrypted = chatListPreview(updated, ME, NOW)
+  assert.equal(decrypted.snippet, 'See you soon')
+  assert.equal(decrypted.sentByViewer, false)
 })
 
 test('simultaneous arrivals from several contacts each land on their own row', () => {

@@ -44,6 +44,17 @@ async function memberProfiles(ids) {
   return map
 }
 
+// Resolves directory profiles (name, avatar, Nexus ID) for the given member ids
+// through the resolver RPC. Shared by the blocked-list screen and the chat
+// contact-info dialog. Returns an empty map when the lookup is unavailable.
+export async function getMemberProfiles(ids) {
+  try {
+    return await memberProfiles(ids)
+  } catch {
+    return new Map()
+  }
+}
+
 // ---- Reporting -----------------------------------------------------------
 
 export async function reportContent({ targetType, targetId, reason, details = '' }) {

@@ -11,16 +11,39 @@ import { useCall } from '../../lib/callContextState'
 import { sendChatMessage, toggleMessageReaction, sendReadReceipt } from '../../lib/persistence'
 import { isChatServiceAvailable, newId } from '../../lib/persistence'
 import { useAuth } from '../../lib/authContextState'
-import { Search, X, MessageCircle, Video } from 'lucide-react'
+import { Search, X, MessageCircle, Video, Phone, MessageSquare, UserRound, UserX, UserCheck, Flag } from 'lucide-react'
 import ChatButton from './ChatButton'
 import VerificationBadge from './VerificationBadge'
-import { peerIdOf, chatDisplayName } from '../../lib/chatPreview'
+import ContactInfoDialog from './ContactInfoDialog'
+import ReportDialog from '../ReportDialog'
+import { peerIdOf, chatDisplayName, isPreviewableMessage, cacheChatPreviewText } from '../../lib/chatPreview'
 import { requiresE2EEEncryption } from '../../lib/crypto/envelope'
 import { resolveMessages, decodeContent, encodeReply } from '../../lib/chatProtocol'
+import { blockUser, unblockUser, getBlockedUserIds, isModerationAvailable } from '../../lib/moderation'
 
 // Single placeholder for any encrypted message we cannot read yet (missing peer
 // key or a payload from another key), so pending and failed never look different.
 const UNDECRYPTABLE_MESSAGE = '🔒 Encrypted message — unable to decrypt'
+
+// One row inside the recipient action menu. Non-primary so it stays focusable
+// only through the menu's roving-focus keyboard handling.
+function MenuItem({ icon: Icon, children, onClick, disabled = false, tone = 'default' }) {
+  return (
+    <button
+      type="button"
+      role="menuitem"
+      tabIndex={-1}
+      disabled={disabled}
+      onClick={onClick}
+      className={`flex w-full items-center gap-3 px-4 py-2.5 text-left text-sm transition disabled:cursor-not-allowed disabled:opacity-40 ${
+        tone === 'danger' ? 'text-destructive hover:bg-destructive/10' : 'text-foreground hover:bg-muted'
+      }`}
+    >
+      <Icon className="h-4 w-4 shrink-0" />
+      <span className="truncate">{children}</span>
+    </button>
+  )
+}
 
 // eslint-disable-next-line react/prop-types
 export default function ChatView({ chat, onBack, autoStartCall = false }) {
@@ -48,6 +71,17 @@ export default function ChatView({ chat, onBack, autoStartCall = false }) {
   const { user } = useAuth()
   const didAutoStartCall = useRef(false)
   const peerId = peerIdOf(chat, user?.id)
+  const peerName = chatDisplayName(chat, user?.id)
+
+  // Recipient action menu (avatar / name / username in the header).
+  const [recipientMenuOpen, setRecipientMenuOpen] = useState(false)
+  const [recipientBlocked, setRecipientBlocked] = useState(false)
+  const [menuError, setMenuError] = useState('')
+  const [reportOpen, setReportOpen] = useState(false)
+  const [profileOpen, setProfileOpen] = useState(false)
+  const [focusSignal, setFocusSignal] = useState(0)
+  const menuRef = useRef(null)
+  const menuTriggerRef = useRef(null)
 
   const startCall = useCallback((video = false) => {
     if (!peerId) return
@@ -66,6 +100,98 @@ export default function ChatView({ chat, onBack, autoStartCall = false }) {
     didAutoStartCall.current = true
     startCall()
   }, [autoStartCall, startCall])
+
+  // A fresh conversation starts with the menu and any transient menu errors gone.
+  useEffect(() => {
+    setRecipientMenuOpen(false)
+    setMenuError('')
+    setReportOpen(false)
+    setProfileOpen(false)
+  }, [chat?.id])
+
+  // Whether the viewer has already blocked this recipient, so the menu offers the
+  // right action. Best-effort: an unavailable lookup leaves it unblocked.
+  useEffect(() => {
+    let active = true
+    if (!peerId) { setRecipientBlocked(false); return undefined }
+    getBlockedUserIds().then((ids) => {
+      if (active) setRecipientBlocked(ids.map(String).includes(String(peerId)))
+    }).catch(() => {})
+    return () => { active = false }
+  }, [peerId])
+
+  // Dismiss the menu on an outside pointer (mouse or touch) press, or Escape.
+  useEffect(() => {
+    if (!recipientMenuOpen) return undefined
+    const onPointerDown = (event) => {
+      const target = event.target
+      if (menuRef.current?.contains(target) || menuTriggerRef.current?.contains(target)) return
+      setRecipientMenuOpen(false)
+    }
+    const onKeyDown = (event) => {
+      if (event.key !== 'Escape') return
+      setRecipientMenuOpen(false)
+      menuTriggerRef.current?.focus()
+    }
+    document.addEventListener('pointerdown', onPointerDown)
+    document.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown)
+      document.removeEventListener('keydown', onKeyDown)
+    }
+  }, [recipientMenuOpen])
+
+  // Move focus into the menu when it opens so keyboard users land on the first item.
+  useEffect(() => {
+    if (!recipientMenuOpen) return
+    const first = menuRef.current?.querySelector('[role="menuitem"]:not([disabled])')
+    first?.focus()
+  }, [recipientMenuOpen])
+
+  const onMenuKeyDown = useCallback((event) => {
+    const items = Array.from(menuRef.current?.querySelectorAll('[role="menuitem"]:not([disabled])') || [])
+    if (!items.length) return
+    const index = items.indexOf(document.activeElement)
+    if (event.key === 'ArrowDown') {
+      event.preventDefault()
+      items[(index + 1) % items.length].focus()
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault()
+      items[(index - 1 + items.length) % items.length].focus()
+    } else if (event.key === 'Home') {
+      event.preventDefault()
+      items[0].focus()
+    } else if (event.key === 'End') {
+      event.preventDefault()
+      items[items.length - 1].focus()
+    }
+  }, [])
+
+  const requestMessage = useCallback(() => {
+    setRecipientMenuOpen(false)
+    setFocusSignal((token) => token + 1)
+  }, [])
+
+  const handleBlockToggle = useCallback(async () => {
+    setRecipientMenuOpen(false)
+    setMenuError('')
+    if (!peerId) return
+    if (!isModerationAvailable()) {
+      setMenuError('Blocking is unavailable right now. Please try again later.')
+      return
+    }
+    try {
+      if (recipientBlocked) {
+        await unblockUser(peerId)
+        setRecipientBlocked(false)
+      } else {
+        await blockUser(peerId)
+        setRecipientBlocked(true)
+      }
+    } catch (error) {
+      setMenuError(error?.message || 'Could not update the block state.')
+    }
+  }, [peerId, recipientBlocked])
 
   const scrollToBottom = useCallback(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'end' })
@@ -170,6 +296,22 @@ export default function ChatView({ chat, onBack, autoStartCall = false }) {
       controller.cancelled = true
     }
   }, [messages, chat.id, decryptedMessages])
+
+  // Feed the newest decrypted body back to the contact list so its preview shows
+  // the real text instead of a placeholder. Best-effort: only fires once this
+  // thread has actually read the message on this device.
+  useEffect(() => {
+    let newest = null
+    for (let index = messages.length - 1; index >= 0; index -= 1) {
+      if (isPreviewableMessage(messages[index])) { newest = messages[index]; break }
+    }
+    if (!newest || !newest.encrypted) return
+    const text = decryptedMessages[newest.id]
+    if (!text) return
+    if (cacheChatPreviewText(chat.id, newest, text)) {
+      window.dispatchEvent(new CustomEvent('nexus-chat:preview'))
+    }
+  }, [messages, decryptedMessages, chat.id])
 
   const handleSendMessage = useCallback(async (messageData) => {
     setSendError('')
@@ -281,20 +423,56 @@ export default function ChatView({ chat, onBack, autoStartCall = false }) {
           >
             <ArrowLeftIcon className="w-5 h-5" />
           </ChatButton>
-          <div className="flex-shrink-0">
-            <Avatar src={chat.avatar_url} alt={chatDisplayName(chat, user?.id)} size="sm" />
-          </div>
-          <div className="min-w-0">
-            <div className="flex items-center gap-1 min-w-0">
-              <h2 className="font-bold text-foreground truncate text-sm sm:text-base">{chatDisplayName(chat, user?.id)}</h2>
-              {peerId && <VerificationBadge userId={peerId} className="w-4 h-4 flex-shrink-0" />}
-              {chat.encrypted && (
-                <LockClosedIcon className="w-3.5 h-3.5 text-primary flex-shrink-0" title="End-to-end encrypted" />
-              )}
-            </div>
-            <p className="text-xs sm:text-sm text-muted-foreground">
-              {call?.state === 'connected' ? 'On call' : chat.type === 'group' ? 'Group conversation' : 'Private conversation'}
-            </p>
+          <div className="relative min-w-0">
+            <button
+              type="button"
+              ref={menuTriggerRef}
+              onClick={() => { if (peerId) setRecipientMenuOpen((open) => !open) }}
+              disabled={!peerId}
+              aria-haspopup={peerId ? 'menu' : undefined}
+              aria-expanded={peerId ? recipientMenuOpen : undefined}
+              aria-label={peerId ? `Contact options for ${peerName}` : undefined}
+              title={peerId ? 'Contact options' : undefined}
+              className="-mx-1 flex min-w-0 items-center gap-2 rounded-xl px-1 py-1 text-left transition enabled:hover:bg-muted/60 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default"
+            >
+              <div className="flex-shrink-0">
+                <Avatar src={chat.avatar_url} alt={peerName} size="sm" />
+              </div>
+              <div className="min-w-0">
+                <div className="flex items-center gap-1 min-w-0">
+                  <h2 className="font-bold text-foreground truncate text-sm sm:text-base">{peerName}</h2>
+                  {peerId && <VerificationBadge userId={peerId} className="w-4 h-4 flex-shrink-0" />}
+                  {chat.encrypted && (
+                    <LockClosedIcon className="w-3.5 h-3.5 text-primary flex-shrink-0" title="End-to-end encrypted" />
+                  )}
+                </div>
+                <p className="text-xs sm:text-sm text-muted-foreground truncate">
+                  {call?.state === 'connected' ? 'On call' : chat.type === 'group' ? 'Group conversation' : 'Private conversation'}
+                </p>
+              </div>
+            </button>
+
+            {recipientMenuOpen && peerId && (
+              <div
+                ref={menuRef}
+                role="menu"
+                aria-label={`Actions for ${peerName}`}
+                onKeyDown={onMenuKeyDown}
+                className="chat-enter absolute left-0 top-full z-50 mt-2 w-60 overflow-hidden rounded-xl border border-border bg-card py-1 shadow-lg"
+              >
+                <MenuItem icon={UserRound} onClick={() => { setRecipientMenuOpen(false); setProfileOpen(true) }}>View profile</MenuItem>
+                <MenuItem icon={MessageSquare} onClick={requestMessage}>Send message</MenuItem>
+                <MenuItem icon={Phone} disabled={Boolean(call)} onClick={() => { setRecipientMenuOpen(false); startCall(false) }}>Voice call</MenuItem>
+                {videoSupported && (
+                  <MenuItem icon={Video} disabled={Boolean(call)} onClick={() => { setRecipientMenuOpen(false); startCall(true) }}>Video call</MenuItem>
+                )}
+                <div className="my-1 h-px bg-border" />
+                <MenuItem icon={recipientBlocked ? UserCheck : UserX} tone="danger" onClick={handleBlockToggle}>
+                  {recipientBlocked ? 'Unblock user' : 'Block user'}
+                </MenuItem>
+                <MenuItem icon={Flag} tone="danger" onClick={() => { setRecipientMenuOpen(false); setReportOpen(true) }}>Report user</MenuItem>
+              </div>
+            )}
           </div>
         </div>
 
@@ -320,6 +498,8 @@ export default function ChatView({ chat, onBack, autoStartCall = false }) {
           )}
         </div>
       </div>
+
+      {menuError && <p role="alert" className="border-b border-destructive/30 bg-destructive/10 chat-page-x py-2 text-sm text-destructive break-words">{menuError}</p>}
 
       {showSearch && <div className="flex items-center gap-2 chat-page-x py-3 bg-card border-b border-border chat-enter"><Search className="w-4 h-4 text-muted-foreground" /><input autoFocus type="search" enterKeyHint="search" autoComplete="off" spellCheck="false" aria-label="Search messages" value={search} onChange={e => setSearch(e.target.value)} placeholder="Search messages" className="flex-1 min-w-0 bg-muted text-foreground px-3 py-2 rounded-lg focus:outline-none focus:ring-2 focus:ring-ring" /><ChatButton title="Close search" onClick={() => { setSearch(''); setShowSearch(false) }} className="w-9"><X className="w-4 h-4" /></ChatButton></div>}
       <div className="flex-1 min-h-0 min-w-0 relative overflow-hidden" style={wallpaperStyle}>
@@ -353,7 +533,25 @@ export default function ChatView({ chat, onBack, autoStartCall = false }) {
       </div>
 
       {sendError && <p role="alert" className="border-t border-destructive/30 bg-destructive/10 chat-page-x py-2 text-sm text-destructive break-words">{sendError}</p>}
-      <MessageInput onSendMessage={handleSendMessage} reply={reply} onCancelReply={() => setReply(null)} chatId={chat.id} />
+      <MessageInput onSendMessage={handleSendMessage} reply={reply} onCancelReply={() => setReply(null)} chatId={chat.id} focusSignal={focusSignal} />
+
+      {profileOpen && peerId && (
+        <ContactInfoDialog
+          peerId={peerId}
+          name={peerName}
+          avatarUrl={chat.avatar_url}
+          encrypted={Boolean(chat.encrypted)}
+          onClose={() => setProfileOpen(false)}
+        />
+      )}
+      {reportOpen && peerId && (
+        <ReportDialog
+          targetType="member"
+          targetId={peerId}
+          targetLabel={peerName}
+          onClose={() => setReportOpen(false)}
+        />
+      )}
     </div>
   )
 }

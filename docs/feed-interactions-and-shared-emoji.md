@@ -59,6 +59,29 @@ emoji offered inline is always also reachable from the picker.
   posts** update local state through the pure helpers (see §5) and persist to
   `localStorage`.
 
+### Reaction consistency for past, live and future posts
+
+A reaction is only meaningful if it is one the shared picker can produce.
+`isReactionEmoji(char)` in `src/lib/emoji.js` is the single membership test —
+it accepts exactly the full catalogue (`emojiCatalog()`), of which
+`REACTION_EMOJIS` is a subset. The same rule is applied at every layer so a
+stray value can never be shown or stored, whatever a post's age:
+
+| Layer | Coverage | Behaviour |
+| --- | --- | --- |
+| `migrations/20261205000000_feed_reaction_emoji_consistency.sql` | **Past + live posts** | Deletes stray rows from `feed_reactions` and `feed_comment_reactions`, so every existing post is repaired in place with no manual intervention. |
+| Same migration (`public.is_feed_reaction` + CHECK) | **Future posts** | Both reaction tables get a `check (public.is_feed_reaction(reaction))` constraint, so the database itself rejects any write outside the shared set. |
+| `src/lib/feeds.js` read path | **Live posts** | Stored rows whose reaction fails `isReactionEmoji` are skipped when aggregating, so a live post renders consistently even before the migration runs. |
+| `src/lib/feeds.js` write path | **Future posts** | `setFeedReaction` / `setFeedCommentReaction` throw for a reaction outside the set, so the client never attempts an invalid write. |
+| `src/lib/sampleFeedInteractions.js` | **Sample posts** | `applyReaction` ignores a stray emoji, matching the live write guard. |
+
+The canonical list is declared once, inside `public.is_feed_reaction()` — an
+`IMMUTABLE`, side-effect-free predicate (valid in a CHECK constraint and
+reused by the repair). `tests/socialFeed.test.mjs` asserts the SQL list equals
+`emojiCatalog()`, and `tests/emoji.test.mjs` asserts `isReactionEmoji` accepts
+exactly the catalogue, so the database and `src/lib/emoji.js` cannot drift.
+
+
 ## 3. Commenting
 
 - **Add** a top-level comment or **reply** to any comment; replies nest to any
@@ -151,8 +174,14 @@ node --test tests/emoji.test.mjs tests/sampleFeedInteractions.test.mjs
 - `tests/emoji.test.mjs` — asserts the reaction set is a duplicate-free subset of
   the catalogue, that chat/feed resolve to the identical array, that `feeds.js`
   and `sampleFeeds.js` import the shared set (no hard-coded copies), that the
-  catalogue is well formed and searchable, and that generated sample posts only
-  react with shared emojis.
+  catalogue is well formed and searchable, that generated sample posts only
+  react with shared emojis, that `isReactionEmoji` accepts exactly the catalogue
+  and rejects strays, and that `feeds.js` / `sampleFeedInteractions.js` apply the
+  read and write guards.
+- `tests/socialFeed.test.mjs` — asserts the reaction-consistency migration
+  repairs stray rows on both reaction tables, adds both CHECK constraints
+  idempotently, is mirrored by `docs/supabase-schema.sql`, and that the SQL
+  reaction list equals `emojiCatalog()` (the drift guard).
 - `tests/sampleFeedInteractions.test.mjs` — covers reaction toggling, nested
   comment add/edit/delete, comment and post moderation, and immutability.
 

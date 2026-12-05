@@ -240,3 +240,14 @@ export function searchEmojis(query) {
 export function emojiCatalog() {
   return [...new Set(EMOJI_CATEGORIES.flatMap((category) => category.emojis.map((emoji) => emoji.char)))]
 }
+
+const CATALOG_SET = new Set(emojiCatalog())
+
+// Whether `char` is a reaction the picker can actually produce. The inline quick
+// row offers REACTION_EMOJIS and the full picker offers every catalogue emoji,
+// so the catalogue is the complete, authoritative reaction universe. Anything
+// outside it is a stray value (a legacy or foreign reaction) that must never be
+// stored or rendered.
+export function isReactionEmoji(char) {
+  return typeof char === 'string' && CATALOG_SET.has(char)
+}

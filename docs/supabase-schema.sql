@@ -2288,3 +2288,65 @@ revoke all on function public.manage_workflow_session(uuid, text, text, uuid, te
   from public, anon, authenticated;
 grant execute on function public.manage_workflow_session(uuid, text, text, uuid, text, uuid, text, uuid, uuid, text)
   to service_role;
+
+-- 20261205000000_feed_reaction_emoji_consistency.sql
+-- Keep every feed reaction inside the shared emoji set. Removes stray rows so
+-- existing posts (historical and live) are immediately consistent, and adds a
+-- CHECK constraint on both reaction tables so every future write is validated by
+-- the database. The canonical list lives in public.is_feed_reaction(); see the
+-- migration for the full rationale. Idempotent.
+create or replace function public.is_feed_reaction(p_reaction text)
+returns boolean
+language sql
+immutable
+as $$
+  select p_reaction = any (array[
+    '😀', '😃', '😄', '😁', '😆', '😅', '😂', '🤣', '😊', '😇', '🙂', '🙃', '😉', '😌',
+    '😍', '🥰', '😘', '😗', '😙', '😚', '😋', '😛', '😝', '😜', '🤪', '🤨', '🧐', '🤓',
+    '😎', '🥸', '🤩', '🥳', '😏', '😒', '😞', '😔', '😟', '😕', '🙁', '☹️', '😣', '😖',
+    '😫', '😩', '🥺', '😢', '😭', '😤', '😠', '😡', '😮',
+    '👍', '👎', '👊', '✊', '🤛', '🤜', '🤞', '✌️', '🤟', '🤘', '👌', '🤌', '🤏', '👈',
+    '👉', '👆', '👇', '☝️', '✋', '🤚', '🖐️', '🖖', '👋', '🤙', '💪', '🙏', '🤝', '👏',
+    '🙌', '🫶',
+    '❤️', '🧡', '💛', '💚', '💙', '💜', '🖤', '🤍', '🤎', '💔', '❤️‍🔥', '❤️‍🩹', '❣️', '💕',
+    '💞', '💓', '💗', '💖', '💘', '💝',
+    '🐶', '🐱', '🐭', '🐹', '🐰', '🦊', '🐻', '🐼', '🐨', '🐯', '🦁', '🐮', '🐷', '🐸',
+    '🐵', '🐔', '🐧', '🐦', '🦆', '🦅', '🦉', '🦋', '🐝', '🐛', '🐌',
+    '🍏', '🍎', '🍐', '🍊', '🍋', '🍌', '🍉', '🍇', '🍓', '🫐', '🍔', '🍟', '🍕', '🥪',
+    '🌮', '🍩', '🍪', '🎂', '🍰', '🥤',
+    '🔥', '💡', '🕯️', '🔦', '🔔', '🔕', '🎵', '🎶', '🎧', '🎨', '🎮', '🎯', '🔮', '🎈',
+    '🎉', '🎊', '🎁', '🎀'
+  ]);
+$$;
+
+delete from public.feed_reactions
+ where not public.is_feed_reaction(reaction);
+
+delete from public.feed_comment_reactions
+ where not public.is_feed_reaction(reaction);
+
+do $$
+begin
+  if not exists (
+    select 1 from pg_constraint
+    where conname = 'feed_reactions_reaction_allowed'
+      and conrelid = 'public.feed_reactions'::regclass
+  ) then
+    alter table public.feed_reactions
+      add constraint feed_reactions_reaction_allowed
+      check (public.is_feed_reaction(reaction));
+  end if;
+end $$;
+
+do $$
+begin
+  if not exists (
+    select 1 from pg_constraint
+    where conname = 'feed_comment_reactions_reaction_allowed'
+      and conrelid = 'public.feed_comment_reactions'::regclass
+  ) then
+    alter table public.feed_comment_reactions
+      add constraint feed_comment_reactions_reaction_allowed
+      check (public.is_feed_reaction(reaction));
+  end if;
+end $$;

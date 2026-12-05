@@ -17,7 +17,7 @@ export { formatTimeAgo, formatExactTime } from './relativeTime'
 
 import { withSync } from './syncStatus'
 import { getBlockedUserIds } from './moderation'
-import { REACTION_EMOJIS } from './emoji.js'
+import { REACTION_EMOJIS, isReactionEmoji } from './emoji.js'
 
 const POST_COLUMNS = 'id, author_id, content, media, is_admin_post, status, created_at, updated_at'
 const COMMENT_COLUMNS = 'id, post_id, author_id, parent_id, content, status, created_at, updated_at'
@@ -157,6 +157,10 @@ export async function listFeed() {
 
       const postReactionMap = new Map()
       for (const row of postReactions) {
+        // Only reactions the shared picker can produce are surfaced. A stray
+        // value (a legacy or foreign emoji) is ignored on read so live posts
+        // immediately show a consistent reaction set without any client action.
+        if (!isReactionEmoji(row.reaction)) continue
         const key = String(row.post_id)
         if (!postReactionMap.has(key)) postReactionMap.set(key, { counts: {}, byUser: {} })
         const entry = postReactionMap.get(key)
@@ -166,6 +170,7 @@ export async function listFeed() {
 
       const commentReactionMap = new Map()
       for (const row of commentReactions) {
+        if (!isReactionEmoji(row.reaction)) continue
         const key = String(row.comment_id)
         if (!commentReactionMap.has(key)) commentReactionMap.set(key, { counts: {}, byUser: {} })
         const entry = commentReactionMap.get(key)
@@ -290,6 +295,9 @@ export async function setFeedReaction({ postId, userId, emoji }) {
     if (error) throw new Error(error.message || 'Your reaction could not be removed.')
     return
   }
+  // Guard the write as well as the read: only a reaction the shared picker can
+  // produce may be stored, so no stray emoji ever enters a feed post.
+  if (!isReactionEmoji(emoji)) throw new Error('That reaction isn’t available.')
   const { error } = await supabase.from('feed_reactions')
     .upsert({ post_id: postId, user_id: userId, reaction: emoji }, { onConflict: 'post_id,user_id' })
   if (error) throw new Error(error.message || 'Your reaction could not be saved.')
@@ -303,6 +311,7 @@ export async function setFeedCommentReaction({ commentId, userId, emoji }) {
     if (error) throw new Error(error.message || 'Your reaction could not be removed.')
     return
   }
+  if (!isReactionEmoji(emoji)) throw new Error('That reaction isn’t available.')
   const { error } = await supabase.from('feed_comment_reactions')
     .upsert({ comment_id: commentId, user_id: userId, reaction: emoji }, { onConflict: 'comment_id,user_id' })
   if (error) throw new Error(error.message || 'Your reaction could not be saved.')

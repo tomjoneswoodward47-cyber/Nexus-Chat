@@ -9,6 +9,8 @@
 // touched post/comment is cloned, so React re-renders efficiently and the same
 // helpers can be reused by any surface that renders sample posts.
 
+import { isReactionEmoji } from './emoji.js'
+
 const idOf = (value) => String(value ?? '')
 
 // Removes zero/empty reaction tallies so a cleared reaction leaves no residue.
@@ -29,6 +31,10 @@ export function applyReaction({ reactions = {}, reactedBy = {} }, userId, emoji)
   const byUser = { ...reactedBy }
   const previous = byUser[key]
   const removing = !emoji || previous === emoji
+  // A recorded reaction must be one the shared picker can produce. A stray value
+  // is ignored so a sample post never carries an out-of-set reaction, matching
+  // the live feed's write guard.
+  if (!removing && !isReactionEmoji(emoji)) return { reactions, reactedBy }
   if (previous) counts[previous] = (counts[previous] || 1) - 1
   if (removing) {
     delete byUser[key]

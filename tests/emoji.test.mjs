@@ -6,6 +6,7 @@ import {
   EMOJI_PICKER_CONFIG,
   REACTION_EMOJIS,
   emojiCatalog,
+  isReactionEmoji,
   searchEmojis,
 } from '../src/lib/emoji.js'
 import { REACTIONS } from '../src/lib/chatProtocol.js'
@@ -37,7 +38,7 @@ test('chat and the feed resolve to the exact same reaction emoji array', () => {
 })
 
 test('feeds.js and sampleFeeds.js both build their reaction set from the shared module', () => {
-  assert.match(feedsSource, /import\s*\{\s*REACTION_EMOJIS\s*\}\s*from\s*'\.\/emoji\.js'/)
+  assert.match(feedsSource, /import\s*\{\s*REACTION_EMOJIS,\s*isReactionEmoji\s*\}\s*from\s*'\.\/emoji\.js'/)
   assert.match(feedsSource, /FEED_REACTION_EMOJIS\s*=\s*REACTION_EMOJIS/)
   assert.match(sampleFeedsSource, /import\s*\{\s*REACTION_EMOJIS\s*\}\s*from\s*'\.\.\/lib\/emoji\.js'/)
   assert.match(sampleFeedsSource, /const\s+REACTIONS\s*=\s*REACTION_EMOJIS/)
@@ -90,4 +91,30 @@ test('generated sample posts only ever react with the shared emoji set', () => {
     }
   }
   assert.ok(reacted > 0, 'the sample feed actually exercises reactions')
+})
+
+test('isReactionEmoji accepts exactly the shared catalogue and rejects strays', () => {
+  for (const emoji of emojiCatalog()) {
+    assert.equal(isReactionEmoji(emoji), true, `${emoji} is a catalogue emoji and must be accepted`)
+  }
+  // The inline quick set is a subset, so it must always pass too.
+  for (const emoji of REACTION_EMOJIS) {
+    assert.equal(isReactionEmoji(emoji), true)
+  }
+  for (const stray of ['', '🦄', 'not-an-emoji', '👍👍', '🏳️‍🌈', null, undefined, 42, {}]) {
+    assert.equal(isReactionEmoji(stray), false, `${String(stray)} must not pass as a reaction`)
+  }
+})
+
+test('the feed guards reactions on both the read and the write path', () => {
+  // The live feed must filter strays out of stored rows and refuse to write them.
+  assert.match(feedsSource, /import\s*\{\s*REACTION_EMOJIS,\s*isReactionEmoji\s*\}\s*from\s*'\.\/emoji\.js'/)
+  assert.match(feedsSource, /if\s*\(!isReactionEmoji\(row\.reaction\)\)\s*continue/)
+  assert.match(feedsSource, /if\s*\(!isReactionEmoji\(emoji\)\)\s*throw new Error/)
+})
+
+test('the sample-feed interaction layer ignores stray reactions', () => {
+  const source = fs.readFileSync(new URL('../src/lib/sampleFeedInteractions.js', import.meta.url), 'utf8')
+  assert.match(source, /import\s*\{\s*isReactionEmoji\s*\}\s*from\s*'\.\/emoji\.js'/)
+  assert.match(source, /if\s*\(!removing && !isReactionEmoji\(emoji\)\)/)
 })

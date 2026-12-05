@@ -585,6 +585,25 @@ export function CallProvider({ children }) {
       return
     }
 
+    // Capture the caller's own microphone (and camera for a video call) and
+    // build the peer connection BEFORE ringing, while we are still inside the
+    // "Call" tap's user gesture. Deferring this until the callee accepts means
+    // the permission prompt fires outside the gesture (and can be ignored or
+    // blocked), the mute control on the outgoing ringing screen has no track to
+    // drive, and connection setup only starts after the remote answers. The
+    // transport built here is reused for the offer, so the callee accepting does
+    // not trigger a second prompt.
+    try {
+      const transport = await ensureTransport(id, kind)
+      if (callRef.current?.id !== id || callRef.current.state === 'ended') return
+      setLocalStream(transport.getLocalStream())
+    } catch {
+      noteTransportFailure()
+      // The contact was never rung, so there is no one to notify.
+      endCallInternal({ error: deniedMessage(kind) }, false)
+      return
+    }
+
     const delivered = await sendInbox(peerId, CALL_EVENTS.RING, buildRingPayload({
       callId: id,
       chatId: target.chatId,
@@ -605,7 +624,7 @@ export function CallProvider({ children }) {
         if (callRef.current?.id === id && callRef.current.state === 'ringing') endCallInternal({ error: 'No answer' })
       }, RING_TIMEOUT_MS)
     }
-  }, [applyAudioRoute, endCallInternal, openCallChannel, patchCall, setCallState, speakerphoneSupported, user])
+  }, [applyAudioRoute, endCallInternal, ensureTransport, noteTransportFailure, openCallChannel, patchCall, setCallState, speakerphoneSupported, user])
 
   // ---- Callee (incoming) ----
 

@@ -616,3 +616,22 @@ test('the inactive call API exposes every control the overlay reads', () => {
     assert.ok(api.includes(`${method}:`), `the inactive API must expose ${method}`)
   }
 })
+
+test('the outgoing caller captures its microphone before ringing the peer', () => {
+  // The outgoing pre-connection screen offers a working mute control, which
+  // means the caller's transport and microphone must already exist while the
+  // callee's phone rings. Acquiring them before the RING also keeps the
+  // permission prompt inside the "Call" tap's user gesture and lets ICE
+  // gathering start immediately, so the offer is ready the moment the callee
+  // accepts.
+  const source = sourceOf('../src/lib/CallContext.jsx')
+  const start = source.indexOf('const initiateCall = useCallback')
+  const end = source.indexOf('// ---- Callee (incoming) ----')
+  assert.ok(start >= 0 && end > start, 'initiateCall must be defined before the callee section')
+  const body = source.slice(start, end)
+  const acquire = body.indexOf('await ensureTransport(id, kind)')
+  const ring = body.indexOf('sendInbox(peerId, CALL_EVENTS.RING')
+  assert.ok(acquire >= 0, 'initiateCall must build the caller transport (getUserMedia + peer connection)')
+  assert.ok(ring >= 0, 'initiateCall must send the RING to the peer inbox')
+  assert.ok(acquire < ring, 'the caller must acquire its media before the peer is rung')
+})

@@ -87,9 +87,9 @@ export function loadSampleHistory({ now = Date.now(), seed = now } = {}, storage
   return seeded
 }
 
-// Prepends one freshly auto-created post, preserving every existing post, and
-// keeps the list newest-first. A duplicate id is skipped rather than inserted
-// twice, so the history stays append-only and unique.
+// Prepends one freshly auto-created post, keeps the list newest-first and trims
+// the oldest posts once the persistence ceiling is reached. A duplicate id is
+// skipped rather than inserted twice, so the history stays unique.
 export function appendSamplePost(history, { now = Date.now(), seed = now } = {}) {
   const list = Array.isArray(history) ? history : []
   const post = createSamplePost({ now, seed })
@@ -104,6 +104,10 @@ export function appendSamplePost(history, { now = Date.now(), seed = now } = {})
 export function growSampleHistory({ now = Date.now(), seed = now } = {}, storage = defaultStorage()) {
   const current = readSampleHistory(storage) ?? []
   const next = appendSamplePost(current, { now, seed })
-  if (next.length !== current.length) writeSampleHistory(next, storage)
+  // appendSamplePost returns the same array only when a duplicate id was
+  // skipped; any other result is a newly built list. Comparing the reference
+  // (not the length) is what keeps the write correct at the persistence
+  // ceiling, where a new post trims an old one and the length is unchanged.
+  if (next !== current) writeSampleHistory(next, storage)
   return next
 }

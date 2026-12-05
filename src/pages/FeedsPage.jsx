@@ -720,7 +720,7 @@ export default function FeedsPage() {
   const activeShareFeed = feeds.find((feed) => feed.id === activeShareFeedId)
 
   const renderComment = (comment, feedId, depth = 0) => (
-    <div key={comment.id} className={`flex items-start gap-3 ${depth ? 'mt-3 border-l border-border/70 pl-3' : 'border-b border-border/40 pb-4 last:border-0 last:pb-0'}`}>
+    <div key={comment.id} data-testid="feed-comment" className={`flex items-start gap-3 ${depth ? 'mt-3 border-l border-border/70 pl-3' : 'border-b border-border/40 pb-4 last:border-0 last:pb-0'}`}>
       <Avatar src={comment.userAvatar} alt={comment.userName} size="sm" />
       <div className="min-w-0 flex-1">
         <div className="rounded-2xl bg-muted/70 px-4 py-2.5 dark:bg-muted/40">
@@ -731,6 +731,7 @@ export default function FeedsPage() {
                 value={editingComment.text}
                 onChange={(e) => setEditingComment({ id: comment.id, text: e.target.value })}
                 onKeyDown={(e) => { if (e.key === 'Enter') saveCommentEdit(comment.id, feedId) }}
+                data-testid="comment-edit-input"
                 maxLength={FEED_COMMENT_MAX_LENGTH}
                 className="flex-1 rounded-lg border border-border bg-background px-2 py-1 text-sm"
               />
@@ -744,7 +745,7 @@ export default function FeedsPage() {
           {comment.status !== 'active' && <span className="ml-2 rounded-full bg-destructive/10 px-2 py-0.5 text-[10px] text-destructive">{comment.status}</span>}
         </div>
 
-        <div className="ml-2 mt-1.5 flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
+        <div data-testid="comment-actions" className="ml-2 mt-1.5 flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
           <FeedTimestamp createdAt={comment.createdAt} now={now} className="text-[10px] text-muted-foreground" />
 
           {comment.reactions && Object.values(comment.reactions).some((count) => count > 0) && (
@@ -959,7 +960,7 @@ export default function FeedsPage() {
             const myReaction = feed.reactedBy?.[String(user?.id)]
             const hidden = feed.status !== 'active'
             return (
-              <article key={feed.id} id={`post-${feed.id}`} className={`rounded-xl border bg-card shadow-sm ${hidden ? 'opacity-80' : 'border-border'}`}>
+              <article key={feed.id} id={`post-${feed.id}`} data-testid="feed-post" className={`rounded-xl border bg-card shadow-sm ${hidden ? 'opacity-80' : 'border-border'}`}>
                 <div className="flex items-center justify-between p-4">
                   <div className="flex items-center gap-3">
                     <Avatar src={feed.userAvatar} alt={feed.userName} size="md" />
@@ -1021,16 +1022,17 @@ export default function FeedsPage() {
                 <div className="relative flex items-center justify-between px-2 py-1">
                   <button
                     onClick={() => setReactionPickerId(reactionPickerId === feed.id ? null : feed.id)}
+                    data-testid="post-react"
                     className={`flex flex-1 items-center justify-center gap-2 rounded-md py-2 transition hover:bg-muted ${myReaction ? 'text-primary' : 'text-muted-foreground'}`}
                   >
                     <HeartIcon className={`h-5 w-5 ${myReaction ? 'fill-current' : 'text-muted-foreground'}`} />
                     <span className="font-medium">{myReaction ? myReaction : 'React'}</span>
                   </button>
-                  <button onClick={() => setActiveCommentFeedId(feed.id)} className="flex flex-1 items-center justify-center gap-2 rounded-md py-2 text-muted-foreground transition hover:bg-muted">
+                  <button onClick={() => setActiveCommentFeedId(feed.id)} data-testid="post-comment" className="flex flex-1 items-center justify-center gap-2 rounded-md py-2 text-muted-foreground transition hover:bg-muted">
                     <ChatBubbleOvalLeftEllipsisIcon className="h-5 w-5 text-muted-foreground" />
                     <span>Comment</span>
                   </button>
-                  <button onClick={() => setActiveShareFeedId(feed.id)} className="flex flex-1 items-center justify-center gap-2 rounded-md py-2 text-muted-foreground transition hover:bg-muted">
+                  <button onClick={() => setActiveShareFeedId(feed.id)} data-testid="post-share" className="flex flex-1 items-center justify-center gap-2 rounded-md py-2 text-muted-foreground transition hover:bg-muted">
                     <ShareIcon className="h-5 w-5 text-muted-foreground" />
                     <span>Share</span>
                   </button>
@@ -1141,13 +1143,13 @@ export default function FeedsPage() {
       {activeCommentFeed && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
           <div className="absolute inset-0" onClick={() => setActiveCommentFeedId(null)} />
-          <div className="relative z-10 flex max-h-[85vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-xl">
+          <div data-testid="comments-modal" className="relative z-10 flex max-h-[85vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-xl">
             <div className="flex items-center justify-between border-b border-border p-4">
               <div>
                 <h3 className="text-lg font-bold text-foreground">Comments</h3>
                 <p className="mt-0.5 text-xs text-muted-foreground">On {activeCommentFeed.userName}&apos;s post</p>
               </div>
-              <button onClick={() => setActiveCommentFeedId(null)} className="rounded-full p-1.5 hover:bg-muted">
+              <button onClick={() => setActiveCommentFeedId(null)} data-testid="comments-close" className="rounded-full p-1.5 hover:bg-muted">
                 <XMarkIcon className="h-5 w-5 text-muted-foreground" />
               </button>
             </div>
@@ -1187,16 +1189,16 @@ export default function FeedsPage() {
       {activeShareFeed && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
           <div className="absolute inset-0" onClick={() => setActiveShareFeedId(null)} />
-          <div className="relative z-10 flex max-h-[85vh] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-xl">
+          <div data-testid="share-modal" className="relative z-10 flex max-h-[85vh] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-xl">
             <div className="flex items-center justify-between border-b border-border p-4">
               <h3 className="text-lg font-bold text-foreground">Share post</h3>
-              <button onClick={() => setActiveShareFeedId(null)} className="rounded-full p-1.5 hover:bg-muted">
+              <button onClick={() => setActiveShareFeedId(null)} data-testid="share-close" className="rounded-full p-1.5 hover:bg-muted">
                 <XMarkIcon className="h-5 w-5 text-muted-foreground" />
               </button>
             </div>
             <div className="flex-1 space-y-5 overflow-y-auto p-4">
               {shareError && <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">{shareError}</p>}
-              {shareNotice && <p role="status" className="flex items-center gap-1.5 rounded-lg border border-primary/30 bg-primary/10 p-3 text-sm text-primary"><CheckIcon className="h-4 w-4" /> {shareNotice}</p>}
+              {shareNotice && <p role="status" data-testid="share-notice" className="flex items-center gap-1.5 rounded-lg border border-primary/30 bg-primary/10 p-3 text-sm text-primary"><CheckIcon className="h-4 w-4" /> {shareNotice}</p>}
               <div className="space-y-2">
                 <h4 className="text-sm font-semibold text-foreground">Copy link</h4>
                 <div className="flex items-center gap-2 rounded-xl border border-border bg-muted p-2.5">

@@ -156,10 +156,36 @@ node --test tests/emoji.test.mjs tests/sampleFeedInteractions.test.mjs
 - `tests/sampleFeedInteractions.test.mjs` — covers reaction toggling, nested
   comment add/edit/delete, comment and post moderation, and immutability.
 
+### Authenticated end-to-end suite (`scripts/feed-interactions-e2e.mjs`)
+
+The responsive audit (`scripts/responsive-audit.mjs`) only reaches public routes.
+The feed's interactive surfaces sit behind `ProtectedRoute`, so they are driven
+by a real signed-in browser session instead:
+
+```
+npm run e2e:feed
+```
+
+It serves the built `dist/` (or an existing server via `E2E_BASE_URL`) and runs
+the member scenario across mobile-390, tablet-834 and desktop-1440: sign in,
+open the feed, react with a quick reaction and switch through the shared picker,
+add/edit/reply to/delete a comment, assert the member permission model (own
+comment offers Edit/Delete and never Report, and no admin moderation controls
+appear), then copy the share link and launch every third-party share
+destination. An opt-in admin pass (`E2E_ADMIN_EMAIL`/`E2E_ADMIN_PASSWORD`, plus
+`E2E_ADMIN_TOTP_SECRET` for the authenticator step) verifies the admin sees the
+moderation controls.
+
+It is credential-gated and fails safe: without demo credentials
+(`E2E_EMAIL`/`E2E_PASSWORD` or the gitignored `.demo-accounts.local.json` created
+by `node scripts/create-demo-accounts.mjs`) the whole run reports SKIPPED and
+exits 0, so a pipeline that cannot authenticate is never blocked.
+
 Full checks before shipping:
 
 ```
 npm run lint
 node --test "tests/*.test.mjs"
-npx vite build
+npm run build
+npm run e2e:feed
 ```

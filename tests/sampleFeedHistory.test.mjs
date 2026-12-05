@@ -85,6 +85,26 @@ test('growing the history adds a post to storage without touching the caller vie
   assert.ok(restored.some((post) => post.id === grown[0].id))
 })
 
+test('growth still persists at the persistence ceiling, where a post in means a post out', () => {
+  const storage = fakeStorage()
+  const full = []
+  for (let i = 0; i < SAMPLE_HISTORY_MAX_POSTS; i += 1) {
+    full.push({ id: `old${i}`, createdAt: new Date(NOW - 30 * DAY - i * 60000).toISOString() })
+  }
+  writeSampleHistory(full, storage)
+
+  const grown = growSampleHistory({ now: NOW, seed: 321 }, storage)
+  assert.equal(grown.length, SAMPLE_HISTORY_MAX_POSTS, 'the ceiling holds the length steady')
+
+  // The length did not change, but the new post must still have been written.
+  const restored = readSampleHistory(storage)
+  assert.ok(
+    restored.some((post) => String(post.id).startsWith('sample-post-')),
+    'the grown post persisted even though the length was unchanged',
+  )
+  assert.ok(!restored.some((post) => post.id === `old${SAMPLE_HISTORY_MAX_POSTS - 1}`), 'the oldest post was trimmed')
+})
+
 test('history persists across loads via the storage backend', () => {
   const storage = fakeStorage()
   const history = appendSamplePost(loadSampleHistory({ now: NOW, seed: 5 }, storage), { now: NOW + 1, seed: 6 })

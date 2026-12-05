@@ -253,3 +253,47 @@ test('the runner verifies against the Vercel API and reports through the step su
   assert.match(script, /GITHUB_STEP_SUMMARY/)
   assert.match(script, /VERCEL_DEPLOY_HOOK_URL/)
 })
+
+// ---- static-deploy asset contract -----------------------------------------
+// A stale index.html still points at content-hashed chunks a later deploy
+// removed; the browser then reports "Failed to load module script ... MIME type
+// of text/html" and every lazy route blanks. These guards keep the deploy
+// configuration that prevents it in place.
+
+test('vercel.json returns 404 for a missing asset instead of falling back to index.html', () => {
+  const config = JSON.parse(sourceOf('vercel.json'))
+  assert.ok(
+    config.routes.some((route) => route.src === '/assets/(.*)' && route.status === 404),
+    'a missing hashed asset answers 404, never the HTML entry document',
+  )
+  // The catch-all SPA rewrite must still exist for client routes.
+  assert.ok(config.routes.some((route) => route.src === '/(.*)' && route.dest === '/index.html'))
+})
+
+test('vercel.json and _headers keep the HTML entry revalidating and hashed assets immutable', () => {
+  const config = JSON.parse(sourceOf('vercel.json'))
+  const headerFor = (source) => config.headers.find((entry) => entry.source === source)?.headers || []
+  const valueFor = (source, key) => headerFor(source).find((h) => h.key === key)?.value || ''
+  assert.match(valueFor('/index.html', 'Cache-Control'), /max-age=0, must-revalidate/)
+  assert.match(valueFor('/assets/(.*)', 'Cache-Control'), /immutable/)
+
+  const headers = sourceOf('public/_headers')
+  assert.match(headers, /\/index\.html\n\s+Cache-Control: public, max-age=0, must-revalidate/)
+  assert.match(headers, /\/assets\/\*\n\s+Cache-Control: public, max-age=31536000, immutable/)
+})
+
+test('the entry heals a stale-chunk load failure instead of collapsing the app', () => {
+  const main = sourceOf('src/main.jsx')
+  assert.match(main, /vite:preloadError/, 'a preload failure is caught')
+  assert.match(main, /window\.location\.reload\(\)/, 'the app reloads once to fetch the new hashes')
+})
+
+test('the service worker never answers a failed subresource with a synthetic 503', () => {
+  const sw = sourceOf('public/sw.js')
+  assert.match(sw, /Response\.error\(\)/, 'a failed subresource surfaces as a network error')
+  // The single remaining 503 belongs to the offline navigation fallback; a
+  // subresource request must not be answered with a 503 body that masquerades
+  // as the asset (a bogus "503" plus a MIME mismatch in the console).
+  assert.equal((sw.match(/status: 503/g) || []).length, 1, 'only the navigation fallback keeps a 503')
+  assert.match(sw, /request\.mode === 'navigate'/)
+})

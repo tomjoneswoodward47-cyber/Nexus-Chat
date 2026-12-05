@@ -15,10 +15,10 @@ import {
   createSamplePost,
 } from '../data/sampleFeeds.js'
 
-// v2: the sample feed gained multi-language copy and language labels, so the
-// key is bumped to retire any previously cached single-language history and
-// seed the new labelled baseline on the next load.
-export const SAMPLE_HISTORY_KEY = 'nexus.sample-feed-history.v2'
+// v3: sample authors are now drawn from the post's own language, so the key is
+// bumped to retire any previously cached history whose posts paired a name in
+// one language with copy in another, and seed a consistently named baseline.
+export const SAMPLE_HISTORY_KEY = 'nexus.sample-feed-history.v3'
 
 // Hard ceiling on how many sample posts are ever persisted. The rolling
 // baseline tops out at SAMPLE_FEED_DAYS * SAMPLE_FEED_MAX_PER_DAY posts; the
@@ -48,16 +48,49 @@ function capSampleHistory(posts) {
   return [...posts].sort(byNewestFirst).slice(0, SAMPLE_HISTORY_MAX_POSTS)
 }
 
+// Repairs a single persisted post into a shape the feed can always render.
+// A post that carries a usable id and a parseable createdAt is kept and is
+// given back any field the renderer expects (arrays, objects, status), so a
+// partially written or older-version entry never renders as a broken card and
+// never crashes the list. Entries with no recoverable identity are dropped —
+// they cannot be de-duplicated or rendered.
+function normalizeSamplePost(entry) {
+  if (!entry || typeof entry !== 'object') return null
+  const id = typeof entry.id === 'string' && entry.id ? entry.id : null
+  const createdAt = entry.createdAt
+  if (!id || !createdAt || Number.isNaN(new Date(createdAt).getTime())) return null
+  return {
+    ...entry,
+    id,
+    createdAt,
+    updatedAt: entry.updatedAt ?? createdAt,
+    userId: typeof entry.userId === 'string' ? entry.userId : '',
+    userName: typeof entry.userName === 'string' ? entry.userName : '',
+    userAvatar: entry.userAvatar ?? null,
+    content: typeof entry.content === 'string' ? entry.content : '',
+    media: Array.isArray(entry.media) ? entry.media : [],
+    status: entry.status ?? 'active',
+    reactions: entry.reactions && typeof entry.reactions === 'object' ? entry.reactions : {},
+    reactedBy: entry.reactedBy && typeof entry.reactedBy === 'object' ? entry.reactedBy : {},
+    comments: Array.isArray(entry.comments) ? entry.comments : [],
+    sample: true,
+  }
+}
+
 // Reads the persisted sample history, returning null when there is nothing
 // valid to restore (missing, empty or corrupted) so the caller can seed a fresh
-// baseline instead.
+// baseline instead. Surviving posts are repaired so no valid entry is ever
+// dropped for a cosmetic defect.
 export function readSampleHistory(storage = defaultStorage()) {
   if (!storage) return null
   try {
     const raw = storage.getItem(SAMPLE_HISTORY_KEY)
     if (!raw) return null
     const parsed = JSON.parse(raw)
-    if (Array.isArray(parsed) && parsed.length) return capSampleHistory(parsed.filter(Boolean))
+    if (!Array.isArray(parsed) || !parsed.length) return null
+    const restored = parsed.map(normalizeSamplePost).filter(Boolean)
+    if (!restored.length) return null
+    return capSampleHistory(restored)
   } catch {
     // Corrupted payload: fall back to a fresh baseline.
   }

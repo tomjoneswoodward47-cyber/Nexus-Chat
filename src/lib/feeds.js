@@ -22,6 +22,12 @@ import { REACTION_EMOJIS, isReactionEmoji } from './emoji.js'
 const POST_COLUMNS = 'id, author_id, content, media, is_admin_post, status, created_at, updated_at'
 const COMMENT_COLUMNS = 'id, post_id, author_id, parent_id, content, status, created_at, updated_at'
 
+// Upper bound on how many posts a single feed read pulls back. The page sorts
+// newest-first and paginates on the client, so a small cap would silently drop
+// older historical posts once the feed grew past it; this bound is high enough
+// that a year of activity stays visible while the payload stays finite.
+const FEED_POST_LIMIT = 500
+
 // Feed reactions use the same shared set as chat messages, so both surfaces
 // offer an identical reaction interface.
 export const FEED_REACTION_EMOJIS = REACTION_EMOJIS
@@ -128,7 +134,7 @@ export async function listFeed() {
       if (visibility) query = query.or(visibility)
       const { data: posts, error } = await query
         .order('created_at', { ascending: false })
-        .limit(100)
+        .limit(FEED_POST_LIMIT)
       if (error) throw new Error(error.message || 'The feed could not be loaded.')
 
       const postRows = (posts || []).filter((post) => !blocked.has(String(post.author_id)))

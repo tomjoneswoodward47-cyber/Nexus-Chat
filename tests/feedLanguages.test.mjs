@@ -122,3 +122,63 @@ test('the Feeds page renders a language label for each labelled post', () => {
   assert.ok(page.includes('{feed.language && ('), 'posts expose their language label')
   assert.ok(page.includes('Written in ${feed.language}'), 'the label names the language')
 })
+
+// Each language owns a native author pool, and every name a post (or its
+// comments) displays must come from the pool of the language the copy is
+// written in. This is the guarantee that a user from a country/language always
+// sees their content authored in their own language — a name can never be drawn
+// from one language for copy written in another.
+
+test('every language carries a non-empty native author pool', () => {
+  for (const entry of LANGUAGES) {
+    assert.ok(Array.isArray(entry.authors) && entry.authors.length >= 1, `${entry.name} has authors`)
+    const ids = new Set()
+    for (const author of entry.authors) {
+      assert.equal(typeof author.id, 'string')
+      assert.ok(author.id.length > 0, `${entry.name} author has an id`)
+      assert.equal(typeof author.name, 'string')
+      assert.ok(author.name.trim().length > 0, `${entry.name} author has a name`)
+      ids.add(author.id)
+    }
+    assert.equal(ids.size, entry.authors.length, `${entry.name} author ids are unique`)
+  }
+})
+
+test('every baseline post is authored by someone from the post’s own language', () => {
+  const posts = createSampleFeeds({ now: NOW, seed: SEED })
+  for (const post of posts) {
+    const entry = languageByName.get(post.language)
+    assert.ok(entry, `"${post.language}" is a known language name`)
+    const author = entry.authors.find((candidate) => candidate.id === post.userId)
+    assert.ok(author, `"${post.userName}" belongs to the ${post.language} author pool`)
+    assert.equal(author.name, post.userName, 'the displayed name matches the language pool')
+  }
+})
+
+test('every comment is authored by someone from the post’s own language', () => {
+  const posts = createSampleFeeds({ now: NOW, seed: SEED })
+  for (const post of posts) {
+    const entry = languageByName.get(post.language)
+    for (const comment of post.comments) {
+      const author = entry.authors.find((candidate) => candidate.id === comment.userId)
+      assert.ok(author, `comment "${comment.userName}" belongs to the ${post.language} pool`)
+      assert.equal(author.name, comment.userName, 'the comment name matches the language pool')
+    }
+  }
+})
+
+test('every auto-created post is authored from its own language', () => {
+  for (let seed = 1; seed <= 60; seed += 1) {
+    const post = createSamplePost({ now: NOW, seed })
+    const entry = languageByName.get(post.language)
+    assert.ok(entry, `"${post.language}" is a known language name`)
+    const author = entry.authors.find((candidate) => candidate.id === post.userId)
+    assert.ok(author, `"${post.userName}" belongs to the ${post.language} pool`)
+    for (const comment of post.comments) {
+      assert.ok(
+        entry.authors.some((candidate) => candidate.id === comment.userId),
+        `comment "${comment.userName}" belongs to the ${post.language} pool`,
+      )
+    }
+  }
+})

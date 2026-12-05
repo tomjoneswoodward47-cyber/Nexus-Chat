@@ -180,3 +180,54 @@ test('posts created in the same millisecond get distinct ids', () => {
   const b = createSamplePost({ now: NOW, seed: 2 })
   assert.notEqual(a.id, b.id)
 })
+
+// A partially written or older-version entry must still render: the loader
+// repairs it rather than dropping it, so historical posts never go missing over
+// a cosmetic defect. Only an entry with no recoverable identity is discarded.
+
+test('a partially written entry is repaired rather than dropped', () => {
+  const storage = fakeStorage({
+    [SAMPLE_HISTORY_KEY]: JSON.stringify([
+      { id: 'legacy-1', createdAt: new Date(NOW).toISOString(), content: 'Hello world', userName: 'Ana' },
+    ]),
+  })
+  const restored = readSampleHistory(storage)
+  assert.equal(restored.length, 1, 'the entry survives')
+  const [post] = restored
+  assert.equal(post.id, 'legacy-1')
+  assert.equal(post.content, 'Hello world')
+  assert.equal(post.userName, 'Ana')
+  // The fields the renderer expects are always given back a safe value.
+  assert.equal(post.updatedAt, post.createdAt)
+  assert.deepEqual(post.media, [])
+  assert.deepEqual(post.reactions, {})
+  assert.deepEqual(post.reactedBy, {})
+  assert.deepEqual(post.comments, [])
+  assert.equal(post.status, 'active')
+  assert.equal(post.userAvatar, null)
+  assert.equal(post.sample, true)
+})
+
+test('an entry without a usable identity is dropped, valid entries survive', () => {
+  const storage = fakeStorage({
+    [SAMPLE_HISTORY_KEY]: JSON.stringify([
+      { createdAt: new Date(NOW).toISOString(), content: 'no id' },
+      { id: 'bad-date', createdAt: 'not-a-date' },
+      null,
+      'not an object',
+      { id: 'good', createdAt: new Date(NOW - 1000).toISOString(), content: 'keep me' },
+    ]),
+  })
+  const restored = readSampleHistory(storage)
+  assert.equal(restored.length, 1, 'only the recoverable entry is kept')
+  assert.equal(restored[0].id, 'good')
+  assert.equal(restored[0].content, 'keep me')
+})
+
+test('a history of only unusable entries falls back to a fresh baseline', () => {
+  const storage = fakeStorage({
+    [SAMPLE_HISTORY_KEY]: JSON.stringify([{ content: 'no id' }, { id: 'x' }]),
+  })
+  assert.equal(readSampleHistory(storage), null)
+  assert.ok(loadSampleHistory({ now: NOW, seed: 3 }, storage).length >= SAMPLE_FEED_DAYS * SAMPLE_FEED_MIN_PER_DAY)
+})

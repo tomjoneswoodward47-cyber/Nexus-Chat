@@ -1,4 +1,4 @@
-const CACHE_NAME = 'nexus-chat-v7';
+const CACHE_NAME = 'nexus-chat-v8';
 const APP_SHELL = ['/', '/index.html', '/manifest.webmanifest'];
 
 self.addEventListener('install', (event) => {
@@ -44,10 +44,13 @@ self.addEventListener('fetch', (event) => {
     caches.match(request)
       .catch(() => undefined)
       .then((cached) => cached || fetch(request))
-      .catch(() => new Response('This resource is temporarily unavailable.', {
-        status: 503,
-        headers: { 'Content-Type': 'text/plain; charset=utf-8' },
-      }))
+      // A failed subresource (a content-hashed chunk, an image, an API call) is
+      // surfaced as a genuine network error rather than a synthetic 503 body.
+      // A 503 here masqueraded as the asset and produced a misleading "503" and
+      // MIME-mismatch in the console; a real failure lets the browser reject the
+      // dynamic import so Vite's `vite:preloadError` self-heal can fetch the
+      // current document and its matching asset hashes.
+      .catch(() => Response.error())
   );
 });
 

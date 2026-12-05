@@ -1,3 +1,17 @@
+# The HTML entry document must revalidate on every load. A stale index.html
+# still points at content-hashed chunks that a later deploy removed, which the
+# browser reports as "Failed to load module script ... MIME type of text/html"
+# and which blanks every lazy route.
+/index.html
+  Cache-Control: public, max-age=0, must-revalidate
+/
+  Cache-Control: public, max-age=0, must-revalidate
+
+# Built assets carry a content hash in their filename, so a changed asset is a
+# new URL. They can therefore be cached forever without ever going stale.
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+
 # Long-lived, immutable caching for the vector logo so the public URL is served
 # reliably and cached by browsers and CDNs. Vercel applies these in production.
 /nexus-logo.svg

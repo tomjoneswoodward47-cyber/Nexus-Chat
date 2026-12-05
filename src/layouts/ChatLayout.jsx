@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useCallback, useState } from 'react'
+import { Suspense, useEffect, useMemo, useCallback, useState } from 'react'
 import { Outlet, useLocation, useNavigate } from 'react-router-dom'
 import ChatSidebar from '../components/chat/ChatSidebar'
 import ChatButton from '../components/chat/ChatButton'
@@ -100,7 +100,23 @@ export default function ChatLayout() {
 
         <div className="flex flex-1 min-w-0 flex-col overflow-hidden">
           <ErrorBoundary label="chat" resetKey={location.pathname}>
-            <Outlet />
+            {/* The routed surfaces are lazy-loaded, so a boundary here keeps the
+                sidebar and bottom navigation mounted while a route loads and
+                contains any single route's failure instead of tearing down the
+                whole shell. */}
+            <Suspense
+              fallback={(
+                <div className="flex flex-1 items-center justify-center" aria-busy="true">
+                  <span
+                    role="status"
+                    aria-label="Loading"
+                    className="inline-block h-8 w-8 animate-spin rounded-full border-2 border-primary/25 border-t-primary"
+                  />
+                </div>
+              )}
+            >
+              <Outlet />
+            </Suspense>
           </ErrorBoundary>
         </div>
       </div>

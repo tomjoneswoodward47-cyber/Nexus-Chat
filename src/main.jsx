@@ -5,6 +5,32 @@ import App from "./App.jsx";
 import { initializeNativeNotifications } from "./lib/nativeNotifications.js";
 import "./index.css";
 
+// A lazy route or component can fail to load when a stale cached index.html
+// still references a content-hashed chunk that a later deploy replaced. Vite
+// reports this as `vite:preloadError`; reloading once fetches the current
+// document and its matching asset hashes, so the app heals itself instead of
+// collapsing into the error boundary. A short guard prevents a reload loop when
+// the asset is genuinely unavailable.
+const CHUNK_RELOAD_KEY = "nexus:chunk-reload-at";
+const CHUNK_RELOAD_GUARD_MS = 10000;
+
+window.addEventListener("vite:preloadError", (event) => {
+  event.preventDefault();
+  let lastAttempt = 0;
+  try {
+    lastAttempt = Number(sessionStorage.getItem(CHUNK_RELOAD_KEY)) || 0;
+  } catch {
+    // Storage can be unavailable in privacy modes; treat as no guard.
+  }
+  if (Date.now() - lastAttempt < CHUNK_RELOAD_GUARD_MS) return;
+  try {
+    sessionStorage.setItem(CHUNK_RELOAD_KEY, String(Date.now()));
+  } catch {
+    // Ignore — the reload below still runs.
+  }
+  window.location.reload();
+});
+
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
     navigator.serviceWorker.register("/sw.js", { updateViaCache: "none" }).catch(() => {

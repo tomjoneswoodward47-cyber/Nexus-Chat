@@ -65,7 +65,7 @@ test('the service-role key is never referenced in client source', () => {
 
 test('the committed .env holds only public values and empty server secrets', () => {
   const env = read('.env')
-  for (const key of ['SUPABASE_SERVICE_ROLE_KEY', 'RESEND_API_KEY', 'ADMIN_SESSION_SECRET']) {
+  for (const key of ['SUPABASE_SERVICE_ROLE_KEY', 'RESEND_API_KEY', 'ADMIN_SESSION_SECRET', 'OTP_HASH_SECRET']) {
     const match = env.match(new RegExp(`^${key}\\s*=\\s*(.*)$`, 'm'))
     assert.ok(match, `.env must declare ${key}`)
     const value = match[1].trim().replace(/^["']|["']$/g, '')

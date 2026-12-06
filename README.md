@@ -16,6 +16,21 @@ use native server-issued 4-digit email codes with HMAC-only code storage. Follow
 [the Supabase Auth and Resend setup guide](docs/supabase-auth-setup.md) before deploying
 the auth migration.
 
+## Credential management
+
+No secret is committed or shipped to the browser. Copy variable names from
+[`.env.example`](.env.example) into the gitignored `.env.local`; real values live only
+there or in a provider's secret store. See
+[the credential management guide](docs/credential-management.md) for the credential
+classes, where each value is set, the redaction rules, and the open-source distribution
+guidelines.
+
+Operator-only credentials (`LIVE_SMOKE_*`, `CREDENTIAL_VAULT_KEY`, `VERCEL_TOKEN`) never
+enter a product build or a deployment; they exist only while an operator runs a manual
+script. The opt-in live smoke test stays inert until `LIVE_SMOKE_ENABLED` is truthy, and
+it refuses to run when `LIVE_SMOKE_EMAIL_BASE`, `LIVE_SMOKE_PASSWORD`, a code source
+(`LIVE_SMOKE_MAILBOX_URL` or `OTP_HASH_SECRET`) or the Supabase credentials are missing.
+
 ## Validation
 
 ```sh

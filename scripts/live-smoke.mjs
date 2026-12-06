@@ -52,7 +52,7 @@
 
 import fs from 'node:fs'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { createHmac, webcrypto as crypto } from 'node:crypto'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -77,7 +77,7 @@ function record(status, name, detail) {
 }
 
 // Never print a full account id, code, token or password.
-const redact = (value) => {
+export const redact = (value) => {
   const text = String(value || '')
   return text.length > 8 ? `${text.slice(0, 8)}…` : text ? '…' : ''
 }
@@ -128,7 +128,7 @@ const OTP_HASH_SECRET = firstOf('OTP_HASH_SECRET', 'ADMIN_SESSION_SECRET')
 const PASSWORD = firstOf('LIVE_SMOKE_PASSWORD')
 const BASE_URL = (firstOf('LIVE_SMOKE_BASE_URL', 'PRODUCTION_URL') || DEFAULT_BASE_URL).replace(/\/+$/, '')
 
-function plusAddress(base, tag) {
+export function plusAddress(base, tag) {
   const [local, domain] = String(base || '').split('@')
   if (!local || !domain) return ''
   return `${local}+${tag}@${domain}`
@@ -180,7 +180,7 @@ async function postEmailCode(payload) {
 
 // ---- Mailbox --------------------------------------------------------------
 
-function normalizeMessages(payload) {
+export function normalizeMessages(payload) {
   if (Array.isArray(payload)) return payload
   for (const key of ['messages', 'emails', 'data', 'items']) {
     if (Array.isArray(payload?.[key])) return payload[key]
@@ -188,7 +188,7 @@ function normalizeMessages(payload) {
   return []
 }
 
-function recipientsOf(message) {
+export function recipientsOf(message) {
   const value = message.to ?? message.recipient ?? message.toAddress
   const list = Array.isArray(value) ? value : [value]
   return list
@@ -197,7 +197,7 @@ function recipientsOf(message) {
     .filter(Boolean)
 }
 
-function timestampOf(message) {
+export function timestampOf(message) {
   return String(message.created_at || message.createdAt || message.date || message.received_at || '')
 }
 
@@ -245,11 +245,11 @@ async function waitForCode(email, { afterIso, timeoutMs = CODE_TTL_WAIT_MS } = {
 // same OTP_HASH_SECRET the server uses the code can be recovered from the 10,000
 // candidates. The stored value is HMAC-SHA256(secret, `${purpose}:${email}:${code}`),
 // mirroring hashOtpCode in api/auth/email-code.js.
-function recoverCodeFromHash(codeHash, email, purpose) {
+export function recoverCodeFromHash(codeHash, email, purpose, secret = OTP_HASH_SECRET) {
   const target = String(email).toLowerCase().trim()
   for (let i = 0; i < OTP_CODE_SPACE; i += 1) {
     const code = String(i).padStart(4, '0')
-    const candidate = createHmac('sha256', OTP_HASH_SECRET).update(`${purpose}:${target}:${code}`).digest('hex')
+    const candidate = createHmac('sha256', secret).update(`${purpose}:${target}:${code}`).digest('hex')
     if (candidate === codeHash) return code
   }
   return null
@@ -292,18 +292,18 @@ const CODE_SOURCE = MAILBOX_URL ? 'allowlisted mailbox' : 'auth_email_codes stor
 
 // ---- E2EE (Node mirror of src/lib/crypto/e2ee.js) --------------------------
 
-const toBase64 = (buffer) => Buffer.from(buffer).toString('base64')
-const fromBase64 = (value) => new Uint8Array(Buffer.from(value, 'base64'))
+export const toBase64 = (buffer) => Buffer.from(buffer).toString('base64')
+export const fromBase64 = (value) => new Uint8Array(Buffer.from(value, 'base64'))
 
-async function generateKeyPair() {
+export async function generateKeyPair() {
   return crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveKey'])
 }
 
-async function exportPublicKey(key) {
+export async function exportPublicKey(key) {
   return toBase64(await crypto.subtle.exportKey('raw', key))
 }
 
-async function deriveSharedKey(privateKey, peerPublicKeyBase64) {
+export async function deriveSharedKey(privateKey, peerPublicKeyBase64) {
   const peer = await crypto.subtle.importKey(
     'raw',
     fromBase64(peerPublicKeyBase64),
@@ -320,13 +320,13 @@ async function deriveSharedKey(privateKey, peerPublicKeyBase64) {
   )
 }
 
-async function encryptPayload(key, plaintext) {
+export async function encryptPayload(key, plaintext) {
   const iv = crypto.getRandomValues(new Uint8Array(12))
   const data = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(plaintext))
   return JSON.stringify({ alg: E2EE_ALG, iv: toBase64(iv), data: toBase64(data) })
 }
 
-async function decryptPayload(key, content) {
+export async function decryptPayload(key, content) {
   const { iv, data } = JSON.parse(content)
   const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromBase64(iv) }, key, fromBase64(data))
   return new TextDecoder().decode(plain)
@@ -334,11 +334,11 @@ async function decryptPayload(key, content) {
 
 // ---- Account helpers ------------------------------------------------------
 
-function generateNexusId() {
+export function generateNexusId() {
   return `10${String(Math.floor(Math.random() * 1e8)).padStart(8, '0')}`
 }
 
-function accountMetadata(email) {
+export function accountMetadata(email) {
   const tag = String(email).split('@')[0].slice(0, 32)
   return { first_name: 'Smoke', last_name: tag, member_id: generateNexusId() }
 }
@@ -741,7 +741,13 @@ async function main() {
   if (results.some((r) => r.status === 'FAIL')) process.exitCode = 1
 }
 
-main().catch((error) => {
-  console.error('[smoke:live] Failed:', error.message)
-  process.exitCode = 1
-})
+// Only run the flow when the file is executed directly (`npm run smoke:live`).
+// Importing it from a test exercises the pure helpers without side effects.
+const isDirectRun =
+  Boolean(process.argv[1]) && import.meta.url === pathToFileURL(process.argv[1]).href
+if (isDirectRun) {
+  main().catch((error) => {
+    console.error('[smoke:live] Failed:', error.message)
+    process.exitCode = 1
+  })
+}

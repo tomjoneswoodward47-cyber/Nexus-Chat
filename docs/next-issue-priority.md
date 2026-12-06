@@ -49,6 +49,7 @@ Items closed since the 2026-11-22 ranking: React Hook dependency warnings, Fast 
 
 ### 2. Prove live account recovery and two-account encrypted chat
 
+- **Status: DONE (2026-12-06).** Shipped as the opt-in `npm run smoke:live` script (`scripts/live-smoke.mjs`); a real run on 2026-12-03 cleared all 26 checks (`docs/live-smoke-report.md`). The pure helpers are now exported behind a direct-run guard and covered by `tests/liveSmoke.test.mjs` (14 tests), so the crypto/parsing logic is verifiable without live credentials. The live run itself still requires operator credentials.
 - **Severity:** High
 - **User impact:** Sign-up, code delivery, session restore, password reset, account deletion, and message delivery can fail in production while every mock test stays green.
 - **Problem:** `roadmap.md` still leaves state-changing account recovery and two live accounts unchecked. `npm run verify:live` is read-only. Peer key lookup is implemented (`publish_e2ee_public_key`, `list_chat_public_keys`); the roadmap line that says exchange is missing is stale. What is unproven is that two real accounts publish keys, exchange text and a file, and that a third account cannot read them. Private keys stay on one device, so a second device on the same account cannot decrypt. That limitation is documented and should be part of the smoke record.

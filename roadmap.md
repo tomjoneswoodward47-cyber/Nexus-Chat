@@ -9,7 +9,7 @@
 - [x] Add reaction event persistence, replies, copy, and conversation search.
 - [x] Restore chat styling, transitions, and mobile chat access.
 - [x] Run focused tests, lint, preview build checks, and isolated browser interaction/persistence checks.
-- [x] Verify real account-to-account message delivery and reactions with two live signed-in accounts (encrypted text, reply, reaction, and attachment delivered between two live accounts; non-member blocked — `docs/live-smoke-report.md`).
+- [ ] Verify real account-to-account message delivery and reactions with two live signed-in accounts.
 - [x] Enable file and voice delivery via Supabase Storage (chat-files bucket, storage_files tracking).
 - [x] Verify peer public-key exchange and reject unsafe self-key fallback; live cross-device delivery remains a separate smoke test.
 
@@ -34,6 +34,6 @@
 
 # Quality and performance
 - [x] ESLint and React Hook validation pass with zero warnings.
-- [x] 328 Node tests pass.
+- [x] 583 Node tests pass (`node --test "tests/*.test.mjs"`).
 - [x] Production build passes.
 - [x] Emoji and face assets are split into independent feature chunks.

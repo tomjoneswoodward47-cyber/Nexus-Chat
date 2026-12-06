@@ -48,9 +48,9 @@
 	<key>UIViewControllerBasedStatusBarAppearance</key>
 	<true/>
 	<key>NSCameraUsageDescription</key>
-	<string>Nexus Chat uses the camera to capture a selfie for identity verification. Camera access is only used while you are completing verification.</string>
+	<string>Nexus Chat uses the camera for video calls and to capture a selfie for identity verification. Camera access is only used while you are on a video call or completing verification.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Nexus Chat uses the microphone to record voice notes and to make voice calls.</string>
+	<string>Nexus Chat uses the microphone to record voice notes and to make voice and video calls.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Nexus Chat needs access to your photo library so you can attach and send images in chats.</string>
 	<key>ITSAppUsesNonExemptEncryption</key>

@@ -61,6 +61,85 @@ export function buildMediaConstraints({ kind = 'voice', tier = DEFAULT_QUALITY, 
   return constraints
 }
 
+// A follow-up request for cameras that reject the tier's resolution or frame
+// rate with OverconstrainedError. It keeps the (ideal) facingMode so the same
+// lens is still preferred, but lets the browser choose a mode the hardware can
+// actually run instead of failing the capture outright.
+export function buildRelaxedVideoConstraints({ facingMode = 'user' } = {}) {
+  return facingMode ? { facingMode } : true
+}
+
+// getUserMedia rejects with a DOMException whose `name` tells apart the failure
+// modes that need different guidance: permission denial, no device present, the
+// device held by another application, and constraints the camera cannot satisfy.
+// Keeping the mapping (pure, dependency free) is what lets the provider, the
+// transport and the tests agree on one wording per failure.
+export const MEDIA_ERROR_KINDS = {
+  DENIED: 'denied',
+  NOT_FOUND: 'not-found',
+  IN_USE: 'in-use',
+  OVERCONSTRAINED: 'overconstrained',
+  INSECURE: 'insecure',
+  FAILED: 'failed',
+}
+
+export function classifyMediaError(error) {
+  switch (String(error?.name || '')) {
+    case 'NotAllowedError':
+    case 'PermissionDeniedError':
+      return MEDIA_ERROR_KINDS.DENIED
+    case 'NotFoundError':
+    case 'DevicesNotFoundError':
+      return MEDIA_ERROR_KINDS.NOT_FOUND
+    case 'NotReadableError':
+    case 'TrackStartError':
+      return MEDIA_ERROR_KINDS.IN_USE
+    case 'OverconstrainedError':
+    case 'ConstraintNotSatisfiedError':
+      return MEDIA_ERROR_KINDS.OVERCONSTRAINED
+    case 'SecurityError':
+      return MEDIA_ERROR_KINDS.INSECURE
+    default:
+      return MEDIA_ERROR_KINDS.FAILED
+  }
+}
+
+// True when the camera rejected the requested settings rather than the request
+// itself, which is the one failure worth retrying with relaxed constraints.
+export function isOverconstrainedMediaError(error) {
+  return classifyMediaError(error) === MEDIA_ERROR_KINDS.OVERCONSTRAINED
+}
+
+// A user-facing sentence for a failed capture. `kind` is the call kind, so a
+// video failure names the camera and a voice failure names the microphone.
+export function describeMediaError(error, kind = 'voice') {
+  const video = kind === 'video'
+  switch (classifyMediaError(error)) {
+    case MEDIA_ERROR_KINDS.DENIED:
+      return video
+        ? 'Camera and microphone access are blocked. Allow access in your browser or device settings and try again.'
+        : 'Microphone access is blocked. Allow access in your browser or device settings and try again.'
+    case MEDIA_ERROR_KINDS.NOT_FOUND:
+      return video
+        ? 'No camera was found on this device. Connect a camera and try again.'
+        : 'No microphone was found on this device.'
+    case MEDIA_ERROR_KINDS.IN_USE:
+      return video
+        ? 'The camera is already in use by another app. Close the other app and try again.'
+        : 'The microphone is already in use by another app. Close the other app and try again.'
+    case MEDIA_ERROR_KINDS.OVERCONSTRAINED:
+      return video
+        ? 'This camera does not support the requested video settings.'
+        : 'This microphone does not support the requested audio settings.'
+    case MEDIA_ERROR_KINDS.INSECURE:
+      return 'Camera and microphone access require a secure (HTTPS) connection.'
+    default:
+      return video
+        ? 'The camera and microphone could not be started.'
+        : 'The microphone could not be started.'
+  }
+}
+
 // The mutation handed to RTCRtpSender.setParameters / the native plugin.
 export function qualityEncodingParams(nameOrTier) {
   const tier = typeof nameOrTier === 'string'

@@ -38,8 +38,10 @@ import { ICE_SERVERS } from './callIce.js'
 import { CALL_KINDS, normalizeCallKind } from './callSignaling.js'
 import {
   DEFAULT_QUALITY,
-  buildMediaConstraints,
+  buildAudioConstraints,
+  buildRelaxedVideoConstraints,
   buildVideoConstraints,
+  isOverconstrainedMediaError,
   qualityEncodingParams,
   summarizeStats,
 } from './callMedia.js'
@@ -82,6 +84,44 @@ export function createWebRtcTransport(deps = {}) {
   let muted = false
   let closed = false
 
+  // A local track can end without the call being torn down: the camera is
+  // unplugged, reclaimed by the OS, or the permission is revoked mid-call. The
+  // browser fires `ended` on the track; surfacing it lets the provider tell the
+  // user the picture stopped instead of leaving a frozen tile.
+  function watchLocalTrack(track) {
+    if (!track || typeof track !== 'object') return
+    track.onended = () => emit(events, 'localended', track.kind)
+  }
+
+  // Descending capture requests for a video track: the requested tier first, then
+  // a relaxed request that keeps the preferred lens, then "any camera". A camera
+  // that rejects the tier with OverconstrainedError walks down to a mode it can
+  // actually run, so a strict resolution never blocks a call the device supports.
+  function videoConstraintLadder(facingMode) {
+    return [
+      buildVideoConstraints(tier, { facingMode }),
+      buildRelaxedVideoConstraints({ facingMode }),
+      true,
+    ]
+  }
+
+  // Acquires the local media, retrying only a constraint mismatch (the one
+  // failure a different request can fix). Denial, a missing device and a busy
+  // device will fail identically on the next rung, so they propagate at once.
+  async function requestMedia({ kind, audio, facingMode }) {
+    const ladder = kind === CALL_KINDS.VIDEO ? videoConstraintLadder(facingMode) : [false]
+    let lastError
+    for (const video of ladder) {
+      try {
+        return await getUserMedia(audio ? { audio: buildAudioConstraints(), video } : { video })
+      } catch (error) {
+        lastError = error
+        if (!isOverconstrainedMediaError(error)) throw error
+      }
+    }
+    throw lastError
+  }
+
   function applyQualityToSender() {
     if (!videoSender?.getParameters || !videoSender?.setParameters) return
     try {
@@ -99,10 +139,11 @@ export function createWebRtcTransport(deps = {}) {
     if (videoSender || !pc) return null
     let track = localStream?.getVideoTracks?.()[0]
     if (!track) {
-      const camera = await getUserMedia({ video: buildVideoConstraints(tier) })
+      const camera = await requestMedia({ kind: CALL_KINDS.VIDEO, audio: false })
       track = camera.getVideoTracks()[0]
       if (!track) return null
       localStream?.addTrack?.(track)
+      watchLocalTrack(track)
       emit(events, 'local', localStream)
     }
     videoSender = pc.addTrack(track, localStream)
@@ -116,7 +157,7 @@ export function createWebRtcTransport(deps = {}) {
     getLocalStream: () => localStream,
 
     async start() {
-      localStream = await getUserMedia(buildMediaConstraints({ kind: callKind, tier }))
+      localStream = await requestMedia({ kind: callKind, audio: true })
       emit(events, 'local', localStream)
       pc = createPeerConnection(iceServers)
       pc.onicecandidate = (event) => {
@@ -129,7 +170,10 @@ export function createWebRtcTransport(deps = {}) {
       pc.onconnectionstatechange = () => emit(events, 'state', pc.connectionState)
       for (const track of localStream.getTracks()) {
         const sender = pc.addTrack(track, localStream)
-        if (track.kind === 'video') videoSender = sender
+        if (track.kind === 'video') {
+          videoSender = sender
+          watchLocalTrack(track)
+        }
       }
       return localStream
     },
@@ -187,15 +231,16 @@ export function createWebRtcTransport(deps = {}) {
       const facingMode = currentFacing === 'environment' ? 'user' : 'environment'
       let nextStream
       try {
-        nextStream = await getUserMedia({
-          video: buildVideoConstraints(tier, { facingMode }),
-          audio: false,
-        })
+        nextStream = await requestMedia({ kind: CALL_KINDS.VIDEO, audio: false, facingMode })
         const nextTrack = nextStream.getVideoTracks?.()[0]
         if (!nextTrack) throw new Error('The selected camera did not provide a video track.')
         await videoSender.replaceTrack(nextTrack)
+        // Release the old lens only once the replacement is live, and drop its
+        // ended handler so the swap is not reported as a camera failure.
+        currentTrack.onended = null
         localStream.removeTrack?.(currentTrack)
         localStream.addTrack?.(nextTrack)
+        watchLocalTrack(nextTrack)
         currentTrack.stop?.()
         emit(events, 'local', localStream)
         return facingMode
@@ -239,6 +284,9 @@ export function createWebRtcTransport(deps = {}) {
         pc.onconnectionstatechange = null
         try { pc.close() } catch { /* already closed */ }
       }
+      // Drop the ended handlers before stopping the tracks so an intentional
+      // teardown is not reported as a lost camera.
+      localStream?.getTracks?.().forEach((track) => { track.onended = null })
       stopTracks(localStream)
       localStream = null
       pc = null

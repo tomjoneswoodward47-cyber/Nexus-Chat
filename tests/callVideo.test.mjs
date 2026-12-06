@@ -4,7 +4,10 @@ import { readFileSync } from 'node:fs'
 import {
   DEFAULT_QUALITY,
   buildMediaConstraints,
+  buildRelaxedVideoConstraints,
   buildVideoConstraints,
+  classifyMediaError,
+  describeMediaError,
   qualityEncodingParams,
   selectQuality,
   stepTier,
@@ -653,4 +656,87 @@ test('a video call shows its camera surfaces and controls from the outgoing ring
   // The local self-view is mirrored to match the front-camera default.
   assert.ok(overlay.includes('mirrored'))
 })
+
+// ------------------------------------------------------- camera error handling
+
+test('capture failures are classified and described per call kind', () => {
+  assert.equal(classifyMediaError({ name: 'NotAllowedError' }), 'denied')
+  assert.equal(classifyMediaError({ name: 'PermissionDeniedError' }), 'denied')
+  assert.equal(classifyMediaError({ name: 'NotFoundError' }), 'not-found')
+  assert.equal(classifyMediaError({ name: 'NotReadableError' }), 'in-use')
+  assert.equal(classifyMediaError({ name: 'OverconstrainedError' }), 'overconstrained')
+  assert.equal(classifyMediaError({ name: 'SecurityError' }), 'insecure')
+  assert.equal(classifyMediaError({ name: 'SomethingElse' }), 'failed')
+  assert.equal(classifyMediaError(null), 'failed')
+
+  // The guidance names the camera for a video call and the microphone otherwise.
+  assert.match(describeMediaError({ name: 'NotAllowedError' }, 'video'), /Camera and microphone/)
+  assert.match(describeMediaError({ name: 'NotAllowedError' }, 'voice'), /^Microphone/)
+  assert.match(describeMediaError({ name: 'NotFoundError' }, 'video'), /No camera/)
+  assert.match(describeMediaError({ name: 'NotReadableError' }, 'video'), /already in use/)
+  assert.match(describeMediaError({ name: 'OverconstrainedError' }, 'video'), /does not support/)
+  assert.match(describeMediaError({}, 'video'), /could not be started/)
+})
+
+test('the relaxed camera request keeps the preferred lens but drops the strict mode', () => {
+  assert.deepEqual(buildRelaxedVideoConstraints(), { facingMode: 'user' })
+  assert.deepEqual(buildRelaxedVideoConstraints({ facingMode: 'environment' }), { facingMode: 'environment' })
+})
+
+test('a camera that rejects the tier falls back to a relaxed capture', async () => {
+  const { factory } = makePeerConnectionFactory()
+  const calls = []
+  const getUserMedia = async (constraints) => {
+    calls.push(constraints)
+    // Reject the tiered request (it carries width/height); accept the relaxed one.
+    if (constraints.video && constraints.video.width) {
+      const error = new Error('Constraints could not be satisfied')
+      error.name = 'OverconstrainedError'
+      throw error
+    }
+    const tracks = [fakeTrack('audio')]
+    if (constraints.video) tracks.push(fakeTrack('video'))
+    return fakeStream(tracks)
+  }
+  const transport = createWebRtcTransport({ createPeerConnection: factory, getUserMedia, kind: 'video' })
+  await transport.start()
+
+  assert.equal(transport.getKind(), 'video')
+  assert.equal(calls.length, 2)
+  assert.equal(calls[0].video.width.ideal, 640)
+  assert.deepEqual(calls[1].video, { facingMode: 'user' })
+})
+
+test('a denied camera is not retried and surfaces at once', async () => {
+  const { factory } = makePeerConnectionFactory()
+  const calls = []
+  const getUserMedia = async (constraints) => {
+    calls.push(constraints)
+    const error = new Error('Permission denied')
+    error.name = 'NotAllowedError'
+    throw error
+  }
+  const transport = createWebRtcTransport({ createPeerConnection: factory, getUserMedia, kind: 'video' })
+  await assert.rejects(() => transport.start(), (error) => error.name === 'NotAllowedError')
+  // Denial cannot be fixed by looser constraints, so the request is made once.
+  assert.equal(calls.length, 1)
+})
+
+test('a local camera track that ends mid-call is reported to the provider', async () => {
+  const { factory } = makePeerConnectionFactory()
+  const ended = []
+  const transport = createWebRtcTransport({
+    createPeerConnection: factory,
+    getUserMedia: makeGetUserMedia(),
+    kind: 'video',
+    events: { localended: (kind) => ended.push(kind) },
+  })
+  await transport.start()
+
+  const videoTrack = transport.getLocalStream().getVideoTracks()[0]
+  assert.equal(typeof videoTrack.onended, 'function')
+  videoTrack.onended()
+  assert.deepEqual(ended, ['video'])
+})
+
 

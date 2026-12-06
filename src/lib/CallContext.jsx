@@ -12,7 +12,7 @@ import {
   matchesCall,
   normalizeCallKind,
 } from './callSignaling'
-import { DEFAULT_QUALITY, selectQuality } from './callMedia'
+import { DEFAULT_QUALITY, describeMediaError, selectQuality } from './callMedia'
 import {
   CALL_ENGINES,
   engineSucceeded,
@@ -46,10 +46,11 @@ const RECONNECT_GIVE_UP_MS = 15000
 const ENGINE_PREFERENCE = import.meta.env?.VITE_CALL_ENGINE || ''
 
 
-function deniedMessage(kind) {
-  return kind === CALL_KINDS.VIDEO
-    ? 'Camera and microphone access are required for a video call'
-    : 'Microphone access is required to take the call'
+// Turns a failed capture into the specific guidance the user needs: allow
+// access, connect a camera, or close the app that is holding it. The wording
+// lives in callMedia so the transport, the provider and the tests agree.
+function deniedMessage(error, kind) {
+  return describeMediaError(error, kind)
 }
 
 function subscribeChannel(channel) {
@@ -371,6 +372,16 @@ export function CallProvider({ children }) {
     if (stream.getVideoTracks?.().length) setRemoteStream(stream)
   }, [applyAudioRoute, patchCall])
 
+  // A local camera track can end mid-call without the call itself dropping: the
+  // camera is unplugged, reclaimed by the OS, or its permission is revoked. The
+  // transport reports the `ended` track, so the preview is turned off with an
+  // explanation instead of freezing on a picture that is no longer being sent.
+  const handleLocalEnded = useCallback((trackKind) => {
+    const current = callRef.current
+    if (!current || current.state === 'ended' || trackKind !== 'video') return
+    patchCall({ localVideo: false, error: 'Your camera stopped working. Video has been turned off.' })
+  }, [patchCall])
+
   // Picks the engine (in-app WebRTC, or the native plugin when the in-app stack
   // is unsupported or has failed twice) and builds the transport. Reused for the
   // whole call so an upgrade never replaces the session.
@@ -387,6 +398,7 @@ export function CallProvider({ children }) {
       stream: (stream, trackKind) => handleRemoteStream(stream, trackKind),
       state: (state) => handleConnectionState(state),
       local: (stream) => setLocalStream(stream),
+      localended: (trackKind) => handleLocalEnded(trackKind),
     }
     const transport = engine === CALL_ENGINES.NATIVE && nativeAvailable
       ? createNativeTransport({ bridge: nativeCallBridge(), kind, events })
@@ -406,7 +418,7 @@ export function CallProvider({ children }) {
     }
     patchCall({ engine: transport.engine })
     return transport
-  }, [applyAudioRoute, handleConnectionState, handleRemoteStream, patchCall, sendCall])
+  }, [applyAudioRoute, handleConnectionState, handleLocalEnded, handleRemoteStream, patchCall, sendCall])
 
   const noteTransportFailure = useCallback(() => {
     const next = nextEngineAfterFailure({
@@ -515,9 +527,9 @@ export function CallProvider({ children }) {
       const transport = await ensureTransport(callId, kind)
       const offer = await transport.createOffer()
       await sendCall(CALL_EVENTS.OFFER, { callId, sdp: offer, kind: transport.getKind() })
-    } catch {
+    } catch (error) {
       noteTransportFailure()
-      endCallInternal({ error: deniedMessage(kind) })
+      endCallInternal({ error: deniedMessage(error, kind) })
     }
   }, [endCallInternal, ensureTransport, noteTransportFailure, sendCall])
 
@@ -597,10 +609,10 @@ export function CallProvider({ children }) {
       const transport = await ensureTransport(id, kind)
       if (callRef.current?.id !== id || callRef.current.state === 'ended') return
       setLocalStream(transport.getLocalStream())
-    } catch {
+    } catch (error) {
       noteTransportFailure()
       // The contact was never rung, so there is no one to notify.
-      endCallInternal({ error: deniedMessage(kind) }, false)
+      endCallInternal({ error: deniedMessage(error, kind) }, false)
       return
     }
 
@@ -731,10 +743,10 @@ export function CallProvider({ children }) {
     try {
       const transport = await ensureTransport(current.id, current.kind)
       setLocalStream(transport.getLocalStream())
-    } catch {
+    } catch (error) {
       noteTransportFailure()
       sendInbox(current.peerId, CALL_EVENTS.DECLINE, { callId: current.id })
-      endCallInternal({ error: deniedMessage(current.kind) })
+      endCallInternal({ error: deniedMessage(error, current.kind) })
       return
     }
     patchCall({ localVideo: current.kind === CALL_KINDS.VIDEO })
@@ -776,8 +788,8 @@ export function CallProvider({ children }) {
     let offer = null
     try {
       offer = await transport.enableVideo()
-    } catch {
-      patchCall({ error: 'Camera access is required to turn on video' })
+    } catch (error) {
+      patchCall({ error: describeMediaError(error, CALL_KINDS.VIDEO) })
       return
     }
     setLocalStream(transport.getLocalStream())

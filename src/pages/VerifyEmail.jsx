@@ -150,6 +150,24 @@ export default function VerifyEmail() {
             {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
             {message && <p role="status" className="text-sm text-primary">{message}</p>}
 
+            {(verifying || resending) && (
+              <div
+                role="status"
+                aria-live="polite"
+                aria-label={verifying ? 'Verifying your code' : 'Sending a new code'}
+                className="flex items-center gap-3"
+              >
+                <span className="nx-loading-dots" aria-hidden="true">
+                  <span className="nx-dot" />
+                  <span className="nx-dot" />
+                  <span className="nx-dot" />
+                </span>
+                <span className="text-sm text-muted-foreground">
+                  {verifying ? 'Verifying your code…' : 'Sending a new code…'}
+                </span>
+              </div>
+            )}
+
             <ChatButton
               type="submit"
               disabled={verifying || code.length !== 4}

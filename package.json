@@ -51,6 +51,8 @@
     "test:downloads": "node --test tests/appDownloads.test.mjs",
     "turn:credentials": "node scripts/fetch-turn-credentials.js",
     "audit:responsive": "node scripts/responsive-audit.mjs",
+    "preview:email": "node scripts/email-preview.mjs",
+    "preview:email:verify": "node scripts/email-preview.mjs --verify",
     "e2e:feed": "node scripts/feed-interactions-e2e.mjs",
     "test:perf": "node --test tests/syncPerformance.test.mjs",
     "perf:audit": "node scripts/perf-audit.mjs",

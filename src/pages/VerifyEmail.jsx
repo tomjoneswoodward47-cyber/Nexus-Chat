@@ -87,6 +87,10 @@ export default function VerifyEmail() {
   }
 
   const handleResend = async () => {
+    // Ignore taps while a request is in flight or the cooldown is active so a
+    // double click cannot fire two sends in the same second (the server would
+    // reject the second with a 429).
+    if (resending || resendCooldown > 0) return
     setError('')
     setResending(true)
     try {
@@ -94,6 +98,16 @@ export default function VerifyEmail() {
       setResendCooldown(60)
       setMessage('A new verification code has been sent.')
     } catch (resendError) {
+      // A rate-limit reply is not a dead button: surface the server's cooldown
+      // so the user sees "wait", instead of an unexplained error that invites
+      // more taps (each of which keeps hitting the limit).
+      if (resendError?.code === 'rate_limited') {
+        setMessage('')
+        setError(resendError.message || 'Please wait a minute before requesting another code.')
+        const retryAfter = Number(resendError.retryAfterSeconds)
+        setResendCooldown(Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : 60)
+        return
+      }
       setError(resendError.message || 'Could not resend the verification code.')
     } finally {
       setResending(false)

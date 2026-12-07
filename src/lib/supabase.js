@@ -34,6 +34,9 @@ function throwEmailCodeError(body, fallback) {
   const error = new Error(body?.error || fallback)
   if (body?.verificationPending) error.verificationPending = true
   if (body?.code) error.code = body.code
+  // A rate-limit reply carries the server's cooldown so the UI can count down
+  // instead of guessing or leaving the button looking broken.
+  if (Number.isFinite(body?.retryAfterSeconds)) error.retryAfterSeconds = Number(body.retryAfterSeconds)
   throw error
 }
 

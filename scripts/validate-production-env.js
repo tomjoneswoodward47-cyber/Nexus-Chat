@@ -12,6 +12,18 @@ const REQUIRED_GROUPS = [
   ['VITE_SUPABASE_ANON_KEY', 'SUPABASE_ANON_KEY', 'VITE_SUPABASE_PUBLISHABLE_KEY'],
 ]
 const RECOMMENDED_KEYS = ['SUPABASE_SERVICE_ROLE_KEY', 'RESEND_API_KEY', 'RESEND_FROM', 'OTP_HASH_SECRET']
+// The email-code endpoint (sign-up, recovery, sign-in, resend) fails closed when
+// any of these groups is unsatisfied, so a deploy missing one ships a broken OTP
+// send path — the resend button reports success but nothing is sent. Each group
+// is satisfied by ANY of its keys because that mirrors the runtime guard:
+// resolveOtpHashSecret accepts OTP_HASH_SECRET or ADMIN_SESSION_SECRET, and the
+// handler rejects the request only when both are absent. Enforced only for the
+// supabase provider in a strict deploy; the public keys alone still build.
+const OTP_REQUIRED_GROUPS = [
+  ['SUPABASE_SERVICE_ROLE_KEY'],
+  ['RESEND_API_KEY'],
+  ['OTP_HASH_SECRET', 'ADMIN_SESSION_SECRET'],
+]
 const APPWRITE_SERVER_KEYS = [
   'APPWRITE_ENDPOINT',
   'APPWRITE_PROJECT_ID',
@@ -26,6 +38,36 @@ const R2_SERVER_KEYS = [
   'R2_SECRET_ACCESS_KEY',
   'R2_BUCKET_NAME',
 ]
+
+// Incoming-call notifications. The browser reaches the realtime server through
+// VITE_REALTIME_URL; the server mints Centrifugo tokens with
+// CENTRIFUGO_TOKEN_HMAC_SECRET and pushes iOS/Android alerts with the APNs and
+// FCM credentials. Each provider is optional - the call-push dispatcher degrades
+// to "queued" when one is absent - so a partial provider group is a warning, not
+// a hard failure. A present-but-malformed value is reported so it never reaches
+// runtime as a silent no-op.
+const CALLING_PUBLIC_KEYS = ['VITE_REALTIME_URL']
+const APNS_SERVER_KEYS = ['APNS_TEAM_ID', 'APNS_KEY_ID', 'APNS_PRIVATE_KEY', 'APNS_TOPIC']
+const FCM_SERVER_KEYS = ['FCM_PROJECT_ID', 'FCM_CLIENT_EMAIL', 'FCM_PRIVATE_KEY']
+
+// Byte length of a secret stored as hex or base64 (falls back to raw length).
+function decodedByteLength(value) {
+  const text = String(value || '').trim()
+  if (!text) return 0
+  if (/^[0-9a-fA-F]+$/.test(text) && text.length % 2 === 0 && text.length >= 32) return text.length / 2
+  if (/^[A-Za-z0-9+/]+={0,2}$/.test(text) && text.length % 4 === 0) return Buffer.from(text, 'base64').length
+  return text.length
+}
+
+// A PEM private key, allowing an escaped-newline form (`\n`) from a single-line
+// env value.
+function looksLikePrivateKey(value) {
+  return /-----BEGIN (?:RSA |EC )?PRIVATE KEY-----/.test(String(value || '').replace(/\\n/g, '\n'))
+}
+
+function isRealtimeUrl(value) {
+  return /^wss?:\/\/\S+$/i.test(String(value || '').trim())
+}
 
 const PLACEHOLDER_HINTS = [
   'your_',
@@ -182,8 +224,45 @@ async function main() {
     configErrors.push('VITE_SUPABASE_ANON_KEY must not reuse the service-role key')
   }
 
+  // Incoming-call notifications: validate format/strength of the realtime URL
+  // and the APNs/FCM credentials so a typo cannot silently disable ringing.
+  for (const key of CALLING_PUBLIC_KEYS) {
+    const value = getEnvValue(key)
+    if (!isPlaceholder(value) && !isRealtimeUrl(value)) {
+      configWarnings.push(`${key} must be a ws:// or wss:// URL (got ${value})`)
+    }
+  }
+  const centrifugeSecret = getEnvValue('CENTRIFUGO_TOKEN_HMAC_SECRET')
+  if (!isPlaceholder(centrifugeSecret) && decodedByteLength(centrifugeSecret) < 32) {
+    configWarnings.push('CENTRIFUGO_TOKEN_HMAC_SECRET is shorter than 32 bytes; generate one with randomBytes(48).')
+  }
+  const apnsPresent = APNS_SERVER_KEYS.filter((key) => !isPlaceholder(getEnvValue(key)))
+  if (apnsPresent.length && apnsPresent.length !== APNS_SERVER_KEYS.length) {
+    const missing = APNS_SERVER_KEYS.filter((key) => !apnsPresent.includes(key))
+    configWarnings.push(`APNs is partially configured; set all of ${APNS_SERVER_KEYS.join(', ')} or none. Missing: ${missing.join(', ')}. iOS calls fall back to push-queued.`)
+  } else if (apnsPresent.length === APNS_SERVER_KEYS.length) {
+    if (getEnvValue('APNS_TEAM_ID').trim().length !== 10 || getEnvValue('APNS_KEY_ID').trim().length !== 10) {
+      configWarnings.push('APNS_TEAM_ID and APNS_KEY_ID must each be 10 characters.')
+    }
+    if (!looksLikePrivateKey(getEnvValue('APNS_PRIVATE_KEY'))) {
+      configWarnings.push('APNS_PRIVATE_KEY does not look like a PEM key (expected "-----BEGIN PRIVATE KEY-----").')
+    }
+  }
+  const fcmPresent = FCM_SERVER_KEYS.filter((key) => !isPlaceholder(getEnvValue(key)))
+  if (fcmPresent.length && fcmPresent.length !== FCM_SERVER_KEYS.length) {
+    const missing = FCM_SERVER_KEYS.filter((key) => !fcmPresent.includes(key))
+    configWarnings.push(`FCM is partially configured; set all of ${FCM_SERVER_KEYS.join(', ')} or none. Missing: ${missing.join(', ')}. Android calls fall back to push-queued.`)
+  } else if (fcmPresent.length === FCM_SERVER_KEYS.length) {
+    if (!/gserviceaccount\.com$/i.test(getEnvValue('FCM_CLIENT_EMAIL').trim())) {
+      configWarnings.push('FCM_CLIENT_EMAIL must be a service-account address (*.gserviceaccount.com).')
+    }
+    if (!looksLikePrivateKey(getEnvValue('FCM_PRIVATE_KEY'))) {
+      configWarnings.push('FCM_PRIVATE_KEY does not look like a PEM key (expected "-----BEGIN PRIVATE KEY-----").')
+    }
+  }
+
   if (configWarnings.length) {
-    console.warn(`[env:validate] Supabase configuration warnings: ${configWarnings.join('; ')}`)
+    console.warn(`[env:validate] Configuration warnings: ${configWarnings.join('; ')}`)
   }
   if (configErrors.length && isStrictDeploy) {
     console.error('[env:validate] Inconsistent Supabase configuration before deploy:')
@@ -192,6 +271,17 @@ async function main() {
   }
   if (configErrors.length) {
     console.warn(`[env:validate] Supabase configuration problems (not blocking a local build): ${configErrors.join('; ')}`)
+  }
+
+  if (isStrictDeploy && provider === 'supabase') {
+    const missingOtp = OTP_REQUIRED_GROUPS
+      .filter((keys) => !keys.some((key) => !isPlaceholder(getEnvValue(key))))
+      .map((keys) => keys.join(' or '))
+    if (missingOtp.length) {
+      console.error('[env:validate] Email verification (OTP) is not configured; sign-up, recovery and resend codes would fail closed at runtime:')
+      for (const group of missingOtp) console.error(` - ${group}`)
+      process.exit(1)
+    }
   }
 
   if (isStrictDeploy && missing.length) {

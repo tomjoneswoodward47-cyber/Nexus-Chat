@@ -11,6 +11,12 @@ interface ImportMetaEnv {
   readonly VITE_SUPABASE_PUBLISHABLE_KEY: string;
   /** Supabase project ref; derived from `VITE_SUPABASE_URL` when not set. */
   readonly VITE_SUPABASE_PROJECT_ID: string;
+  /**
+   * Base WebSocket URL of the self-hosted realtime (Centrifugo) server, e.g.
+   * `wss://rt.example.com/connection/websocket`. Empty keeps the opt-in realtime
+   * transport inert, leaving Supabase Realtime signalling as the only path.
+   */
+  readonly VITE_REALTIME_URL: string;
   readonly [key: string]: string | undefined;
 }
 

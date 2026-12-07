@@ -31,6 +31,37 @@ import {
   writeCallSpeakerPreference,
 } from './callAudioRoute'
 import { CallContext } from './callContextState'
+import { CALL_TRACE, createCallTraceStore, detectPlatform, outcomeFromError, refHash } from './callTrace'
+import { startCallTraceSync } from './callTraceSync'
+import { dispatchCallNotification, startCallPush } from './callPush'
+import { isRealtimeClientConfigured, startRealtimeInbox } from './realtimeClient'
+
+// One durable trace buffer for the whole app session. Kept at module scope so a
+// call's timeline survives re-renders and the background outbox can drain it
+// regardless of which component is mounted. Every helper below is best-effort:
+// tracing diagnostics must never be able to break a call.
+const callTraceStore = createCallTraceStore()
+
+function traceStart(meta) {
+  try { return callTraceStore.startSession(meta) } catch { return null }
+}
+function traceEvent(callId, type, data) {
+  if (!callId) return
+  try { callTraceStore.record(callId, type, data) } catch { /* tracing is best-effort */ }
+}
+function traceMeta(callId, patch) {
+  if (!callId) return
+  try { callTraceStore.setMeta(callId, patch) } catch { /* tracing is best-effort */ }
+}
+// Seals a session exactly once; a second end (e.g. a reconnect give-up racing a
+// remote hangup) must not append a duplicate ENDED event.
+function traceEnd(callId, options) {
+  if (!callId) return
+  try {
+    const session = callTraceStore.getSession(callId)
+    if (session && !session.endedAt) callTraceStore.endSession(callId, options)
+  } catch { /* tracing is best-effort */ }
+}
 
 const RING_TIMEOUT_MS = 45000
 const ENDED_DISMISS_MS = 2500
@@ -146,6 +177,15 @@ export function CallProvider({ children }) {
   const videoSupported = useMemo(() => isWebRtcSupported() || isNativeCallAvailable(), [])
   const speakerphoneSupported = useMemo(() => isCallAudioRouteAvailable(), [])
 
+  // Drains the durable call-trace buffer to the backend whenever connectivity
+  // allows, plus on reconnect/foreground. Runs for the app's whole lifetime so a
+  // call recorded while backgrounded or offline still reaches the server once
+  // the device comes back, with nothing lost in between.
+  useEffect(() => {
+    const stop = startCallTraceSync(callTraceStore, { getUserId: () => userIdRef.current })
+    return stop
+  }, [])
+
   const setCallState = useCallback((next) => {
     callRef.current = next
     setCall(next)
@@ -189,6 +229,7 @@ export function CallProvider({ children }) {
     writeCallSpeakerPreference(speakerphone)
     appliedRouteRef.current = speakerphone
     patchCall({ speakerphone, audioOutput: output })
+    traceEvent(current.id, CALL_TRACE.SPEAKER, { speakerphone })
   }, [patchCall])
 
   const clearRemoteMedia = useCallback(() => {
@@ -237,6 +278,10 @@ export function CallProvider({ children }) {
     const current = callRef.current
     if (!current) return
     if (notify) sendInbox(current.peerId, CALL_EVENTS.HANGUP, { callId: current.id })
+    // Record the ending outcome before the UI state is torn down. The error text
+    // is the same one the user sees, mapped to a stable machine-readable result.
+    const endingError = patch.error !== undefined ? patch.error : current.error
+    traceEnd(current.id, { outcome: outcomeFromError(endingError) })
     cleanupMedia()
     setCallState({ ...current, state: 'ended', reconnecting: false, ...patch })
     if (typeof window !== 'undefined') {
@@ -267,10 +312,12 @@ export function CallProvider({ children }) {
       if (!active || active.state !== 'connected' || !transport) return
       if (active.kind !== CALL_KINDS.VIDEO) return
       const metrics = await transport.collectMetrics()
+      traceEvent(active.id, CALL_TRACE.QUALITY, { ...metrics, tier: active.quality })
       const next = selectQuality(active.quality, metrics)
       if (next !== active.quality) {
         transport.applyQuality(next)
         patchCall({ quality: next })
+        traceEvent(active.id, CALL_TRACE.QUALITY_ADAPTED, { from: active.quality, to: next })
       }
     }, QUALITY_INTERVAL_MS)
   }, [patchCall])
@@ -282,6 +329,7 @@ export function CallProvider({ children }) {
     const transport = transportRef.current
     if (!current || !transport || current.state === 'ended') return
     patchCall({ reconnecting: true })
+    traceEvent(current.id, CALL_TRACE.ICE_RESTART)
     let offer = null
     try {
       offer = await transport.createOffer({ iceRestart: true })
@@ -311,6 +359,7 @@ export function CallProvider({ children }) {
     const startedAt = current.startedAt || Date.now()
     callRef.current = { ...current, state: 'connected', error: '', reconnecting: false, startedAt, duration: 0 }
     setCall(callRef.current)
+    traceEvent(current.id, CALL_TRACE.CONNECTED, { engine: callRef.current.engine || null })
     engineFailuresRef.current = engineSucceeded().failures
     startQualityLoop()
     if (typeof window === 'undefined') return
@@ -336,6 +385,7 @@ export function CallProvider({ children }) {
     }
     if (state === 'disconnected') {
       patchCall({ reconnecting: true })
+      traceEvent(current.id, CALL_TRACE.INTERRUPTED, { state })
       if (typeof window === 'undefined') return
       window.clearTimeout(reconnectTimerRef.current)
       reconnectTimerRef.current = window.setTimeout(() => { restartIce() }, RECONNECT_GRACE_MS)
@@ -350,10 +400,12 @@ export function CallProvider({ children }) {
     if (trackKind === 'video') {
       if (stream) setRemoteStream(stream)
       patchCall({ remoteVideo: true })
+      traceEvent(callRef.current?.id, CALL_TRACE.REMOTE_VIDEO, { active: Boolean(stream) })
       return
     }
     if (!stream) return
     const activeCall = callRef.current
+    traceEvent(activeCall?.id, CALL_TRACE.REMOTE_AUDIO)
     // Re-assert the chosen route as remote audio starts: the platform finalises
     // its audio session here and can reset the route applied at call setup.
     if (activeCall && activeCall.state !== 'ended') {
@@ -380,6 +432,7 @@ export function CallProvider({ children }) {
     const current = callRef.current
     if (!current || current.state === 'ended' || trackKind !== 'video') return
     patchCall({ localVideo: false, error: 'Your camera stopped working. Video has been turned off.' })
+    traceEvent(current.id, CALL_TRACE.LOCAL_TRACK_ENDED, { trackKind })
   }, [patchCall])
 
   // Picks the engine (in-app WebRTC, or the native plugin when the in-app stack
@@ -417,6 +470,7 @@ export function CallProvider({ children }) {
       }
     }
     patchCall({ engine: transport.engine })
+    traceMeta(callId, { engine: transport.engine })
     return transport
   }, [applyAudioRoute, handleConnectionState, handleLocalEnded, handleRemoteStream, patchCall, sendCall])
 
@@ -427,6 +481,10 @@ export function CallProvider({ children }) {
       nativeAvailable: isNativeCallAvailable(),
     })
     engineFailuresRef.current = next.failures
+    traceEvent(callRef.current?.id, CALL_TRACE.ENGINE_FAILURE, {
+      engine: transportRef.current?.engine || CALL_ENGINES.WEBRTC,
+      failures: next.failures,
+    })
     return next
   }, [])
 
@@ -446,17 +504,21 @@ export function CallProvider({ children }) {
     const current = callRef.current
     if (!current || !matchesCall(payload, current)) return
     const remoteKind = normalizeCallKind(payload.kind || current.kind)
+    traceEvent(current.id, CALL_TRACE.OFFER_RECEIVED, { kind: remoteKind })
     try {
       const transport = await ensureTransport(current.id, remoteKind)
       if (remoteKind === CALL_KINDS.VIDEO && transport.getKind() !== CALL_KINDS.VIDEO) {
         await transport.ensureVideoTrack()
         setLocalStream(transport.getLocalStream())
         patchCall({ kind: CALL_KINDS.VIDEO, localVideo: true })
+        traceMeta(current.id, { kind: CALL_KINDS.VIDEO })
+        traceEvent(current.id, CALL_TRACE.VIDEO_STARTED, { reason: 'remote_offer' })
       }
       const answer = await transport.handleRemoteOffer(payload.sdp)
       remoteSetRef.current = true
       await flushIce()
       await sendCall(CALL_EVENTS.ANSWER, { callId: current.id, sdp: answer, kind: transport.getKind() })
+      traceEvent(current.id, CALL_TRACE.ANSWER_SENT, { kind: transport.getKind() })
     } catch {
       noteTransportFailure()
       endCallInternal({ error: 'The call could not be answered' })
@@ -473,6 +535,7 @@ export function CallProvider({ children }) {
       await transport.handleRemoteAnswer(payload.sdp)
       remoteSetRef.current = true
       await flushIce()
+      traceEvent(current.id, CALL_TRACE.ANSWER_RECEIVED)
     } catch {
       noteTransportFailure()
       endCallInternal({ error: 'The call could not be established' })
@@ -499,6 +562,10 @@ export function CallProvider({ children }) {
       remoteVideo: typeof payload.video === 'boolean' ? payload.video : current.remoteVideo,
       kind: payload.kind === CALL_KINDS.VIDEO ? CALL_KINDS.VIDEO : current.kind,
     })
+    traceEvent(current.id, CALL_TRACE.MUTE, { muted: Boolean(payload.muted), remote: true })
+    if (typeof payload.video === 'boolean') {
+      traceEvent(current.id, CALL_TRACE.CAMERA, { localVideo: payload.video, remote: true })
+    }
   }, [patchCall])
 
   const bindCallChannel = useCallback((channel) => {
@@ -527,6 +594,7 @@ export function CallProvider({ children }) {
       const transport = await ensureTransport(callId, kind)
       const offer = await transport.createOffer()
       await sendCall(CALL_EVENTS.OFFER, { callId, sdp: offer, kind: transport.getKind() })
+      traceEvent(callId, CALL_TRACE.OFFER_SENT, { kind: transport.getKind(), engine: transport.engine })
     } catch (error) {
       noteTransportFailure()
       endCallInternal({ error: deniedMessage(error, kind) })
@@ -566,6 +634,16 @@ export function CallProvider({ children }) {
       startedAt: null,
       duration: 0,
     })
+    traceStart({
+      callId: id,
+      direction: 'outgoing',
+      kind,
+      peerRef: refHash(peerId),
+      chatIdRef: refHash(target.chatId),
+      engine: CALL_ENGINES.WEBRTC,
+      platform: detectPlatform(),
+    })
+    traceEvent(id, CALL_TRACE.INITIATED, { kind })
     primeAudio()
 
     if (speakerphoneSupported) {
@@ -631,6 +709,19 @@ export function CallProvider({ children }) {
       return
     }
 
+    // Wake the callee's devices with APNs/FCM so a backgrounded, suspended or
+    // terminated app can still ring. Best-effort: the Realtime inbox ring above
+    // is the primary path, so a failed push must never abort the call.
+    dispatchCallNotification({
+      getAccessToken: async () => (await supabase?.auth.getSession())?.data?.session?.access_token,
+      userId: peerId,
+      callId: id,
+      chatId: target.chatId,
+      kind,
+      fromName: user?.fullName || user?.firstName || user?.email,
+      fromAvatar: user?.avatarUrl,
+    }).catch(() => {})
+
     if (typeof window !== 'undefined') {
       ringTimerRef.current = window.setTimeout(() => {
         if (callRef.current?.id === id && callRef.current.state === 'ringing') endCallInternal({ error: 'No answer' })
@@ -643,6 +734,19 @@ export function CallProvider({ children }) {
   const handleRing = useCallback(async (payload) => {
     if (!payload?.callId || !payload.fromUserId) return
     if (callRef.current) {
+      // Observed incoming call rejected because we were already on one. Recorded
+      // as its own short session so the caller's attempt is not invisible.
+      const busyKind = normalizeCallKind(payload.kind)
+      traceStart({
+        callId: String(payload.callId),
+        direction: 'incoming',
+        kind: busyKind,
+        peerRef: refHash(payload.fromUserId),
+        chatIdRef: refHash(payload.chatId),
+        platform: detectPlatform(),
+      })
+      traceEvent(payload.callId, CALL_TRACE.RECEIVED, { kind: busyKind })
+      traceEnd(String(payload.callId), { outcome: 'busy' })
       sendInbox(payload.fromUserId, CALL_EVENTS.BUSY, { callId: payload.callId })
       return
     }
@@ -676,6 +780,16 @@ export function CallProvider({ children }) {
       startedAt: null,
       duration: 0,
     })
+    traceStart({
+      callId: String(payload.callId),
+      direction: 'incoming',
+      kind,
+      peerRef: refHash(payload.fromUserId),
+      chatIdRef: refHash(payload.chatId),
+      engine: CALL_ENGINES.WEBRTC,
+      platform: detectPlatform(),
+    })
+    traceEvent(payload.callId, CALL_TRACE.RECEIVED, { kind })
     if (typeof window !== 'undefined') {
       ringTimerRef.current = window.setTimeout(() => {
         if (callRef.current?.id === payload.callId && callRef.current.state === 'ringing') {
@@ -691,6 +805,7 @@ export function CallProvider({ children }) {
     if (typeof window !== 'undefined') window.clearTimeout(ringTimerRef.current)
     ringTimerRef.current = null
     patchCall({ state: 'connecting', error: '' })
+    traceEvent(current.id, CALL_TRACE.READY)
     await startOffer(current.id, current.kind)
   }, [patchCall, startOffer])
 
@@ -731,6 +846,55 @@ export function CallProvider({ children }) {
     }
   }, [userId, handleRing, handleReady, handleDecline, handleBusy, handleHangup, cleanupMedia, setCallState])
 
+  // Native push fallback: register this device so a caller can ring it, and
+  // route a pushed incoming call - including one that launched the app from a
+  // cold start - into the same handler the Realtime inbox uses. Inert on the web.
+  useEffect(() => {
+    if (!supabase || !userId) return undefined
+    let stop = () => {}
+    let active = true
+    startCallPush({
+      client: supabase,
+      getUserId: () => userIdRef.current,
+      onCall: (call) => { handleRing(call) },
+    }).then((fn) => {
+      if (active) stop = fn
+      else fn()
+    })
+    return () => {
+      active = false
+      stop()
+    }
+  }, [userId, handleRing])
+
+  // Opt-in Centrifugo transport: when VITE_REALTIME_URL is configured, also join
+  // the user's call inbox so a wake-up reaches this device even when the browser
+  // tab is backgrounded. Inert (no connection) when the URL is unset, so the
+  // default Supabase Realtime inbox above is the only path in that case.
+  useEffect(() => {
+    if (!userId || !isRealtimeClientConfigured()) return undefined
+    let active = true
+    let handle = null
+    startRealtimeInbox({
+      getAccessToken: async () => (await supabase?.auth.getSession())?.data?.session?.access_token,
+      userId,
+      handlers: {
+        [CALL_EVENTS.RING]: handleRing,
+        [CALL_EVENTS.READY]: handleReady,
+        [CALL_EVENTS.DECLINE]: handleDecline,
+        [CALL_EVENTS.BUSY]: handleBusy,
+        [CALL_EVENTS.HANGUP]: handleHangup,
+      },
+    }).then((result) => {
+      if (active) handle = result
+      else result?.stop?.()
+    }).catch(() => { /* the realtime transport is best-effort */ })
+    return () => {
+      active = false
+      handle?.stop?.()
+    }
+  }, [userId, handleRing, handleReady, handleDecline, handleBusy, handleHangup])
+
   // ---- Public API ----
 
   const acceptCall = useCallback(async () => {
@@ -739,6 +903,7 @@ export function CallProvider({ children }) {
     if (typeof window !== 'undefined') window.clearTimeout(ringTimerRef.current)
     ringTimerRef.current = null
     patchCall({ state: 'connecting', error: '' })
+    traceEvent(current.id, CALL_TRACE.ACCEPTED)
     primeAudio()
     try {
       const transport = await ensureTransport(current.id, current.kind)
@@ -755,7 +920,10 @@ export function CallProvider({ children }) {
 
   const declineCall = useCallback(() => {
     const current = callRef.current
-    if (current) sendInbox(current.peerId, CALL_EVENTS.DECLINE, { callId: current.id })
+    if (current) {
+      sendInbox(current.peerId, CALL_EVENTS.DECLINE, { callId: current.id })
+      traceEnd(current.id, { outcome: 'declined' })
+    }
     cleanupMedia()
     setCallState(null)
   }, [cleanupMedia, setCallState])
@@ -771,6 +939,7 @@ export function CallProvider({ children }) {
     const muted = !current.muted
     transport.setMuted(muted)
     patchCall({ muted })
+    traceEvent(current.id, CALL_TRACE.MUTE, { muted })
     sendCall(CALL_EVENTS.MEDIA, buildMediaPayload({
       callId: current.id,
       kind: current.kind,
@@ -794,6 +963,8 @@ export function CallProvider({ children }) {
     }
     setLocalStream(transport.getLocalStream())
     patchCall({ kind: CALL_KINDS.VIDEO, localVideo: true })
+    traceMeta(current.id, { kind: CALL_KINDS.VIDEO })
+    traceEvent(current.id, CALL_TRACE.VIDEO_STARTED, { reason: 'local' })
     if (offer) await sendCall(CALL_EVENTS.OFFER, { callId: current.id, sdp: offer, kind: CALL_KINDS.VIDEO })
     await sendCall(CALL_EVENTS.MEDIA, buildMediaPayload({
       callId: current.id,
@@ -814,6 +985,7 @@ export function CallProvider({ children }) {
     const localVideo = !current.localVideo
     transport.setVideoEnabled(localVideo)
     patchCall({ localVideo })
+    traceEvent(current.id, CALL_TRACE.CAMERA, { localVideo })
     sendCall(CALL_EVENTS.MEDIA, buildMediaPayload({
       callId: current.id,
       kind: current.kind,
@@ -829,6 +1001,7 @@ export function CallProvider({ children }) {
     try {
       await transport.switchCamera()
       patchCall({ error: '' })
+      traceEvent(current.id, CALL_TRACE.CAMERA_SWITCHED)
     } catch (error) {
       patchCall({ error: error?.message || 'The camera could not be switched.' })
     }

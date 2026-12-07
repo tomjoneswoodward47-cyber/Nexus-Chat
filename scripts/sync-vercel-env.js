@@ -58,6 +58,7 @@ const OPTIONAL_PUBLIC_KEYS = [
   'VITE_TURN_USERNAME',
   'VITE_TURN_CREDENTIAL',
   'VITE_R2_PUBLIC_BASE_URL',
+  'VITE_REALTIME_URL',
 ]
 
 // Cloudflare R2 credentials for the >2 MB presigned-upload path. These are
@@ -70,6 +71,14 @@ const R2_SERVER_KEYS = [
   'R2_BUCKET_NAME',
 ]
 
+// Server-only calling + notification secrets. Each provider group is synced
+// all-or-none so a partial configuration can never reach production; when a
+// group is absent its provider is simply left unconfigured and the call-push
+// dispatcher degrades to "queued" instead of failing.
+export const CENTRIFUGO_SECRET_KEY = 'CENTRIFUGO_TOKEN_HMAC_SECRET'
+export const APNS_SERVER_KEYS = ['APNS_TEAM_ID', 'APNS_KEY_ID', 'APNS_PRIVATE_KEY', 'APNS_TOPIC']
+export const FCM_SERVER_KEYS = ['FCM_PROJECT_ID', 'FCM_CLIENT_EMAIL', 'FCM_PRIVATE_KEY']
+
 const PUBLIC_KEYS = new Set([
   'VITE_SUPABASE_URL',
   'VITE_SUPABASE_ANON_KEY',
@@ -81,6 +90,7 @@ const PUBLIC_KEYS = new Set([
   'APPWRITE_ENDPOINT',
   'APPWRITE_PROJECT_ID',
   'RESEND_FROM',
+  'VITE_REALTIME_URL',
   ...OPTIONAL_PUBLIC_KEYS,
 ])
 
@@ -122,6 +132,33 @@ function invalidValue(value) {
   return !normalized || PLACEHOLDER_HINTS.some((hint) => normalized.includes(hint))
 }
 
+// Returns the present keys of a provider group as a value map, throwing when the
+// group is only partially configured so a half-set credential never ships.
+function collectGroup(config, keys, label) {
+  const present = keys.filter((key) => !invalidValue(config[key]))
+  if (present.length && present.length !== keys.length) {
+    const missing = keys.filter((key) => !present.includes(key))
+    throw new Error(`Incomplete ${label} configuration; set all of ${keys.join(', ')} or none. Missing: ${missing.join(', ')}`)
+  }
+  return Object.fromEntries(present.map((key) => [key, String(config[key])]))
+}
+
+// Server-only calling/notification secrets to sync, grouped all-or-none. APNS_ENV
+// is not part of a group (it has a "production" default) and rides along when
+// present.
+export function selectCallingEnv(config = {}) {
+  const centrifuge = invalidValue(config[CENTRIFUGO_SECRET_KEY])
+    ? {}
+    : { [CENTRIFUGO_SECRET_KEY]: String(config[CENTRIFUGO_SECRET_KEY]) }
+  const apnsEnv = invalidValue(config.APNS_ENV) ? {} : { APNS_ENV: String(config.APNS_ENV) }
+  return {
+    ...centrifuge,
+    ...collectGroup(config, APNS_SERVER_KEYS, 'Apple Push Notification (APNs)'),
+    ...collectGroup(config, FCM_SERVER_KEYS, 'Firebase Cloud Messaging (FCM)'),
+    ...apnsEnv,
+  }
+}
+
 function loadValues() {
   const config = loadJson(runtimeConfigPath, 'Generated runtime environment')
   const provider = String(config.VITE_AUTH_PROVIDER || 'supabase').trim().toLowerCase()
@@ -153,6 +190,7 @@ function loadValues() {
     ...Object.fromEntries(requiredKeys.map((key) => [key, String(config[key])])),
     ...optionalPublic,
     ...r2Server,
+    ...selectCallingEnv(config),
     VITE_AUTH_PROVIDER: provider,
   }
 }

@@ -10,6 +10,7 @@ import {
   otpHashPayload,
   resolveOtpHashSecret,
 } from '../../supabase/functions/_shared/otp-email.js'
+import { logOtpEvent, maskEmail } from '../../supabase/functions/_shared/otp-log.js'
 
 const RATE_LIMIT_WINDOW_SECONDS = 60
 const RATE_LIMIT_PER_WINDOW = 3
@@ -128,7 +129,7 @@ async function sendWithResend({ email, code, purpose, apiKey, from, idempotencyK
 
   if (!response.ok) {
     const detail = await response.text().catch(() => '')
-    console.error('Resend delivery failed', response.status, detail)
+    logOtpEvent({ level: 'error', event: 'resend_rejected', email: maskEmail(email), purpose, status: response.status, detail: detail.slice(0, 200) })
     throw new Error('Email delivery failed. Check the Resend API key and verified sender domain nexus-chat-world.com.')
   }
 }
@@ -210,10 +211,12 @@ async function handleVerify(res, admin, { email, purpose, code, secret, supabase
   try {
     allowed = await checkVerifyAttemptLimit(admin, purpose, email)
   } catch (error) {
-    return json(res, 503, { error: error.message })
+    logOtpEvent({ level: 'error', event: 'rate_limit_unavailable', action: 'verify', purpose, email: maskEmail(email), detail: error.message })
+    return json(res, 503, { error: error.message, code: 'rate_limit_unavailable' })
   }
   if (!allowed) {
-    return json(res, 429, { error: 'Too many verification attempts. Request a new code in a few minutes.' })
+    logOtpEvent({ level: 'warn', event: 'verify_rate_limited', purpose, email: maskEmail(email) })
+    return json(res, 429, { error: 'Too many verification attempts. Request a new code in a few minutes.', code: 'rate_limited' })
   }
 
   let outcome
@@ -227,7 +230,8 @@ async function handleVerify(res, admin, { email, purpose, code, secret, supabase
     if (error) throw error
     outcome = data
   } catch {
-    return json(res, 503, { error: SCHEMA_HINT })
+    logOtpEvent({ level: 'error', event: 'verify_unavailable', purpose, email: maskEmail(email) })
+    return json(res, 503, { error: SCHEMA_HINT, code: 'schema_unavailable' })
   }
 
   if (outcome !== 'ok') {
@@ -263,8 +267,18 @@ export default async function handler(req, res) {
   const resendApiKey = process.env.RESEND_API_KEY
   const sender = resolveResendFrom(process.env.RESEND_FROM)
   const secret = resolveOtpHashSecret(process.env)
-  if (!supabaseUrl || !serviceRoleKey || !resendApiKey || !secret) {
-    return json(res, 503, { error: 'Email verification is not configured on the server.' })
+  // Fail closed, but name the missing keys in the log so a "resend does
+  // nothing" report points straight at the unset env var instead of an opaque
+  // 503. Only key names are logged, never their values.
+  const missingConfig = [
+    !supabaseUrl && 'SUPABASE_URL',
+    !serviceRoleKey && 'SUPABASE_SERVICE_ROLE_KEY',
+    !resendApiKey && 'RESEND_API_KEY',
+    !secret && 'OTP_HASH_SECRET',
+  ].filter(Boolean)
+  if (missingConfig.length) {
+    logOtpEvent({ level: 'error', event: 'config_missing', missing: missingConfig })
+    return json(res, 503, { error: 'Email verification is not configured on the server.', code: 'not_configured' })
   }
 
   let body
@@ -284,7 +298,10 @@ export default async function handler(req, res) {
   const admin = createAdminClient(supabaseUrl, serviceRoleKey)
 
   if (action === 'verify') {
-    if (!anonKey) return json(res, 503, { error: 'Email verification is not configured on the server.' })
+    if (!anonKey) {
+      logOtpEvent({ level: 'error', event: 'config_missing', missing: ['SUPABASE_ANON_KEY'] })
+      return json(res, 503, { error: 'Email verification is not configured on the server.', code: 'not_configured' })
+    }
     return handleVerify(res, admin, { email, purpose, code: body.code, secret, supabaseUrl, anonKey })
   }
 
@@ -299,9 +316,17 @@ export default async function handler(req, res) {
   try {
     allowed = await checkSendLimit(admin, purpose, email)
   } catch (error) {
-    return json(res, 503, { error: error.message })
+    logOtpEvent({ level: 'error', event: 'rate_limit_unavailable', action, purpose, email: maskEmail(email), detail: error.message })
+    return json(res, 503, { error: error.message, code: 'rate_limit_unavailable' })
   }
-  if (!allowed) return json(res, 429, { error: 'Please wait a minute before requesting another code.' })
+  if (!allowed) {
+    logOtpEvent({ level: 'warn', event: 'send_rate_limited', action, purpose, email: maskEmail(email) })
+    return json(res, 429, {
+      error: 'Please wait a minute before requesting another code.',
+      code: 'rate_limited',
+      retryAfterSeconds: RATE_LIMIT_WINDOW_SECONDS,
+    })
+  }
 
   let user = null
   let password = ''
@@ -336,9 +361,15 @@ export default async function handler(req, res) {
     }
   } else {
     user = await findAuthUserByEmail(admin, email)
-    if (!user) return json(res, 200, { ok: true })
+    if (!user) {
+      // Anti-enumeration: reply exactly like a successful send so a probe cannot
+      // tell whether an address has an account. Log it (masked) so a genuine
+      // "the code never arrived" report is diagnosable instead of silent.
+      logOtpEvent({ level: 'warn', event: 'account_not_found', action, purpose, email: maskEmail(email) })
+      return json(res, 200, { ok: true })
+    }
   }
-  if (!user?.id) return json(res, 502, { error: 'Could not prepare email verification. Please try again.' })
+  if (!user?.id) return json(res, 502, { error: 'Could not prepare email verification. Please try again.', code: 'issue_failed' })
 
   try {
     await issueEmailCode(admin, {
@@ -349,10 +380,16 @@ export default async function handler(req, res) {
       from: sender,
       secret,
     })
+    logOtpEvent({ level: 'info', event: 'code_sent', action, purpose, email: maskEmail(email) })
     return json(res, 200, { ok: true })
   } catch (error) {
+    // The code may already be stored and the email just failed to deliver, so a
+    // sign-up caller is told verification is still pending rather than that the
+    // whole request failed. A machine-readable code lets the client react.
+    logOtpEvent({ level: 'error', event: 'issue_failed', action, purpose, email: maskEmail(email), detail: error.message })
     return json(res, 502, {
       error: error.message,
+      code: 'delivery_failed',
       verificationPending: purpose === 'signup',
     })
   }

@@ -139,3 +139,93 @@ The credential contract is locked by tests: `tests/credentialManagement.test.mjs
 (vault and rotation engine), `tests/supabaseEnv.test.mjs` (no hardcoded Supabase
 values, service-role never the public key), and `tests/securityInvariants.test.mjs`
 (server secrets stay empty in the committed `.env`).
+
+## 7. The encrypted `.credentials` bundle
+
+`.credentials` is a single sealed, machine-readable document that gathers **every
+authentication credential and endpoint the app uses** — Supabase, the deployed
+app's auth endpoints, the opt-in Centrifugo realtime transport, the Apple/Google
+push credentials — plus the demo login/signup accounts and the smoke-test inputs.
+It exists so any operator script (smoke, readiness, a future console) can resolve
+`endpoint URL + client id + secret + account` from one place instead of scraping
+six files.
+
+- **Schema** is defined by `scripts/lib/credentials-store.js`. The tracked
+  [`\.credentials.example`](../.credentials.example) documents it (illustrative
+  placeholders only) and is the reference for a fork.
+- **Build it** with `npm run credentials:init:write`. It reads only the
+  environment (`.env` / `.env.local` / `.env.production` / `process.env`) and the
+  gitignored `.demo-accounts.local.json`; it **never fabricates** a value.
+- **Read it** with `npm run credentials:show` (every secret redacted —
+  `…<last4> (len N)`).
+- **Validate it** with `npm run credentials:validate` (format + completeness);
+  add `-- --online` to probe the live endpoints and sign in a stored account.
+
+### At-rest protection
+
+| Control | How |
+| --- | --- |
+| Encryption | AES-256-GCM (scrypt-derived key), same envelope as the rotation vault. The GCM tag fails closed on tampering. |
+| Key | `CREDENTIAL_VAULT_KEY` in the shell or the gitignored `.env.local`; never stored in the bundle, never committed. `init --write` mints one if absent. |
+| File permissions | Windows: `icacls … /inheritance:r /grant:r <user>:F` (owner-only ACL). POSIX: mode `0600`. |
+| Version control | `.gitignore` ignores `.credentials` and `.credentials.*` but keeps `!.credentials.example`. `.vercelignore` excludes `.env*`, so a CLI upload cannot carry it. |
+
+### Structure and sources
+
+Every key below is populated from the listed source. A value that is unset **or
+still a template placeholder** is classified **pending**, never invented. The
+`Gate` column names the readiness gate that consumes it (`smoke` =
+`npm run smoke:live`; `calling` = `npm run readiness:calling`).
+
+| Key (`path`) | Secret | Gate | Purpose · expected format | Source (env var) |
+| --- | --- | --- | --- | --- |
+| `project.supabaseUrl` | no | smoke | Supabase project base URL (`https://…supabase.co`) | `SUPABASE_URL` / `VITE_SUPABASE_URL` |
+| `project.supabaseProjectRef` | no | — | Derived `xxx` from the URL | derived |
+| `project.appBaseUrl` | no | — | Deployed app origin | `PRODUCTION_URL` / `LIVE_SMOKE_BASE_URL` / `LIVE_VERIFY_BASE_URL` (default `https://www.nexus-chat-world.com`) |
+| `endpoints.supabaseAuth` / `…Rest` / `…Functions` | no | — | `<supabaseUrl>/auth/v1`, `/rest/v1`, `/functions/v1` | derived |
+| `endpoints.emailCode` | no | — | Signup/verify/recovery API (`/api/auth/email-code`) | derived from `appBaseUrl` |
+| `endpoints.realtimeToken` / `…Call` | no | — | Realtime signalling routes | derived from `appBaseUrl` |
+| `endpoints.realtime` | no | calling | Deployed Centrifugo WebSocket URL (`wss://…`) | `VITE_REALTIME_URL` |
+| `clientIdentifiers.supabaseAnonKey` | no* | smoke | Public anon / `sb_publishable_` key (RLS-protected) | `SUPABASE_ANON_KEY` / `VITE_SUPABASE_ANON_KEY` |
+| `clientIdentifiers.supabasePublishableKey` | no* | — | Public publishable key | `VITE_SUPABASE_PUBLISHABLE_KEY` |
+| `clientIdentifiers.apnsTeamId` / `…KeyId` | no | calling | 10-char Apple Team ID / Key ID | `APNS_TEAM_ID` / `APNS_KEY_ID` |
+| `clientIdentifiers.apnsTopic` | no | calling | APNs topic = bundle id | `APNS_TOPIC` (default `com.nexus.chat.app`) |
+| `clientIdentifiers.apnsEnvironment` | no | — | `production` / `development` | `APNS_ENV` (default `production`) |
+| `clientIdentifiers.fcmProjectId` / `…ClientEmail` | no | calling | Firebase project id / service-account email | `FCM_PROJECT_ID` / `FCM_CLIENT_EMAIL` |
+| `secrets.supabaseServiceRoleKey` | **yes** | smoke | Server-only DB admin key | `SUPABASE_SERVICE_ROLE_KEY` |
+| `secrets.supabaseDbUrl` | **yes** | — | Postgres connection string | `SUPABASE_DB_URL` / `SUPABASE_POOLER_URL` |
+| `secrets.otpHashSecret` | **yes** | smoke | ≥32-char HMAC key hashing signup/recovery codes | `OTP_HASH_SECRET` (fallback `ADMIN_SESSION_SECRET`) |
+| `secrets.centrifugoTokenHmacSecret` | **yes** | calling | ≥32-byte (base64) shared secret for the token endpoint ↔ Centrifugo | `CENTRIFUGO_TOKEN_HMAC_SECRET` |
+| `secrets.apnsPrivateKey` | **yes** | calling | Apple `.p8` (`-----BEGIN PRIVATE KEY-----`) | `APNS_PRIVATE_KEY` |
+| `secrets.fcmPrivateKey` | **yes** | calling | Firebase service-account private key (PEM) | `FCM_PRIVATE_KEY` |
+| `authFlows.*` | no | — | The five flows and their endpoints/required inputs | static contract |
+| `smokeTest.emailBase` / `…password` | pw secret | smoke | Throwaway smoke account inputs | `LIVE_SMOKE_EMAIL_BASE` / `LIVE_SMOKE_PASSWORD` |
+| `smokeTest.mailboxUrl` / `…mailboxToken` | tok secret | — | Optional mailbox to read codes (else codes are recovered via `otpHashSecret`) | `LIVE_SMOKE_MAILBOX_URL` / `LIVE_SMOKE_MAILBOX_TOKEN` |
+| `accounts[]` | pw secret | — | Login/signup accounts (`email`, `password`, `nexusId`, `userId`, `emailConfirmed`) | `.demo-accounts.local.json` |
+
+\* The anon/publishable keys are public by design; the store still redacts them in
+`show` output because they are keys, not because they are secret.
+
+### Validation and the readiness gate
+
+`validateCredentials` classifies each entry as **present**, **pending** (unset /
+placeholder — expected for provider-owned secrets) or **issue** (malformed — a
+real problem), and reports both gates plus account usability:
+
+```sh
+npm run credentials:init            # dry run: build + print redacted
+npm run credentials:init:write      # seal to .credentials (owner-only perms)
+npm run credentials:show            # read back, redacted
+npm run credentials:validate        # format + completeness
+npm run credentials:validate -- --online   # + live endpoint & sign-in probes
+```
+
+**The bundle cannot by itself turn `readiness:calling` green.** Three required
+checks — `config.operator_secrets`, `runtime.google_services`,
+`network.realtime_url` — need **operator-owned** material that no script may
+fabricate: a real Apple `.p8` + Team/Key ID, a Firebase service-account JSON plus
+`android/app/google-services.json`, and a deployed `wss://` Centrifugo URL. The
+store records them as *pending* and reports them; supplying the values (then
+re-running `init --write`) is what clears those three checks. Everything the
+repository owns — Supabase config, the OTP HMAC, the Centrifugo HMAC, the demo
+accounts, every endpoint — is stored **present** and verified live.

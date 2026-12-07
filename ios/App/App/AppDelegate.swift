@@ -1,14 +1,78 @@
 import UIKit
 import Capacitor
+import UserNotifications
 
 @UIApplicationMain
-class AppDelegate: UIResponder, UIApplicationDelegate {
+class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterDelegate {
 
     var window: UIWindow?
 
+    private var callBackgroundTask: UIBackgroundTaskIdentifier = .invalid
+
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
-        // Override point for customization after application launch.
+        // The NexusPush plugin instance itself is attached to the bridge in
+        // BridgeViewController.capacitorDidLoad(); referencing the shared
+        // singleton here guarantees it exists before any push arrives.
+        _ = NexusPushPlugin.shared
+
+        let notificationCenter = UNUserNotificationCenter.current()
+        notificationCenter.delegate = self
+        notificationCenter.requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
+        application.registerForRemoteNotifications()
+
         return true
+    }
+
+    func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
+        let hexToken = deviceToken.map { String(format: "%02x", $0) }.joined()
+        NexusPushPlugin.shared.notifyToken(hexToken)
+    }
+
+    func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
+        // The JS layer can retry via NexusPush.requestPermissions(); nothing to do here.
+    }
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification, withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        let userInfo = notification.request.content.userInfo
+        if (userInfo["type"] as? String) == "call" {
+            NexusPushPlugin.shared.notifyCall(userInfo)
+            if #available(iOS 14.0, *) {
+                completionHandler([.banner, .sound, .list])
+            } else {
+                completionHandler([.alert, .sound])
+            }
+        } else {
+            completionHandler([.banner, .sound])
+        }
+    }
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler completionHandler: @escaping () -> Void) {
+        let userInfo = response.notification.request.content.userInfo
+        if (userInfo["type"] as? String) == "call" {
+            NexusPushPlugin.shared.notifyCall(userInfo)
+        }
+        completionHandler()
+    }
+
+    func application(_ application: UIApplication, didReceiveRemoteNotification userInfo: [AnyHashable: Any], fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void) {
+        if (userInfo["type"] as? String) == "call" {
+            NexusPushPlugin.shared.notifyCall(userInfo)
+            beginCallBackgroundTask()
+        }
+        completionHandler(.newData)
+    }
+
+    private func beginCallBackgroundTask() {
+        if callBackgroundTask != .invalid {
+            UIApplication.shared.endBackgroundTask(callBackgroundTask)
+            callBackgroundTask = .invalid
+        }
+
+        callBackgroundTask = UIApplication.shared.beginBackgroundTask(withName: "NexusIncomingCall") { [weak self] in
+            guard let self = self, self.callBackgroundTask != .invalid else { return }
+            UIApplication.shared.endBackgroundTask(self.callBackgroundTask)
+            self.callBackgroundTask = .invalid
+        }
     }
 
     func applicationWillResignActive(_ application: UIApplication) {

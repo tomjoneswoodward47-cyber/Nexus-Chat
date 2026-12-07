@@ -4,4 +4,6 @@
     <string name="title_activity_main">Nexus Chat</string>
     <string name="package_name">com.nexus.chat.app</string>
     <string name="custom_url_scheme">com.nexus.chat.app</string>
+    <string name="call_channel_name">Incoming calls</string>
+    <string name="call_channel_description">Rings for incoming voice and video calls</string>
 </resources>

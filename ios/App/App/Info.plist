@@ -47,6 +47,13 @@
 	</array>
 	<key>UIViewControllerBasedStatusBarAppearance</key>
 	<true/>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>audio</string>
+		<string>voip</string>
+		<string>fetch</string>
+		<string>remote-notification</string>
+	</array>
 	<key>NSCameraUsageDescription</key>
 	<string>Nexus Chat uses the camera for video calls and to capture a selfie for identity verification. Camera access is only used while you are on a video call or completing verification.</string>
 	<key>NSMicrophoneUsageDescription</key>

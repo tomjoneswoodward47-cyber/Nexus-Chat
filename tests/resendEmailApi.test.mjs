@@ -19,6 +19,8 @@ const verifyRequests = []
 const testUserId = 'f9c2e2dd-f11f-43d4-ad07-c94269e5141d'
 let rateLimitAllowed = true
 let verifyOutcome = 'ok'
+// Force the Resend API to fail so the delivery-failure path can be exercised.
+let resendStatus = 201
 
 // Emails that already exist in the auth store, so createUser fails for them.
 const ALREADY_REGISTERED_EMAILS = new Set(['taken-user@example.test', 'unverified-user@example.test'])
@@ -48,6 +50,9 @@ globalThis.fetch = async (request, options = {}) => {
   const url = new URL(request instanceof Request ? request.url : request)
 
   if (url.hostname === 'api.resend.com') {
+    if (resendStatus >= 400) {
+      return new Response(JSON.stringify({ message: 'invalid from address' }), { status: resendStatus })
+    }
     sentEmails.push(JSON.parse(options.body))
     return new Response(JSON.stringify({ id: `resend-${sentEmails.length}` }), { status: 201 })
   }
@@ -390,4 +395,70 @@ test('denies code sends when the persistent Supabase rate limit is exhausted', a
   assert.equal(res.statusCode, 429)
   assert.equal(authRequests.length, authCount)
   assert.equal(sentEmails.length, resendCount)
+})
+
+test('resend reports success without sending when the account is unknown', async () => {
+  const resendCount = sentEmails.length
+  const insertCount = codeRows.filter((row) => row.action === 'insert').length
+  const res = responseRecorder()
+  await handler(request({ action: 'resend', purpose: 'signup', email: 'ghost-user@example.test' }), res)
+
+  // Anti-enumeration: identical shape to a real send, so a probe cannot tell the
+  // address is unknown — but no code is generated, stored or emailed.
+  assert.equal(res.statusCode, 200)
+  assert.equal(res.body.ok, true)
+  assert.equal(sentEmails.length, resendCount)
+  assert.equal(codeRows.filter((row) => row.action === 'insert').length, insertCount)
+})
+
+test('resend returns a cooldown instead of a bare error when rate limited', async () => {
+  rateLimitAllowed = false
+  const resendCount = sentEmails.length
+  const res = responseRecorder()
+  await handler(request({ action: 'resend', purpose: 'signup', email: 'resend-user@example.test' }), res)
+  rateLimitAllowed = true
+
+  assert.equal(res.statusCode, 429)
+  assert.equal(res.body.code, 'rate_limited')
+  assert.equal(res.body.retryAfterSeconds, 60)
+  assert.equal(sentEmails.length, resendCount)
+})
+
+test('resend fails closed with a machine-readable code when the OTP secret is missing', async () => {
+  const otpSecret = process.env.OTP_HASH_SECRET
+  const adminSecret = process.env.ADMIN_SESSION_SECRET
+  delete process.env.OTP_HASH_SECRET
+  delete process.env.ADMIN_SESSION_SECRET
+  const resendCount = sentEmails.length
+  const res = responseRecorder()
+  try {
+    await handler(request({ action: 'resend', purpose: 'signup', email: 'resend-user@example.test' }), res)
+  } finally {
+    process.env.OTP_HASH_SECRET = otpSecret
+    if (adminSecret === undefined) delete process.env.ADMIN_SESSION_SECRET
+    else process.env.ADMIN_SESSION_SECRET = adminSecret
+  }
+
+  assert.equal(res.statusCode, 503)
+  assert.equal(res.body.code, 'not_configured')
+  assert.equal(sentEmails.length, resendCount)
+})
+
+test('resend surfaces a delivery failure instead of a silent success', async () => {
+  resendStatus = 422
+  const insertBefore = codeRows.filter((row) => row.action === 'insert').length
+  const res = responseRecorder()
+  try {
+    await handler(request({ action: 'resend', purpose: 'signup', email: 'resend-user@example.test' }), res)
+  } finally {
+    resendStatus = 201
+  }
+
+  // The code is stored before the send, so a resend that fails to deliver still
+  // reports the failure (and that verification is pending) rather than showing
+  // the user a false "code sent".
+  assert.equal(res.statusCode, 502)
+  assert.equal(res.body.code, 'delivery_failed')
+  assert.equal(res.body.verificationPending, true)
+  assert.equal(codeRows.filter((row) => row.action === 'insert').length, insertBefore + 1)
 })

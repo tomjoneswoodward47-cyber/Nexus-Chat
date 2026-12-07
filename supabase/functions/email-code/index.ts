@@ -10,6 +10,7 @@ import {
   otpHashPayload,
   resolveOtpHashSecret,
 } from '../_shared/otp-email.js'
+import { logOtpEvent, maskEmail } from '../_shared/otp-log.js'
 
 const RATE_LIMIT_WINDOW_SECONDS = 60
 const RATE_LIMIT_PER_WINDOW = 3
@@ -131,7 +132,7 @@ async function sendWithResend({
   })
   if (!response.ok) {
     const detail = await response.text().catch(() => '')
-    console.error('Resend delivery failed', response.status, detail)
+    logOtpEvent({ level: 'error', event: 'resend_rejected', email: maskEmail(email), purpose, status: response.status, detail: detail.slice(0, 200) })
     throw new Error('Email delivery failed. Check the Resend API key and verified sender domain nexus-chat-world.com.')
   }
 }
@@ -227,10 +228,12 @@ async function handleVerify(admin: ReturnType<typeof createAdminClient>, {
   try {
     allowed = await checkVerifyAttemptLimit(admin, purpose, email)
   } catch (error) {
-    return json(503, { error: (error as Error).message })
+    logOtpEvent({ level: 'error', event: 'rate_limit_unavailable', action: 'verify', purpose, email: maskEmail(email), detail: (error as Error).message })
+    return json(503, { error: (error as Error).message, code: 'rate_limit_unavailable' })
   }
   if (!allowed) {
-    return json(429, { error: 'Too many verification attempts. Request a new code in a few minutes.' })
+    logOtpEvent({ level: 'warn', event: 'verify_rate_limited', purpose, email: maskEmail(email) })
+    return json(429, { error: 'Too many verification attempts. Request a new code in a few minutes.', code: 'rate_limited' })
   }
 
   let outcome: string | null = null
@@ -244,7 +247,8 @@ async function handleVerify(admin: ReturnType<typeof createAdminClient>, {
     if (error) throw error
     outcome = data
   } catch {
-    return json(503, { error: SCHEMA_HINT })
+    logOtpEvent({ level: 'error', event: 'verify_unavailable', purpose, email: maskEmail(email) })
+    return json(503, { error: SCHEMA_HINT, code: 'schema_unavailable' })
   }
 
   if (outcome !== 'ok') {
@@ -279,8 +283,18 @@ Deno.serve(async (req) => {
     ADMIN_SESSION_SECRET: Deno.env.get('ADMIN_SESSION_SECRET'),
     SUPABASE_SERVICE_ROLE_KEY: serviceRoleKey,
   })
-  if (!supabaseUrl || !serviceRoleKey || !resendApiKey || !secret) {
-    return json(503, { error: 'Email verification is not configured on the server.' })
+  // Fail closed, but name the missing keys in the log so a "resend does
+  // nothing" report points straight at the unset env var instead of an opaque
+  // 503. Only key names are logged, never their values.
+  const missingConfig = [
+    !supabaseUrl && 'SUPABASE_URL',
+    !serviceRoleKey && 'SUPABASE_SERVICE_ROLE_KEY',
+    !resendApiKey && 'RESEND_API_KEY',
+    !secret && 'OTP_HASH_SECRET',
+  ].filter(Boolean)
+  if (missingConfig.length) {
+    logOtpEvent({ level: 'error', event: 'config_missing', missing: missingConfig as string[] })
+    return json(503, { error: 'Email verification is not configured on the server.', code: 'not_configured' })
   }
 
   let body: Record<string, unknown>
@@ -300,7 +314,10 @@ Deno.serve(async (req) => {
   const admin = createAdminClient(supabaseUrl, serviceRoleKey)
 
   if (action === 'verify') {
-    if (!anonKey) return json(503, { error: 'Email verification is not configured on the server.' })
+    if (!anonKey) {
+      logOtpEvent({ level: 'error', event: 'config_missing', missing: ['SUPABASE_ANON_KEY'] })
+      return json(503, { error: 'Email verification is not configured on the server.', code: 'not_configured' })
+    }
     return handleVerify(admin, { email, purpose, code: body.code, secret, supabaseUrl, anonKey })
   }
 
@@ -315,9 +332,17 @@ Deno.serve(async (req) => {
   try {
     allowed = await checkSendLimit(admin, purpose, email)
   } catch (error) {
-    return json(503, { error: (error as Error).message })
+    logOtpEvent({ level: 'error', event: 'rate_limit_unavailable', action, purpose, email: maskEmail(email), detail: (error as Error).message })
+    return json(503, { error: (error as Error).message, code: 'rate_limit_unavailable' })
   }
-  if (!allowed) return json(429, { error: 'Please wait a minute before requesting another code.' })
+  if (!allowed) {
+    logOtpEvent({ level: 'warn', event: 'send_rate_limited', action, purpose, email: maskEmail(email) })
+    return json(429, {
+      error: 'Please wait a minute before requesting another code.',
+      code: 'rate_limited',
+      retryAfterSeconds: RATE_LIMIT_WINDOW_SECONDS,
+    })
+  }
 
   let user: { id: string; emailVerified?: boolean } | null = null
   let password = ''
@@ -352,9 +377,15 @@ Deno.serve(async (req) => {
     }
   } else {
     user = await findAuthUserByEmail(admin, email)
-    if (!user) return json(200, { ok: true })
+    if (!user) {
+      // Anti-enumeration: reply exactly like a successful send so a probe cannot
+      // tell whether an address has an account. Log it (masked) so a genuine
+      // "the code never arrived" report is diagnosable instead of silent.
+      logOtpEvent({ level: 'warn', event: 'account_not_found', action, purpose, email: maskEmail(email) })
+      return json(200, { ok: true })
+    }
   }
-  if (!user?.id) return json(502, { error: 'Could not prepare email verification. Please try again.' })
+  if (!user?.id) return json(502, { error: 'Could not prepare email verification. Please try again.', code: 'issue_failed' })
 
   try {
     await issueEmailCode(admin, {
@@ -365,10 +396,16 @@ Deno.serve(async (req) => {
       from: sender,
       secret,
     })
+    logOtpEvent({ level: 'info', event: 'code_sent', action, purpose, email: maskEmail(email) })
     return json(200, { ok: true })
   } catch (error) {
+    // The code may already be stored and the email just failed to deliver, so a
+    // sign-up caller is told verification is still pending rather than that the
+    // whole request failed. A machine-readable code lets the client react.
+    logOtpEvent({ level: 'error', event: 'issue_failed', action, purpose, email: maskEmail(email), detail: (error as Error).message })
     return json(502, {
       error: (error as Error).message,
+      code: 'delivery_failed',
       verificationPending: purpose === 'signup',
     })
   }

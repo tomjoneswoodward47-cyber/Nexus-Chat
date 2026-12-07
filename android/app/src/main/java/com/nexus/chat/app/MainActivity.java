@@ -1,12 +1,48 @@
 package com.nexus.chat.app;
 
-import com.getcapacitor.BridgeActivity;
+import android.content.Intent;
 import android.os.Bundle;
+import com.getcapacitor.BridgeActivity;
+import java.util.HashMap;
+import java.util.Map;
 
 public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(CallAudioRoutePlugin.class);
+        registerPlugin(NexusPushPlugin.class);
         super.onCreate(savedInstanceState);
+        // Cold-start full-screen launch from the incoming-call notification.
+        handleCallIntent(getIntent());
+    }
+
+    @Override
+    public void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleCallIntent(intent);
+    }
+
+    /**
+     * Forwards the incoming-call extras carried by the notification's full-screen/content intent to
+     * the web layer via the NexusPush plugin so a cold start rings the in-app call UI.
+     */
+    private void handleCallIntent(Intent intent) {
+        if (intent == null || !CallNotifications.ACTION_INCOMING_CALL.equals(intent.getAction())) {
+            return;
+        }
+
+        Map<String, Object> payload = new HashMap<>();
+        payload.put("type", "call");
+        payload.put("callId", intent.getStringExtra("callId"));
+        payload.put("chatId", intent.getStringExtra("chatId"));
+        payload.put("fromUserId", intent.getStringExtra("fromUserId"));
+        payload.put("fromName", intent.getStringExtra("fromName"));
+        payload.put("fromAvatar", intent.getStringExtra("fromAvatar"));
+        payload.put("kind", intent.getStringExtra("kind"));
+
+        // Clear the action so a re-delivered intent (config change / process restore) does not re-ring.
+        intent.setAction(null);
+        NexusPushPlugin.emitCall(this, payload);
     }
 }

@@ -34,6 +34,25 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths"></meta-data>
         </provider>
+
+        <!-- Incoming-call push: a high-priority FCM data message starts a phoneCall
+             foreground service so the process survives while the phone rings. -->
+        <service
+            android:name=".NexusMessagingService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
+
+        <service
+            android:name=".IncomingCallService"
+            android:exported="false"
+            android:foregroundServiceType="phoneCall" />
+
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_channel_id"
+            android:value="nexus-calls" />
     </application>
 
     <!-- Permissions -->
@@ -63,4 +82,13 @@
          Declared not-required so the app still installs on devices without a camera. -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
+
+    <!-- Incoming-call push. FOREGROUND_SERVICE + FOREGROUND_SERVICE_PHONE_CALL keep the
+         process alive during an incoming/active call; USE_FULL_SCREEN_INTENT lets the
+         call notification launch the in-app call UI over the lock screen; WAKE_LOCK lets
+         the ringing notification wake the device. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_PHONE_CALL" />
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
 </manifest>

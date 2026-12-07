@@ -43,9 +43,22 @@ function resolveAppwriteClientEnv(mode) {
   };
 }
 
+// The opt-in Centrifugo transport. `VITE_REALTIME_URL` is the browser-safe
+// `wss://…/connection/websocket` endpoint of the self-hosted realtime server.
+// It lives in this `define` block so every deployment mode (dev server, preview,
+// production build) resolves the same value; an empty or malformed override
+// falls back to an empty string, which keeps the realtime client inert and
+// leaves the default Supabase Realtime signalling untouched.
+function resolveRealtimeClientEnv(mode) {
+  const env = loadEnv(mode, process.cwd(), "");
+  const raw = String(env.VITE_REALTIME_URL || process.env.VITE_REALTIME_URL || "").trim();
+  return { url: /^wss?:\/\/\S+$/i.test(raw) ? raw : "" };
+}
+
 export default defineConfig(({ mode }) => {
   const supabaseClientEnv = resolveSupabaseClientEnv(mode);
   const appwriteClientEnv = resolveAppwriteClientEnv(mode);
+  const realtimeClientEnv = resolveRealtimeClientEnv(mode);
   return {
   define: {
     "import.meta.env.VITE_SUPABASE_URL": JSON.stringify(supabaseClientEnv.url),
@@ -57,6 +70,7 @@ export default defineConfig(({ mode }) => {
     "import.meta.env.VITE_APPWRITE_ENDPOINT": JSON.stringify(appwriteClientEnv.endpoint),
     "import.meta.env.VITE_APPWRITE_PROJECT_ID": JSON.stringify(appwriteClientEnv.projectId),
     "import.meta.env.VITE_AUTH_PROVIDER": JSON.stringify(appwriteClientEnv.authProvider),
+    "import.meta.env.VITE_REALTIME_URL": JSON.stringify(realtimeClientEnv.url),
   },
   plugins: [
     react(),

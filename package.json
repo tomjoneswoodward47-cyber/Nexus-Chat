@@ -39,6 +39,7 @@
     "supabase:verify": "npm run env:generate && node scripts/setup-supabase.js --verify-only",
     "vercel:env:sync": "npm run env:generate && node scripts/sync-vercel-env.js",
     "vercel:env:dry": "npm run env:generate && node scripts/sync-vercel-env.js --dry-run",
+    "deploy:verify": "node scripts/verify-deployment.mjs",
     "test:workflow-sessions": "node --test tests/workflowSessions.test.mjs tests/workflowCliSession.test.mjs tests/vercelEnvTarget.test.mjs",
     "credentials:rotate": "node scripts/rotate-credentials.js",
     "credentials:status": "node scripts/rotate-credentials.js --status",

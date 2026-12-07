@@ -18,7 +18,7 @@ function testIo() {
   return { ...defaultIo(ROOT), run: () => ({ code: 0, stdout: 'pass 1', stderr: '' }) }
 }
 
-// A fresh checkout is bare: android/app/google-services.json is operator-owned
+// A fresh clone is bare: android/app/google-services.json is operator-owned
 // and gitignored, so it exists only on a machine that downloaded or generated
 // it locally. Normalise that away so the "bare installation" assertions do not
 // depend on whatever happens to be on the developer's disk.

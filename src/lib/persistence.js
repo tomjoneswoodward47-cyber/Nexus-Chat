@@ -223,6 +223,11 @@ async function readChatsFromSource(userId) {
     }
   }
 
+  // The archive map is fetched alongside the chats (a small, index-backed,
+  // caller-scoped read). When it is unavailable the previous on-device flags are
+  // kept so a failed read neither hides nor unstops an archived conversation.
+  const archives = remoteChats ? await readArchiveState(userId) : null
+
   const local = readLocalChats()
   if (!remoteChats) {
     if (!userId) return local
@@ -231,7 +236,8 @@ async function readChatsFromSource(userId) {
   const localById = new Map(local.map((c) => [String(c.id), c]))
   const merged = remoteChats.map(({ latest, ...chat }) => {
     const existing = localById.get(chat.id)
-    const mergedChat = { ...existing, ...chat, messages: existing?.messages || [] }
+    const archivedAt = archives ? (archives.get(chat.id) || null) : (existing?.archived_at || null)
+    const mergedChat = { ...existing, ...chat, archived: Boolean(archivedAt), archived_at: archivedAt, messages: existing?.messages || [] }
     return applyLastMessageSummary(mergedChat, latest)
   })
   writeLocalChats(merged)
@@ -246,6 +252,74 @@ export async function writeChats(chats) {
 
 export async function getChats(userId) {
   return readChats(userId)
+}
+
+// The viewer's own archive map (chat_id -> archived_at), or null when the read
+// fails. A failed read leaves the previous on-device flags in place so a blip
+// never hides or duplicates conversations.
+async function readArchiveState(userId) {
+  if (!supabase || !userId) return null
+  try {
+    const { data, error } = await supabase
+      .from('chat_archives')
+      .select('chat_id, archived_at')
+      .eq('profile_id', String(userId))
+    if (error) throw error
+    return new Map((data || []).map((row) => [String(row.chat_id), row.archived_at]))
+  } catch {
+    return null
+  }
+}
+
+// Mirrors an archive change onto the on-device chat cache so the main list and
+// the archive view react immediately, then announces the change once.
+function setLocalArchiveState(chatId, archivedAt) {
+  const chats = readLocalChats().map((chat) => (
+    String(chat.id) === String(chatId)
+      ? { ...chat, archived: Boolean(archivedAt), archived_at: archivedAt }
+      : chat
+  ))
+  writeLocalChats(chats)
+  notifyChatUpdate()
+}
+
+// Archives a conversation for the current viewer only. The state lives on a
+// per-user row, so archiving never hides the thread from the other participant.
+// The write is required to succeed before the local cache is updated, so a failed
+// archive cannot silently diverge from the server.
+export async function archiveChat(chatId, userId) {
+  const id = String(chatId ?? '')
+  if (!userId) throw new Error('Sign in to archive conversations.')
+  if (!id) throw new Error('This conversation cannot be archived.')
+  const archivedAt = new Date().toISOString()
+  if (supabase && UUID_REGEX.test(id)) {
+    const { error } = await supabase
+      .from('chat_archives')
+      .upsert(
+        { profile_id: String(userId), chat_id: id, archived_at: archivedAt },
+        { onConflict: 'profile_id,chat_id' },
+      )
+    if (error) throw new Error(error.message || 'Could not archive this conversation.')
+  }
+  setLocalArchiveState(id, archivedAt)
+  return archivedAt
+}
+
+// Returns an archived conversation to the main list for the current viewer.
+export async function restoreChat(chatId, userId) {
+  const id = String(chatId ?? '')
+  if (!userId) throw new Error('Sign in to restore conversations.')
+  if (!id) throw new Error('This conversation cannot be restored.')
+  if (supabase && UUID_REGEX.test(id)) {
+    const { error } = await supabase
+      .from('chat_archives')
+      .delete()
+      .eq('profile_id', String(userId))
+      .eq('chat_id', id)
+    if (error) throw new Error(error.message || 'Could not restore this conversation.')
+  }
+  setLocalArchiveState(id, null)
+  return true
 }
 
 export async function sendChatMessage(chatId, message) {

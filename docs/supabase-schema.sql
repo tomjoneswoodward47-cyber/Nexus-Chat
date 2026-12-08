@@ -410,6 +410,24 @@ revoke execute on function public.lookup_member_by_nexus_id(text) from public, a
 grant execute on function public.has_role(uuid, public.app_role) to authenticated, service_role;
 grant execute on function public.lookup_member_by_nexus_id(text) to authenticated, service_role;
 
+-- Per-user conversation archives. Archiving is a per-viewer action stored apart
+-- from chat_members, so a viewer archiving a thread never hides it from the other
+-- participant and membership (plus its RLS) is untouched. The row cascades when
+-- its chat is deleted, so no orphaned archive survives its conversation.
+create table if not exists public.chat_archives (
+  profile_id uuid not null,
+  chat_id uuid not null references public.chats(id) on delete cascade,
+  archived_at timestamptz not null default now(),
+  primary key (profile_id, chat_id)
+);
+create index if not exists idx_chat_archives_profile on public.chat_archives(profile_id, archived_at desc);
+grant select, insert, update, delete on public.chat_archives to authenticated;
+grant all on public.chat_archives to service_role;
+alter table public.chat_archives enable row level security;
+drop policy if exists "Own archives" on public.chat_archives;
+create policy "Own archives" on public.chat_archives for all to authenticated
+  using (profile_id = auth.uid()) with check (profile_id = auth.uid());
+
 do $$ begin alter publication supabase_realtime add table public.contacts; exception when others then null; end $$;
 do $$ begin alter publication supabase_realtime add table public.messages; exception when others then null; end $$;
 do $$ begin alter publication supabase_realtime add table public.chat_members; exception when others then null; end $$;

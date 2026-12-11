@@ -6,8 +6,9 @@ import reactRefresh from 'eslint-plugin-react-refresh'
 
 export default [
   // `welcome-hub` is an accidental nested copy of this repo (see .gitignore);
-  // `.playwright-browsers` is a gitignored browser download.
-  { ignores: ['dist', 'android', 'ios', 'welcome-hub', '.playwright-browsers'] },
+  // `.playwright-browsers` is a gitignored browser download; `backend/dist` is
+  // the compiled output of the signalling server (also build output).
+  { ignores: ['dist', 'backend/dist', 'android', 'ios', 'welcome-hub', '.playwright-browsers'] },
   {
     files: ['**/*.{js,jsx}'],
     languageOptions: {

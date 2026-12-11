@@ -55,10 +55,22 @@ function resolveRealtimeClientEnv(mode) {
   return { url: /^wss?:\/\/\S+$/i.test(raw) ? raw : "" };
 }
 
+// The opt-in Node/TypeScript signalling backend (backend/). `VITE_SIGNALING_URL`
+// is the browser-safe `ws(s)://…` endpoint of the WebSocket signalling server.
+// Declared in `define` so every mode resolves the same value; an empty or
+// malformed override falls back to an empty string, which keeps the backend
+// adapter inert and leaves the default Supabase Realtime signalling untouched.
+function resolveSignalingClientEnv(mode) {
+  const env = loadEnv(mode, process.cwd(), "");
+  const raw = String(env.VITE_SIGNALING_URL || process.env.VITE_SIGNALING_URL || "").trim();
+  return { url: /^wss?:\/\/\S+$/i.test(raw) ? raw : "" };
+}
+
 export default defineConfig(({ mode }) => {
   const supabaseClientEnv = resolveSupabaseClientEnv(mode);
   const appwriteClientEnv = resolveAppwriteClientEnv(mode);
   const realtimeClientEnv = resolveRealtimeClientEnv(mode);
+  const signalingClientEnv = resolveSignalingClientEnv(mode);
   return {
   define: {
     "import.meta.env.VITE_SUPABASE_URL": JSON.stringify(supabaseClientEnv.url),
@@ -71,6 +83,7 @@ export default defineConfig(({ mode }) => {
     "import.meta.env.VITE_APPWRITE_PROJECT_ID": JSON.stringify(appwriteClientEnv.projectId),
     "import.meta.env.VITE_AUTH_PROVIDER": JSON.stringify(appwriteClientEnv.authProvider),
     "import.meta.env.VITE_REALTIME_URL": JSON.stringify(realtimeClientEnv.url),
+    "import.meta.env.VITE_SIGNALING_URL": JSON.stringify(signalingClientEnv.url),
   },
   plugins: [
     react(),

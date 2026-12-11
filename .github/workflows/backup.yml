@@ -1,0 +1,73 @@
+name: Database backup
+
+# Nightly logical backup of the linked Supabase project's `public` data, plus a
+# restore rehearsal (sha256 + replay-shape check) so a backup that cannot be
+# restored fails loudly instead of silently.
+#
+# It is a no-op until the repository secret below is configured, so an
+# unconfigured fork stays green:
+#
+#   SUPABASE_DB_URL   the Session-pooler connection string (port 5432)
+
+on:
+  schedule:
+    # 02:23 UTC every day.
+    - cron: '23 2 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: database-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install JavaScript dependencies
+        run: npm ci
+
+      - name: Take the logical backup
+        if: ${{ env.SUPABASE_DB_URL != '' }}
+        run: node scripts/backup-supabase.js > backup.log 2>&1
+
+      - name: Show the backup log
+        if: ${{ env.SUPABASE_DB_URL != '' }}
+        run: cat backup.log
+
+      - name: Fail if the dump captured no tables
+        if: ${{ env.SUPABASE_DB_URL != '' }}
+        run: |
+          grep -Eq 'Tables: [1-9]' backup.log || { echo "::error::the backup captured no public tables"; exit 1; }
+
+      - name: Rehearse the restore (checksum + structure)
+        if: ${{ env.SUPABASE_DB_URL != '' }}
+        run: node scripts/restore-rehearsal.mjs --json
+
+      - name: Upload the dump
+        if: ${{ env.SUPABASE_DB_URL != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: supabase-data-backup-${{ github.run_id }}
+          path: supabase/backups/*.sql*
+          retention-days: 30
+          if-no-files-found: error
+
+      # The alert circuit for a stale backup is scripts/backup-staleness.mjs; run
+      # it from any scheduler that can reach the operator webhook. Here we only
+      # note when the whole job is inert so the skip is visible in the UI.
+      - name: Note skipped backup
+        if: ${{ env.SUPABASE_DB_URL == '' }}
+        run: echo "::notice::SUPABASE_DB_URL secret is not set; skipping the backup."

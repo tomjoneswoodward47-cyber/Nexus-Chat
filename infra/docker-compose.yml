@@ -1,0 +1,102 @@
+# Self-hosted calling stack for Nexus Chat.
+#
+# This host runs the Node/TypeScript signalling server (backend/) and the
+# services it depends on: Redis (presence and active-call state), LiveKit (the
+# media SFU the server mints room tokens for) and Coturn (the TURN relay for the
+# peer-to-peer media the client negotiates). It is the host that the browser
+# variable VITE_SIGNALING_URL points at.
+#
+# No secret lives in this file. Copy infra/.env.example to infra/.env
+# (gitignored), fill it in, then from this folder run:
+#
+#   docker compose up -d --build
+#
+# TLS is terminated by the reverse proxy / load balancer in front of this stack;
+# point VITE_SIGNALING_URL at that wss:// URL. See infra/.env.example.
+
+services:
+  signaling:
+    build:
+      context: ../backend
+    restart: unless-stopped
+    depends_on:
+      redis:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: "8787"
+      # Reject anonymous registrations: the Vercel app server mints a signalling
+      # JWT (POST /api/signaling/token) that this server verifies on register.
+      ALLOW_ANONYMOUS: "false"
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required - set it in infra/.env}
+      JWT_TTL_SECONDS: ${JWT_TTL_SECONDS:-3600}
+      REDIS_URL: redis://redis:6379
+      LIVEKIT_URL: ${LIVEKIT_URL:-ws://livekit:7880}
+      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:?LIVEKIT_API_KEY is required - set it in infra/.env}
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:?LIVEKIT_API_SECRET is required - set it in infra/.env}
+      TURN_URL: ${TURN_URL:-turn:coturn:3478}
+    ports:
+      # Bound to localhost: only the reverse proxy on this host reaches it.
+      - "127.0.0.1:8787:8787"
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--save", "60", "1", "--appendonly", "no"]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  livekit:
+    image: livekit/livekit-server:latest  # pin a version tag in production
+    restart: unless-stopped
+    depends_on:
+      redis:
+        condition: service_healthy
+    environment:
+      # LiveKit reads its whole config from LIVEKIT_CONFIG; the keys are
+      # interpolated from infra/.env, so no secret is stored in this file.
+      LIVEKIT_CONFIG: |
+        port: 7880
+        rtc:
+          tcp_port: 7881
+          port_range_start: 50000
+          port_range_end: 50100
+          use_external_ip: true
+        redis:
+          address: redis:6379
+        keys:
+          ${LIVEKIT_API_KEY:?LIVEKIT_API_KEY is required - set it in infra/.env}: ${LIVEKIT_API_SECRET:?LIVEKIT_API_SECRET is required - set it in infra/.env}
+    ports:
+      - "7880:7880"
+      - "7881:7881"
+      - "50000-50100:50000-50100/udp"
+    # For production media throughput on Linux, run LiveKit with host networking
+    # (network_mode: "host") and open the UDP range in the firewall instead of
+    # relying on the port mappings above.
+
+  coturn:
+    image: coturn/coturn:latest  # pin a version tag in production
+    restart: unless-stopped
+    # Coturn reads its non-secret settings from turnserver.conf and takes the
+    # shared secret and realm on the command line, so neither is stored in git.
+    command:
+      - -c
+      - /etc/coturn/turnserver.conf
+      - --realm=${TURN_REALM:?TURN_REALM is required - set it in infra/.env}
+      - --static-auth-secret=${TURN_STATIC_AUTH_SECRET:?TURN_STATIC_AUTH_SECRET is required - set it in infra/.env}
+    volumes:
+      - ./turnserver.conf:/etc/coturn/turnserver.conf:ro
+    ports:
+      - "3478:3478/tcp"
+      - "3478:3478/udp"
+      # Relay range - keep in step with min-port/max-port in turnserver.conf.
+      - "49160-49260:49160-49260/udp"
+
+volumes:
+  redis-data:

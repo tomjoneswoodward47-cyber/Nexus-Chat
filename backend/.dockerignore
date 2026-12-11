@@ -1,0 +1,11 @@
+node_modules
+dist
+npm-debug.log*
+.env
+.env.*
+*.log
+tsconfig.typecheck.json
+test-signaling.ts
+Dockerfile
+.dockerignore
+.git

@@ -59,6 +59,15 @@ jobs:
       - name: Run the full test suite
         run: node --test "tests/*.test.mjs"
 
+      # Integration coverage for the calling stack: the real client adapter is
+      # driven against a live signalling server, two peers through the whole
+      # lifecycle (register/presence/invite/accept/SDP/ICE/media/TURN/hangup).
+      - name: Install backend dependencies
+        run: npm --prefix backend ci
+
+      - name: Two-peer calling end-to-end
+        run: npm run e2e:call
+
       - name: Validate the production environment
         run: npm run env:validate
 

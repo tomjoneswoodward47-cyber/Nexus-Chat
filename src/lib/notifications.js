@@ -64,6 +64,7 @@ async function createSystemNotification(detail) {
       title: detail.title,
       body: detail.preview,
       url: detail.url,
+      silent: detail.silent,
     })
     if (result.delivered) return
   }
@@ -76,6 +77,7 @@ async function createSystemNotification(detail) {
     tag: detail.tag || undefined,
     data: { url: detail.url || '/app', notificationId: detail.id },
   }
+  if (detail.silent) options.silent = true
 
   const registration = await getServiceWorkerRegistration()
   if (registration && typeof registration.showNotification === 'function') {
@@ -123,11 +125,11 @@ function dispatch(detail) {
   window.dispatchEvent(new CustomEvent('nexus:incoming-notification', { detail }))
 }
 
-// In-app popup + sound + system notification for an incoming chat message.
-// Routing every incoming message through here keeps the three surfaces in sync.
-export function showIncomingNotification({ id, title, preview, avatarUrl, type = 'message', url, tag, chatId }) {
+// Shared detail shape for every incoming-message surface (in-app stack, browser
+// notification, native tray) so ids, deep links and tags stay consistent.
+function incomingDetail({ id, title, preview, avatarUrl, type = 'message', url, tag, chatId }) {
   const chatKey = chatId ? String(chatId) : undefined
-  const detail = {
+  return {
     id: id || `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
     title,
     preview,
@@ -137,11 +139,67 @@ export function showIncomingNotification({ id, title, preview, avatarUrl, type =
     tag: tag || chatKey,
     chatId: chatKey,
   }
+}
+
+// In-app popup + sound + system notification for an incoming chat message.
+// Routing every incoming message through here keeps the three surfaces in sync.
+export function showIncomingNotification(params) {
+  const detail = incomingDetail(params)
 
   dispatch(detail)
   void createSystemNotification(detail)
   playNotificationSound()
   return detail
+}
+
+// Replaces an already-shown notification in place (same id/tag) with no sound, so
+// a message that first appeared as an encrypted placeholder can quietly upgrade to
+// its real text once this device decrypts it. The in-app stack only swaps entries
+// still on screen; the tray notification is re-shown under its tag so the platform
+// replaces it rather than stacking a duplicate.
+export function updateNotificationPreview(params) {
+  const detail = incomingDetail(params)
+
+  dispatch({ ...detail, update: true })
+  void createSystemNotification({ ...detail, silent: true })
+  return detail
+}
+
+// Message-specific entry point: shows the built copy immediately, and for an
+// encrypted body silently upgrades the notification to the decrypted text once it
+// becomes readable. `decrypt` is injectable so the upgrade path stays testable.
+export function showIncomingMessageNotification(row, { chatId, senderName, decrypt } = {}) {
+  const chatKey = chatId != null ? String(chatId) : (row?.chat_id != null ? String(row.chat_id) : undefined)
+  const messageId = row?.id != null ? `msg-${row.id}` : undefined
+  const detail = showIncomingNotification({
+    ...buildMessageNotification(row, senderName),
+    id: messageId,
+    tag: chatKey,
+    chatId: chatKey,
+  })
+
+  if (row?.encrypted && chatKey) {
+    void resolveEncryptedPreview(row, detail, decrypt || decryptForPreview)
+  }
+  return detail
+}
+
+// Default decryption is resolved lazily so importing this module never pulls the
+// crypto/supabase graph into every bundle (or the Node test runner).
+async function decryptForPreview(chatId, content) {
+  const { decryptMessage } = await import('./crypto/e2ee.js')
+  return decryptMessage(chatId, content, true)
+}
+
+async function resolveEncryptedPreview(row, detail, decrypt) {
+  try {
+    const text = await decrypt(detail.chatId, row?.content)
+    if (!text) return
+    updateNotificationPreview({ ...detail, preview: text, silent: true })
+  } catch {
+    // Still unreadable on this device (no peer key yet, a rotated key, or offline):
+    // keep the silent lock label. The list and thread self-heal surface it later.
+  }
 }
 
 export function showSystemNotification({ title, preview, avatarUrl, type = 'system' }) {

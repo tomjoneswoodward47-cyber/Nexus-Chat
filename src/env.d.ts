@@ -17,6 +17,12 @@ interface ImportMetaEnv {
    * transport inert, leaving Supabase Realtime signalling as the only path.
    */
   readonly VITE_REALTIME_URL: string;
+  /**
+   * Base WebSocket URL of the self-hosted Node/TypeScript signalling backend
+   * (backend/), e.g. `wss://signaling.example.com`. Empty keeps the backend
+   * adapter inert, leaving Supabase Realtime as the active signalling path.
+   */
+  readonly VITE_SIGNALING_URL: string;
   readonly [key: string]: string | undefined;
 }
 

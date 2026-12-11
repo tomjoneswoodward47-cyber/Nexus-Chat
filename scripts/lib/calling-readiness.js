@@ -64,9 +64,13 @@ const CALLING_TEST_FILES = [
   'tests/realtimeSignaling.test.mjs',
   'tests/realtimeClient.test.mjs',
   'tests/callingEnvPipeline.test.mjs',
+  'tests/backendSignaling.test.mjs',
+  'tests/signalingToken.test.mjs',
+  'tests/callIce.test.mjs',
   'tests/callPush.test.mjs',
   'tests/callPushRelay.test.mjs',
   'tests/pushLatency.test.mjs',
+  'tests/callDeliveryAlert.test.mjs',
 ]
 
 function result(id, category, title, required, status, detail, evidence = '') {
@@ -367,7 +371,7 @@ function functionalChecks({ read, exists, run }) {
     checks.push(result('functional.suites', 'functional', 'Calling test suites pass', true,
       passed ? 'pass' : 'fail',
       passed ? `node --test exit 0 ${summary}` : `node --test exit ${runResult.code}`,
-      'tests/{signalCrypto,centrifugoToken,realtimeSignaling,realtimeClient,callingEnvPipeline,callPush,callPushRelay,pushLatency}.test.mjs'))
+      'tests/{signalCrypto,centrifugoToken,realtimeSignaling,realtimeClient,callingEnvPipeline,backendSignaling,signalingToken,callIce,callPush,callPushRelay,pushLatency,callDeliveryAlert}.test.mjs'))
   }
 
   const routes = read('api/realtime/[...path].js') || ''
@@ -401,7 +405,7 @@ function functionalChecks({ read, exists, run }) {
 
 // ---- 5. Monitoring, logging & alerting ------------------------------------
 
-function monitoringChecks({ read }) {
+function monitoringChecks({ read, exists, env }) {
   const checks = []
 
   const migration = read('supabase/migrations/20261206010000_call_push_deliveries.sql') || ''
@@ -421,9 +425,26 @@ function monitoringChecks({ read }) {
     loggingOk ? 'send outcomes and persistence errors are logged' : 'error logging is missing',
     'server/push/dispatch.js + server/realtime/callPushHandler.js'))
 
-  checks.push(result('monitoring.alerting', 'monitoring', 'Alert on failed deliveries is wired', false, 'action',
-    'no external alerting integration is configured; wire the query in the report to your monitor (advisory)',
-    'call_push_deliveries'))
+  // Failed deliveries are escalated by scripts/call-delivery-alert.mjs. The
+  // script + its npm wiring are repo-owned (and must exist); the webhook target
+  // is operator-owned, so until it is set the item stays advisory rather than
+  // blocking — exactly how a fork with no paging integration should behave.
+  const alertScript = exists('scripts/call-delivery-alert.mjs')
+  const npmWired = /"alert:call-deliveries"\s*:/.test(read('package.json') || '')
+  const webhookSet = !isPlaceholder(env.CALLING_ALERT_WEBHOOK_URL)
+  let alertStatus = 'action'
+  let alertDetail = ''
+  if (!alertScript || !npmWired) {
+    alertStatus = 'fail'
+    alertDetail = 'scripts/call-delivery-alert.mjs (npm run alert:call-deliveries) is missing'
+  } else if (webhookSet) {
+    alertStatus = 'pass'
+    alertDetail = 'recent failed deliveries escalate to CALLING_ALERT_WEBHOOK_URL (schedule npm run alert:call-deliveries)'
+  } else {
+    alertDetail = 'script is ready; set CALLING_ALERT_WEBHOOK_URL and schedule `npm run alert:call-deliveries` to page on failures (advisory)'
+  }
+  checks.push(result('monitoring.alerting', 'monitoring', 'Alert on failed deliveries is wired',
+    false, alertStatus, alertDetail, 'scripts/call-delivery-alert.mjs'))
 
   return checks
 }
@@ -488,11 +509,27 @@ function backupChecks({ read, exists, env, backupDirHasRecent }) {
     hasDbUrl ? 'SUPABASE_DB_URL / SUPABASE_POOLER_URL is set' : 'set SUPABASE_DB_URL so `node scripts/backup-supabase.js` can run',
     '.env.local'))
 
+  // Repo-owned automation: the npm entry point, the scheduled workflow and the
+  // staleness + rehearsal helpers. The dump itself needs the live project, so a
+  // missing dump stays advisory — but a repository that never wired the circuit
+  // is a hard failure.
+  const pkg = read('package.json') || ''
+  const wired = /"backup"\s*:/.test(pkg)
+    && exists('.github/workflows/backup.yml')
+    && exists('scripts/backup-staleness.mjs')
+    && exists('scripts/restore-rehearsal.mjs')
   const recent = exists('supabase/backups') && backupDirHasRecent(7)
+  let recentStatus = 'pass'
+  let recentDetail = 'a recent dump exists in supabase/backups/'
+  if (!recent && !wired) {
+    recentStatus = 'fail'
+    recentDetail = 'no recent dump and the backup circuit is not wired; run `node scripts/backup-supabase.js`'
+  } else if (!recent) {
+    recentStatus = 'action'
+    recentDetail = 'no dump in the last 7 days; run `npm run backup` (nightly via .github/workflows/backup.yml)'
+  }
   checks.push(result('backup.recent', 'backup', 'A backup was taken in the last 7 days', false,
-    recent ? 'pass' : 'action',
-    recent ? 'a recent dump exists in supabase/backups/' : 'run `node scripts/backup-supabase.js` before promoting to production',
-    'supabase/backups/'))
+    recentStatus, recentDetail, 'supabase/backups/'))
 
   return checks
 }

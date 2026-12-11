@@ -1,4 +1,4 @@
-import { EMAIL_PALETTE, emailLayout, escapeHtml } from './email-layout.js'
+import { EMAIL_PALETTE, EMAIL_FONT_STACK, EMAIL_MONO_STACK, emailLayout, escapeHtml } from './email-layout.js'
 
 export const VERIFIED_RESEND_DOMAIN = 'nexus-chat-world.com'
 export const DEFAULT_RESEND_FROM = `Nexus Chat <admin@${VERIFIED_RESEND_DOMAIN}>`
@@ -62,15 +62,43 @@ export function resolveOtpHashSecret(env) {
   return String(source.OTP_HASH_SECRET || source.ADMIN_SESSION_SECRET || '')
 }
 
+// The code is presented inside a soft "incoming message" bubble — a rounded
+// tinted panel with a small tail — so the verification code reads like a chat
+// message and matches the product's visual language. Kept image- and link-free
+// on purpose (see the anti-phishing note at the top of this file).
+function otpBubble(code) {
+  const p = EMAIL_PALETTE
+  return `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="border-collapse:separate">
+<tr>
+<td align="center" style="padding:4px 0 0">
+<table role="presentation" cellspacing="0" cellpadding="0" border="0" style="border-collapse:separate">
+<tr>
+<td align="center" bgcolor="${p.tint}" style="background-color:${p.tint};border-radius:18px;padding:18px 28px 16px">
+<div style="font-family:${EMAIL_FONT_STACK};font-size:11px;font-weight:700;letter-spacing:2.6px;text-transform:uppercase;color:${p.muted}">Your code</div>
+<div class="nx-code" style="font-family:${EMAIL_MONO_STACK};font-size:36px;font-weight:800;letter-spacing:12px;color:${p.brandDeep};margin-top:8px;padding-left:12px">${code}</div>
+</td>
+</tr>
+<tr>
+<td align="center" style="font-size:0;line-height:0">
+<div style="width:0;height:0;border-left:9px solid transparent;border-right:9px solid transparent;border-top:10px solid ${p.tint};margin:0 auto"></div>
+</td>
+</tr>
+</table>
+</td>
+</tr>
+</table>`
+}
+
 export function otpEmail({ code, purpose }) {
   const copy = PURPOSE_COPY[purpose] || PURPOSE_COPY.signup
   const text = `Your Nexus Chat code is ${code}. Enter this code to ${copy.action}. It expires in 10 minutes. If you did not request this, ignore this email.`
+  const content = `<p style="margin:0 0 18px">Enter this code to ${escapeHtml(copy.action)}. It stays valid for 10 minutes.</p>
+${otpBubble(code)}`
   const html = emailLayout({
     preheader: `Your Nexus Chat code is ready. Enter it to ${copy.action}.`,
     title: copy.subject,
     heading: copy.heading,
-    content: `<p style="margin:0 0 8px">Use this code to ${escapeHtml(copy.action)}:</p>
-<p style="margin:8px 0 0;font-size:34px;font-weight:700;letter-spacing:8px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;text-align:center;color:${EMAIL_PALETTE.blue}">${code}</p>`,
+    content,
     footer: 'This code expires in 10 minutes. If you did not request this, you can ignore this email.',
   })
   return { subject: copy.subject, text, html }

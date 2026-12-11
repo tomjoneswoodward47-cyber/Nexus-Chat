@@ -9,9 +9,9 @@ import { getWallpaperById } from '../../lib/wallpapers'
 import { encryptMessage, decryptMessage, NO_PEER_KEY_MESSAGE } from '../../lib/crypto/e2ee'
 import { useCall } from '../../lib/callContextState'
 import { sendChatMessage, toggleMessageReaction, sendReadReceipt } from '../../lib/persistence'
-import { isChatServiceAvailable, newId } from '../../lib/persistence'
+import { isChatServiceAvailable, newId, archiveChat } from '../../lib/persistence'
 import { useAuth } from '../../lib/authContextState'
-import { Search, X, MessageCircle, Video, Phone, MessageSquare, UserRound, UserX, UserCheck, Flag } from 'lucide-react'
+import { Search, X, MessageCircle, Video, Phone, MessageSquare, UserRound, UserX, UserCheck, Flag, Archive } from 'lucide-react'
 import ChatButton from './ChatButton'
 import VerificationBadge from './VerificationBadge'
 import ContactInfoDialog from './ContactInfoDialog'
@@ -204,6 +204,19 @@ export default function ChatView({ chat, onBack, autoStartCall = false }) {
       setMenuError(error?.message || 'Could not update the block state.')
     }
   }, [peerId, recipientBlocked])
+
+  // Parks this conversation in the viewer's own archive and returns to the list,
+  // where it moves out of the active chats and into the archive view.
+  const handleArchive = useCallback(async () => {
+    setRecipientMenuOpen(false)
+    setMenuError('')
+    try {
+      await archiveChat(chat.id, user?.id)
+      onBack?.()
+    } catch (error) {
+      setMenuError(error?.message || 'Could not archive this conversation.')
+    }
+  }, [chat.id, user?.id, onBack])
 
   const scrollToBottom = useCallback(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'end' })
@@ -502,6 +515,7 @@ export default function ChatView({ chat, onBack, autoStartCall = false }) {
                 {videoSupported && (
                   <MenuItem icon={Video} disabled={Boolean(call)} onClick={() => { setRecipientMenuOpen(false); startCall(true) }}>Video call</MenuItem>
                 )}
+                <MenuItem icon={Archive} onClick={handleArchive}>Archive conversation</MenuItem>
                 <div className="my-1 h-px bg-border" />
                 <MenuItem icon={recipientBlocked ? UserCheck : UserX} tone="danger" onClick={handleBlockToggle}>
                   {recipientBlocked ? 'Unblock user' : 'Block user'}

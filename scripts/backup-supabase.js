@@ -5,15 +5,19 @@
 // portable INSERT that replays through jsonb_populate_record, which preserves
 // column types (uuid, jsonb, timestamptz, numeric, arrays, bytea, ...).
 //
-// Usage:  node scripts/backup-supabase.js
+// Usage:  node scripts/backup-supabase.js [--prune=<N>]
 // Needs:  SUPABASE_DB_URL in .env.local (gitignored) or the environment.
 // Output: supabase/backups/<timestamp>_public_data.sql
+//         supabase/backups/<timestamp>_public_data.sql.sha256  (checksum sidecar)
+// --prune=N keeps the newest N dumps and deletes older ones (plus sidecars).
+// Also runnable as `npm run backup`; verified by `npm run backup:rehearse`.
 
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createHash } from 'node:crypto'
 import pg from 'pg'
+import { selectPrunable } from './lib/backup-plan.js'
 
 const { Client } = pg
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -53,7 +57,28 @@ function buildClientConfig(url) {
   return config
 }
 
-async function main() {
+// Retention: keep the newest `keep` dumps (and drop the older ones plus their
+// sha256 sidecars). Opt-in via `--prune=<N>` so a plain run never deletes data.
+function pruneBackups(keep) {
+  if (!Number.isFinite(keep) || keep <= 0) return
+  let files = []
+  try { files = fs.readdirSync(OUT_DIR) } catch { return }
+  const prunable = selectPrunable(files, keep)
+  for (const name of prunable) {
+    try { fs.unlinkSync(path.join(OUT_DIR, name)) } catch { /* already gone */ }
+  }
+  if (prunable.length) {
+    console.log(`Pruned ${prunable.length} old file(s), keeping the newest ${keep} dump(s).`)
+  }
+}
+
+async function main(argv = []) {
+  const options = { prune: 0 }
+  for (const arg of argv) {
+    const [flag, value] = arg.split('=')
+    if (flag === '--prune') options.prune = Number.parseInt(value, 10) || 0
+  }
+
   const url = resolveDbUrl()
   const stamp = new Date().toISOString().replace(/[:.]/g, '-')
   fs.mkdirSync(OUT_DIR, { recursive: true })
@@ -115,6 +140,9 @@ async function main() {
     const sql = lines.join('\n')
     fs.writeFileSync(outFile, sql)
     const checksum = createHash('sha256').update(sql).digest('hex')
+    // Persist the checksum as a sidecar (sha256sum format) so a restore rehearsal
+    // can prove the dump is byte-consistent without re-deriving it by hand.
+    fs.writeFileSync(`${outFile}.sha256`, `${checksum}  ${path.basename(outFile)}\n`)
 
     console.log(`Backup written: ${path.relative(ROOT, outFile)}`)
     console.log(`Tables: ${manifest.length} | total rows: ${manifest.reduce((sum, m) => sum + m.rows, 0)}`)
@@ -123,9 +151,11 @@ async function main() {
   } finally {
     await client.end()
   }
+
+  pruneBackups(options.prune)
 }
 
-main().catch((error) => {
+main(process.argv.slice(2)).catch((error) => {
   console.error(`Backup failed: ${error.message}`)
   process.exitCode = 1
 })

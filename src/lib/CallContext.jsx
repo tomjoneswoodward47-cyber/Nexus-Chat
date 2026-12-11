@@ -35,6 +35,8 @@ import { CALL_TRACE, createCallTraceStore, detectPlatform, outcomeFromError, ref
 import { startCallTraceSync } from './callTraceSync'
 import { dispatchCallNotification, startCallPush } from './callPush'
 import { isRealtimeClientConfigured, startRealtimeInbox } from './realtimeClient'
+import { isBackendSignalingConfigured, startBackendSignaling } from './backendSignaling'
+import { applyTurnCredentials } from './callIce'
 
 // One durable trace buffer for the whole app session. Kept at module scope so a
 // call's timeline survives re-renders and the background outbox can drain it
@@ -105,8 +107,9 @@ function subscribeChannel(channel) {
 
 // A short-lived channel pointed at one user's inbox. Realtime broadcast is not
 // replayed, so the channel must be fully subscribed before the message is sent
-// and kept alive briefly afterwards for it to flush.
-async function sendInbox(peerId, event, payload) {
+// and kept alive briefly afterwards for it to flush. This is the default
+// transport; the self-hosted signalling server supersedes it when configured.
+async function sendInboxViaSupabase(peerId, event, payload) {
   const name = inboxChannelName(peerId)
   if (!supabase || !name || typeof window === 'undefined') return false
   const channel = supabase.channel(name, { config: { broadcast: { self: false } } })
@@ -150,6 +153,7 @@ function primeAudio() {
 export function CallProvider({ children }) {
   const { user } = useAuth()
   const userId = user?.id ? String(user.id) : null
+  const displayName = user?.fullName || user?.firstName || user?.email || null
 
   const [call, setCall] = useState(null)
   const [localStream, setLocalStream] = useState(null)
@@ -172,6 +176,9 @@ export function CallProvider({ children }) {
   // false = earpiece, null = none). Used to skip redundant native calls, which
   // would otherwise deactivate/reactivate the audio session and cause dropouts.
   const appliedRouteRef = useRef(null)
+  // The active self-hosted signalling client, set once it connects. When null
+  // (the default), call control falls back to the Supabase Realtime inbox.
+  const backendRef = useRef(null)
 
   userIdRef.current = userId
   const videoSupported = useMemo(() => isWebRtcSupported() || isNativeCallAvailable(), [])
@@ -272,6 +279,17 @@ export function CallProvider({ children }) {
     }
   }, [clearRemoteMedia])
 
+  // Routes call-control messages to whichever signalling transport is active.
+  // When the self-hosted signalling server is configured it owns the inbox
+  // (register, presence, call state); otherwise the default Supabase Realtime
+  // inbox is used unchanged. Reads the ref at call time so it always sees the
+  // transport that is currently connected.
+  const sendInbox = useCallback((peerId, event, payload) => {
+    const backend = backendRef.current
+    if (backend) return backend.sendInbox(peerId, event, payload)
+    return sendInboxViaSupabase(peerId, event, payload)
+  }, [])
+
   // Ends the local call. `notify` tells the other side; remote-initiated endings
   // pass false so two clients cannot bounce a hangup back and forth.
   const endCallInternal = useCallback((patch = {}, notify = true) => {
@@ -289,9 +307,11 @@ export function CallProvider({ children }) {
         if (callRef.current?.state === 'ended') setCallState(null)
       }, ENDED_DISMISS_MS)
     }
-  }, [cleanupMedia, setCallState])
+  }, [cleanupMedia, sendInbox, setCallState])
 
   const sendCall = useCallback((event, payload) => {
+    const backend = backendRef.current
+    if (backend) return backend.sendCall(event, payload)
     const channel = callChannelRef.current
     if (!channel?.send) return Promise.resolve(false)
     try {
@@ -727,7 +747,7 @@ export function CallProvider({ children }) {
         if (callRef.current?.id === id && callRef.current.state === 'ringing') endCallInternal({ error: 'No answer' })
       }, RING_TIMEOUT_MS)
     }
-  }, [applyAudioRoute, endCallInternal, ensureTransport, noteTransportFailure, openCallChannel, patchCall, setCallState, speakerphoneSupported, user])
+  }, [applyAudioRoute, endCallInternal, ensureTransport, noteTransportFailure, openCallChannel, patchCall, sendInbox, setCallState, speakerphoneSupported, user])
 
   // ---- Callee (incoming) ----
 
@@ -797,7 +817,7 @@ export function CallProvider({ children }) {
         }
       }, RING_TIMEOUT_MS)
     }
-  }, [endCallInternal, openCallChannel, setCallState])
+  }, [endCallInternal, openCallChannel, sendInbox, setCallState])
 
   const handleReady = useCallback(async (payload) => {
     const current = callRef.current
@@ -870,9 +890,11 @@ export function CallProvider({ children }) {
   // Opt-in Centrifugo transport: when VITE_REALTIME_URL is configured, also join
   // the user's call inbox so a wake-up reaches this device even when the browser
   // tab is backgrounded. Inert (no connection) when the URL is unset, so the
-  // default Supabase Realtime inbox above is the only path in that case.
+  // default Supabase Realtime inbox above is the only path in that case. It also
+  // stands down when the self-hosted signalling server is configured, so only
+  // one inbox transport is ever carrying call control.
   useEffect(() => {
-    if (!userId || !isRealtimeClientConfigured()) return undefined
+    if (!userId || isBackendSignalingConfigured() || !isRealtimeClientConfigured()) return undefined
     let active = true
     let handle = null
     startRealtimeInbox({
@@ -895,6 +917,47 @@ export function CallProvider({ children }) {
     }
   }, [userId, handleRing, handleReady, handleDecline, handleBusy, handleHangup])
 
+  // Opt-in self-hosted signalling server (backend/): when VITE_SIGNALING_URL is
+  // set this becomes the active signalling transport. It registers the user,
+  // tracks presence, relays call control and the WebRTC handshake, and reports
+  // the peer's mute/camera state through the same handlers the Supabase Realtime
+  // path uses, so the orchestration above is unchanged. Inert (never connected)
+  // when the URL is unset, so the default path is the only one in that case.
+  useEffect(() => {
+    if (!userId || !isBackendSignalingConfigured()) return undefined
+    let active = true
+    let handle = null
+    startBackendSignaling({
+      userId,
+      displayName,
+      getAccessToken: async () => (await supabase?.auth.getSession())?.data?.session?.access_token,
+      // Prefer the server-issued short-lived TURN credentials over the static
+      // build-time ones, so relay access never ships a long-lived secret.
+      requestTurn: true,
+      handlers: {
+        [CALL_EVENTS.RING]: handleRing,
+        [CALL_EVENTS.READY]: handleReady,
+        [CALL_EVENTS.DECLINE]: handleDecline,
+        [CALL_EVENTS.BUSY]: handleBusy,
+        [CALL_EVENTS.HANGUP]: handleHangup,
+        [CALL_EVENTS.OFFER]: handleOffer,
+        [CALL_EVENTS.ANSWER]: handleAnswer,
+        [CALL_EVENTS.ICE]: handleIce,
+        [CALL_EVENTS.MEDIA]: handleMedia,
+        onTurnCredentials: (payload) => { applyTurnCredentials(payload) },
+      },
+    }).then((result) => {
+      if (!active) { result?.stop?.(); return }
+      handle = result
+      backendRef.current = result?.signaling || null
+    }).catch(() => { /* the signalling transport is best-effort */ })
+    return () => {
+      active = false
+      backendRef.current = null
+      handle?.stop?.()
+    }
+  }, [userId, displayName, handleRing, handleReady, handleDecline, handleBusy, handleHangup, handleOffer, handleAnswer, handleIce, handleMedia])
+
   // ---- Public API ----
 
   const acceptCall = useCallback(async () => {
@@ -916,7 +979,7 @@ export function CallProvider({ children }) {
     }
     patchCall({ localVideo: current.kind === CALL_KINDS.VIDEO })
     await sendInbox(current.peerId, CALL_EVENTS.READY, { callId: current.id })
-  }, [endCallInternal, ensureTransport, noteTransportFailure, patchCall])
+  }, [endCallInternal, ensureTransport, noteTransportFailure, patchCall, sendInbox])
 
   const declineCall = useCallback(() => {
     const current = callRef.current
@@ -926,7 +989,7 @@ export function CallProvider({ children }) {
     }
     cleanupMedia()
     setCallState(null)
-  }, [cleanupMedia, setCallState])
+  }, [cleanupMedia, sendInbox, setCallState])
 
   const endCall = useCallback(() => {
     endCallInternal({ error: '' })

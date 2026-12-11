@@ -5,7 +5,9 @@ import {
   NOTIFICATION_ACTIONS,
   buildMessageNotification,
   resolveNotificationPreferences,
+  showIncomingMessageNotification,
   showIncomingNotification,
+  updateNotificationPreview,
 } from '../src/lib/notifications.js'
 
 const read = (path) => fs.readFileSync(new URL(path, import.meta.url), 'utf8')
@@ -155,12 +157,95 @@ test('system notifications fall back to the Notification constructor without a w
   }
 })
 
-test('message polling and realtime both route through showIncomingNotification', () => {
-  assert.match(persistence, /import \{ buildMessageNotification, showIncomingNotification \} from '\.\/notifications\.js'/)
+test('an encrypted message notification upgrades to its decrypted text in place', async () => {
+  const browser = stubBrowser()
+  try {
+    const detail = showIncomingMessageNotification(
+      { id: 'm-1', type: 'text', encrypted: true, content: 'ciphertext', chat_id: 'chat-42' },
+      {
+        chatId: 'chat-42',
+        decrypt: async (chatId, content) => {
+          assert.equal(chatId, 'chat-42')
+          assert.equal(content, 'ciphertext')
+          return 'See you at 5'
+        },
+      },
+    )
+
+    // First paint: the silent lock label, keyed to the message so it can be replaced.
+    assert.equal(browser.events.length, 1)
+    assert.equal(browser.events[0].detail.preview, 'Encrypted message')
+    assert.equal(browser.events[0].detail.id, 'msg-m-1')
+    assert.notEqual(browser.events[0].detail.update, true)
+    assert.equal(detail.id, 'msg-m-1')
+
+    await flush()
+
+    // Second paint: the real text, flagged as an in-place update on the same id/tag.
+    assert.equal(browser.events.length, 2)
+    const upgrade = browser.events[1].detail
+    assert.equal(upgrade.update, true)
+    assert.equal(upgrade.id, 'msg-m-1')
+    assert.equal(upgrade.tag, 'chat-42')
+    assert.equal(upgrade.preview, 'See you at 5')
+  } finally {
+    browser.restore()
+  }
+})
+
+test('an unreadable encrypted message keeps only the silent placeholder', async () => {
+  const browser = stubBrowser()
+  try {
+    showIncomingMessageNotification(
+      { id: 'm-2', type: 'text', encrypted: true, content: 'x', chat_id: 'c' },
+      { chatId: 'c', decrypt: async () => { throw new Error('no peer key') } },
+    )
+    await flush()
+    assert.equal(browser.events.length, 1)
+    assert.equal(browser.events[0].detail.preview, 'Encrypted message')
+    assert.notEqual(browser.events[0].detail.update, true)
+  } finally {
+    browser.restore()
+  }
+})
+
+test('a plaintext message never triggers a decrypt-driven update', async () => {
+  const browser = stubBrowser()
+  try {
+    let called = false
+    showIncomingMessageNotification(
+      { id: 'm-3', type: 'text', content: 'Hi there', chat_id: 'c' },
+      { chatId: 'c', decrypt: async () => { called = true; return 'nope' } },
+    )
+    await flush()
+    assert.equal(called, false)
+    assert.equal(browser.events.length, 1)
+    assert.equal(browser.events[0].detail.preview, 'Hi there')
+  } finally {
+    browser.restore()
+  }
+})
+
+test('preview updates reuse the same id and tag without a fresh dismiss cycle', () => {
+  const browser = stubBrowser()
+  try {
+    updateNotificationPreview({ id: 'msg-9', title: 'Ada', preview: 'Real text', chatId: 'chat-9' })
+    assert.equal(browser.events.length, 1)
+    assert.equal(browser.events[0].detail.update, true)
+    assert.equal(browser.events[0].detail.id, 'msg-9')
+    assert.equal(browser.events[0].detail.tag, 'chat-9')
+    assert.equal(browser.events[0].detail.preview, 'Real text')
+  } finally {
+    browser.restore()
+  }
+})
+
+test('message polling and realtime both route through the shared notification helper', () => {
+  assert.match(persistence, /import \{ buildMessageNotification, showIncomingMessageNotification \} from '\.\/notifications\.js'/)
   // Every incoming message notification goes through the shared helper so the
   // popup, the system notification and the sound stay in sync.
-  assert.match(persistence, /for \(const notification of notifications\) showIncomingNotification\(notification\)/)
-  assert.match(persistence, /showIncomingNotification\(\{ \.\.\.buildMessageNotification\(row\), tag: String\(row\.chat_id\), chatId: String\(row\.chat_id\) \}\)/)
+  assert.match(persistence, /for \(const notification of notifications\) showIncomingMessageNotification\(notification\.source, \{ chatId: notification\.chatId \}\)/)
+  assert.match(persistence, /showIncomingMessageNotification\(row, \{ chatId: String\(row\.chat_id\) \}\)/)
   // The raw event must never be emitted directly, or the OS notification and
   // sound would be skipped.
   assert.doesNotMatch(persistence, /emit\('nexus:incoming-notification'/)
@@ -182,4 +267,7 @@ test('the in-app stack renders in every layout with a manual dismiss control', (
   assert.match(stack, /aria-label="Dismiss notification"/)
   assert.match(stack, /pointer-events-auto/)
   assert.match(stack, /role="status"/)
+  // Decrypted previews swap the existing entry in place rather than stacking a duplicate.
+  assert.match(stack, /detail\.update/)
+  assert.match(stack, /prev\.map\(\(item\) => \(item\.id === id \? next : item\)\)/)
 })

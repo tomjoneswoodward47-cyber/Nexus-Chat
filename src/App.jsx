@@ -23,6 +23,7 @@ const Home = lazy(() => import("./pages/Home.jsx"));
 const ChatPage = lazy(() => import("./pages/ChatPage.jsx"));
 const SettingsPage = lazy(() => import("./pages/SettingsPage.jsx"));
 const ContactsPanel = lazy(() => import("./components/chat/ContactsPanel.jsx"));
+const ArchivedPanel = lazy(() => import("./components/chat/ArchivedPanel.jsx"));
 const FeedsPage = lazy(() => import("./pages/FeedsPage.jsx"));
 const LegalPage = lazy(() => import("./pages/LegalPage.jsx"));
 const DeleteAccountPage = lazy(() => import("./pages/DeleteAccountPage.jsx"));
@@ -90,6 +91,7 @@ function App() {
               <Route path="settings" element={<SettingsPage />} />
               <Route path="settings/:section" element={<SettingsPage />} />
               <Route path="contacts" element={<ContactsPanel />} />
+              <Route path="archive" element={<ArchivedPanel />} />
               <Route path="feeds" element={<FeedsPage />} />
               <Route path="privacy" element={<LegalPage doc="privacy" />} />
               <Route path="terms" element={<LegalPage doc="terms" />} />

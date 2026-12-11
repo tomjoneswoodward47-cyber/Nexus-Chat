@@ -34,6 +34,18 @@ export default function NotificationStack() {
         url: detail.url,
       }
 
+      // An update swaps a still-visible entry in place (no sound, no re-add), so a
+      // decrypted preview replaces the encrypted placeholder without resurrecting a
+      // notification the user already dismissed.
+      if (detail.update) {
+        setNotifications((prev) => (
+          prev.some((item) => item.id === id)
+            ? prev.map((item) => (item.id === id ? next : item))
+            : prev
+        ))
+        return
+      }
+
       setNotifications((prev) => {
         const withoutDuplicate = prev.filter((item) => item.id !== id)
         return [...withoutDuplicate, next].slice(-MAX_VISIBLE)

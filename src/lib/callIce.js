@@ -12,7 +12,10 @@
 //   VITE_TURN_CREDENTIAL    optional TURN credential
 //
 // TURN credentials are visible in the browser by design (that is how WebRTC
-// works); issue short-lived credentials where your provider supports them.
+// works), issue short-lived credentials where your provider supports them. The
+// static VITE_TURN_* values are the fallback; when the signalling server offers
+// short-lived credentials (coturn `use-auth-secret`) the client prefers them
+// via `applyTurnCredentials`.
 
 const DEFAULT_STUN_URLS = [
   'stun:stun.l.google.com:19302',
@@ -24,6 +27,14 @@ function list(value) {
     .split(',')
     .map((entry) => entry.trim())
     .filter(Boolean)
+}
+
+function serverUrls(server) {
+  return Array.isArray(server?.urls) ? server.urls : [server?.urls]
+}
+
+function isTurnServer(server) {
+  return serverUrls(server).some((url) => typeof url === 'string' && /^turns?:/i.test(url.trim()))
 }
 
 export function buildIceServers(env = {}) {
@@ -45,3 +56,20 @@ export function buildIceServers(env = {}) {
 }
 
 export const ICE_SERVERS = buildIceServers(import.meta.env || {})
+
+// Replaces the live TURN entry with short-lived credentials issued by the
+// signalling server. The array is mutated in place (never reassigned) because
+// callTransport captures `ICE_SERVERS` by reference, so the next peer
+// connection created for a call uses the freshly issued credentials. Returns
+// false for an incomplete credential set, leaving the fallback in place.
+export function applyTurnCredentials(credentials, target = ICE_SERVERS) {
+  if (!credentials || typeof credentials !== 'object') return false
+  if (!Array.isArray(target?.iceServers)) return false
+  const urls = list(credentials.urls)
+  const username = String(credentials.username ?? '').trim()
+  const credential = String(credentials.credential ?? '').trim()
+  if (!urls.length || !username || !credential) return false
+  const rest = target.iceServers.filter((server) => !isTurnServer(server))
+  target.iceServers.splice(0, target.iceServers.length, ...rest, { urls, username, credential })
+  return true
+}

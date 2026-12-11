@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { MagnifyingGlassIcon, ChatBubbleLeftRightIcon, PhoneIcon, UserPlusIcon, ExclamationTriangleIcon } from '@heroicons/react/24/solid'
+import { MagnifyingGlassIcon, ChatBubbleLeftRightIcon, PhoneIcon, UserPlusIcon, ExclamationTriangleIcon, ArchiveBoxIcon } from '@heroicons/react/24/solid'
 import ChatListItem from './ChatListItem'
 import Avatar from './Avatar'
 import UnsavedContactPrompt from './UnsavedContactPrompt'
@@ -10,6 +10,7 @@ import { useNow } from '../../lib/useNow'
 import { SyncSpinner } from '../SyncIndicator'
 import { createChat, getChats, searchUserByNexusId, formatNexusId, addContact, isContactSaved } from '../../lib/persistence'
 import { applyNexusIdFormat } from '../../lib/nexusIdFormat'
+import { splitByArchive } from '../../lib/chatArchive'
 
 // eslint-disable-next-line react/prop-types
 export default function ChatSidebar({ activeTab, onTabChange }) {
@@ -215,7 +216,10 @@ export default function ChatSidebar({ activeTab, onTabChange }) {
     await runLookupAction(action, foundUser)
   }
 
-  const filteredChats = chats.filter(chat =>
+  // Archived conversations stay out of the main list and live in the archive
+  // view; the entry point below is only shown when there is something to open.
+  const { active: activeChats, archived: archivedChats } = splitByArchive(chats)
+  const filteredChats = activeChats.filter(chat =>
     chat.title.toLowerCase().includes(searchQuery.toLowerCase())
   )
 
@@ -243,6 +247,17 @@ export default function ChatSidebar({ activeTab, onTabChange }) {
                 className="w-full pl-10 pr-4 py-2 bg-muted border-none rounded-lg text-foreground focus:ring-2 focus:ring-ring"
               />
             </div>
+            {archivedChats.length > 0 && (
+              <button
+                type="button"
+                onClick={() => navigate('/app/archive')}
+                className="mt-2 flex w-full items-center gap-2 rounded-lg border border-border bg-card px-3 py-2 text-sm font-medium text-foreground transition hover:bg-muted"
+              >
+                <ArchiveBoxIcon className="w-4 h-4 text-primary flex-shrink-0" />
+                <span className="truncate">Archived conversations</span>
+                <span className="ml-auto flex-shrink-0 rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">{archivedChats.length}</span>
+              </button>
+            )}
           </div>
 
           <div className="flex-1 overflow-y-auto" aria-busy={chatsLoading || chatsSyncing || undefined}>

@@ -16,6 +16,8 @@ const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8')
 
 const CALLING_KEYS = [
   'VITE_REALTIME_URL',
+  'VITE_SIGNALING_URL',
+  'JWT_SECRET',
   'CENTRIFUGO_TOKEN_HMAC_SECRET',
   'APNS_TEAM_ID',
   'APNS_KEY_ID',

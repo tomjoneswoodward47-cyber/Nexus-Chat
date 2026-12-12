@@ -132,6 +132,8 @@ const VERCEL_KEYS = [
   'FCM_PROJECT_ID',
   'FCM_CLIENT_EMAIL',
   'FCM_PRIVATE_KEY',
+  'ALERT_WEBHOOK_SECRET',
+  'ALERT_EMAIL_TO',
 ]
 
 function parseEnvFile(filePath) {

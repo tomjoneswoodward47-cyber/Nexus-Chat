@@ -40,6 +40,8 @@ credentials this document is responsible for.
 | `LIVE_SMOKE_EMAIL_BASE` / `LIVE_SMOKE_PASSWORD` | Operator-only | Creating the four throwaway accounts | The smoke flow refuses to run |
 | `LIVE_SMOKE_MAILBOX_URL` *or* `OTP_HASH_SECRET` | Operator-only | Reading the four-digit codes back | With neither, the smoke flow refuses to run; with the mailbox alone it needs no service-role key |
 | `CREDENTIAL_VAULT_KEY` | Local-only | Reading/writing the encrypted rotation vault | Rotation and rollback are refused |
+| `ALERT_WEBHOOK_SECRET` | Server-only | Authenticating the operator-alert webhook (`api/alerts/webhook.js`) that the backup-staleness and call-delivery circuits POST to (carried in the webhook URL as `?token=…`) | The endpoint fails closed (503) and no alert is ever relayed to a human |
+| `ALERT_EMAIL_TO` | Server-only | Recipient for the operator alerts relayed by `api/alerts/webhook.js` | Defaults to the verified Resend sender when empty |
 
 Generate the HMAC/secret values with 32 random bytes:
 
@@ -54,7 +56,7 @@ node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 | Local development | `.env.local` (gitignored) | Copy names from `.env.example`. The committed `.env` holds only public values and **empty** server secrets. |
 | Vercel (Production) | `npm run vercel:env:sync` or the **Set up production** workflow | Server secrets are written as Vercel `sensitive` variables; browser-safe values as `plain`. The token is read from `VERCEL_TOKEN` and never written to a file. |
 | Supabase Edge | `supabase secrets set OTP_HASH_SECRET=…` | Must equal the Vercel value so a code issued by one runtime verifies against the other. |
-| GitHub Actions | Repository secrets | `VERCEL_DEPLOY_HOOK_URL`, `VERCEL_TOKEN`, `VERCEL_PROJECT_ID`, `VERCEL_ORG_ID`, `SUPABASE_DB_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `RESEND_API_KEY`, `RESEND_FROM`, `ADMIN_SESSION_SECRET`, `CREDENTIAL_VAULT_KEY`. |
+| GitHub Actions | Repository secrets | `VERCEL_DEPLOY_HOOK_URL`, `VERCEL_TOKEN`, `VERCEL_PROJECT_ID`, `VERCEL_ORG_ID`, `SUPABASE_DB_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `RESEND_API_KEY`, `RESEND_FROM`, `ADMIN_SESSION_SECRET`, `CREDENTIAL_VAULT_KEY`, `CALLING_ALERT_WEBHOOK_URL`. `BACKUP_MAX_AGE_DAYS` is a repository **variable** (used as `vars.BACKUP_MAX_AGE_DAYS`). |
 | Live smoke test | `.env.local` or an exported shell variable | Operator-only. Never pushed to Vercel or baked into a build. |
 
 `scripts/generate-runtime-env.js` merges local files into `.env.production` and

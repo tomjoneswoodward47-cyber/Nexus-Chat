@@ -1,0 +1,56 @@
+name: Database backup staleness
+
+# Pages when the newest uploaded database-backup artifact goes stale, so a
+# revoked SUPABASE_DB_URL secret or a disabled backup workflow alerts instead of
+# letting the recovery point drift silently. This is the scheduler for
+# scripts/backup-staleness.mjs (the nightly .github/workflows/backup.yml takes the
+# dump); it judges freshness from the backup artifacts, so it also catches a job
+# that still runs but no longer produces dumps.
+#
+# The webhook is optional: with no webhook configured a stale backup fails this
+# job, so the drift is still visible in the Actions UI.
+
+on:
+  schedule:
+    # 06:07 UTC every day — a few hours after the 02:23 UTC backup.
+    - cron: '7 6 * * *'
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: database-backup-staleness
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: List the uploaded backup artifacts
+        id: artifacts
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const artifacts = await github.paginate(
+              github.rest.actions.listArtifactsForRepo,
+              { owner: context.repo.owner, repo: context.repo.repo, per_page: 100 },
+              (response) => response.data.artifacts,
+            )
+            const entries = artifacts
+              .filter((artifact) => !artifact.expired && artifact.name.startsWith('supabase-data-backup-'))
+              .map((artifact) => ({ file: artifact.name, mtimeMs: Date.parse(artifact.created_at) }))
+            core.setOutput('entries', JSON.stringify(entries))
+            core.info(`found ${entries.length} non-expired backup artifact(s)`)
+
+      - name: Evaluate staleness and alert
+        env:
+          BACKUP_DUMP_ENTRIES: ${{ steps.artifacts.outputs.entries }}
+          BACKUP_MAX_AGE_DAYS: ${{ vars.BACKUP_MAX_AGE_DAYS }}
+          BACKUP_ALERT_WEBHOOK_URL: ${{ secrets.BACKUP_ALERT_WEBHOOK_URL }}
+          CALLING_ALERT_WEBHOOK_URL: ${{ secrets.CALLING_ALERT_WEBHOOK_URL }}
+        run: node scripts/backup-staleness.mjs

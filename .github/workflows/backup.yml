@@ -65,9 +65,11 @@ jobs:
           retention-days: 30
           if-no-files-found: error
 
-      # The alert circuit for a stale backup is scripts/backup-staleness.mjs; run
-      # it from any scheduler that can reach the operator webhook. Here we only
-      # note when the whole job is inert so the skip is visible in the UI.
+      # The alert circuit for a stale backup is scripts/backup-staleness.mjs,
+      # scheduled by .github/workflows/backup-staleness.yml (it judges freshness
+      # from the uploaded artifacts, so it also catches a job that runs but stops
+      # producing dumps). Here we only note when the whole job is inert so the
+      # skip is visible in the UI.
       - name: Note skipped backup
         if: ${{ env.SUPABASE_DB_URL == '' }}
         run: echo "::notice::SUPABASE_DB_URL secret is not set; skipping the backup."

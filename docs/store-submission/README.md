@@ -28,7 +28,7 @@ Three migrations were pending, not two (`20261017080000`, `20261020090000`,
 | Step | Result |
 | --- | --- |
 | Pre-migration backup (`scripts/backup-supabase.js`) | 21 tables / 55 rows; SHA-256 `085a150c…f934f5` |
-| Apply (`scripts/apply-pending-migrations.mjs`) | 3 migrations in one transaction, recorded in `supabase_migrations.schema_migrations` |
+| Apply (one-off script, since retired) | 3 migrations in one transaction, recorded in `supabase_migrations.schema_migrations` |
 | Object verification (one-off script, since retired) | 19 / 19 checks pass |
 | Schema verification (`npm run db:verify`) | 22 migrations listed, pass |
 | `payment-qr` storage bucket | Removed via the Storage API (one-off script, since retired) |

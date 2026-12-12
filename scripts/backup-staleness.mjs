@@ -16,6 +16,9 @@
 //   BACKUP_MAX_AGE_DAYS            freshness window in days (default 7)
 //   CALLING_ALERT_WEBHOOK_URL      where to POST the JSON alert
 //   BACKUP_ALERT_WEBHOOK_URL       per-circuit override for the above
+//   BACKUP_DUMP_ENTRIES            JSON [{file,mtimeMs}] to judge instead of the
+//                                  local directory (CI artifact mode); unset to
+//                                  read supabase/backups/
 //
 // Exit codes: 0 = fresh (or alert delivered), 1 = stale and the alert could not
 // be delivered (so a scheduler can retry / page on the job itself).
@@ -40,6 +43,25 @@ function readEntries(dir) {
     })
 }
 
+// Entries to judge: a CI artifact override (BACKUP_DUMP_ENTRIES, a JSON
+// [{ file, mtimeMs }] array built from the newest uploaded dump artifacts) takes
+// precedence over the local supabase/backups/ directory, so the same circuit runs
+// on a schedule in GitHub Actions without an operator host. A malformed override
+// is treated as "no backups" so the alert still fires loudly.
+export function resolveEntries(env = {}, fromFs = () => readEntries(BACKUP_DIR)) {
+  const raw = String(env.BACKUP_DUMP_ENTRIES ?? '').trim()
+  if (!raw) return fromFs()
+  try {
+    const parsed = JSON.parse(raw)
+    if (!Array.isArray(parsed)) return []
+    return parsed
+      .filter((entry) => entry && typeof entry.file === 'string')
+      .map((entry) => ({ file: entry.file, mtimeMs: Number(entry.mtimeMs) || 0 }))
+  } catch {
+    return []
+  }
+}
+
 // Pure decision over an already-read directory listing (testable without fs).
 export function evaluateEntries(entries = [], { env = {}, now = Date.now() } = {}) {
   const maxAgeDays = resolveMaxAgeDays(env)
@@ -48,7 +70,7 @@ export function evaluateEntries(entries = [], { env = {}, now = Date.now() } = {
 }
 
 export function evaluate(env = {}, now = Date.now()) {
-  return evaluateEntries(readEntries(BACKUP_DIR), { env, now })
+  return evaluateEntries(resolveEntries(env), { env, now })
 }
 
 export async function main(env = process.env, { dryRun = false } = {}) {

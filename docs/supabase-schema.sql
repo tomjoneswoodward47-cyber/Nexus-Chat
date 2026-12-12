@@ -1035,7 +1035,7 @@ grant execute on function public.list_member_profiles(uuid[]) to authenticated, 
 --           (adds public.list_member_profiles(uuid[])), applied on its own after
 --           20261017080000, 20261020090000 and 20261020100000 were confirmed
 --           already present on the remote project.
--- Method    scripts/apply-pending-migrations.mjs — one transaction behind an
+-- Method    one-off apply script (since retired) — one transaction behind an
 --           advisory lock, each version recorded in
 --           supabase_migrations.schema_migrations; the three earlier files
 --           reported SKIP (already applied).

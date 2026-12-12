@@ -19,7 +19,7 @@ import {
   summarizeDump,
   verifyDump,
 } from '../scripts/lib/backup-plan.js'
-import { evaluateEntries } from '../scripts/backup-staleness.mjs'
+import { evaluateEntries, resolveEntries } from '../scripts/backup-staleness.mjs'
 import { rehearse } from '../scripts/restore-rehearsal.mjs'
 
 const DAY = 24 * 60 * 60 * 1000
@@ -101,6 +101,26 @@ test('evaluateEntries drives the staleness decision from entries + env', () => {
   assert.equal(stale.payload.newestFile, 'a.sql')
 
   assert.equal(evaluateEntries([], { env: {}, now }).stale, true)
+})
+
+test('resolveEntries honours the CI artifact override without touching the disk', () => {
+  const override = JSON.stringify([{ file: 'supabase-data-backup-1.sql', mtimeMs: 1000 }])
+  const noFs = () => { throw new Error('must not read the filesystem') }
+  assert.deepEqual(resolveEntries({ BACKUP_DUMP_ENTRIES: override }, noFs), [
+    { file: 'supabase-data-backup-1.sql', mtimeMs: 1000 },
+  ])
+})
+
+test('resolveEntries treats empty and malformed overrides as no backups', () => {
+  const noFs = () => { throw new Error('must not read the filesystem') }
+  assert.deepEqual(resolveEntries({ BACKUP_DUMP_ENTRIES: '[]' }, noFs), [])
+  assert.deepEqual(resolveEntries({ BACKUP_DUMP_ENTRIES: 'not-json' }, noFs), [])
+  assert.deepEqual(resolveEntries({ BACKUP_DUMP_ENTRIES: '{"file":"a.sql"}' }, noFs), [])
+})
+
+test('resolveEntries falls back to the filesystem when no override is set', () => {
+  const fallback = [{ file: 'x.sql', mtimeMs: 5 }]
+  assert.deepEqual(resolveEntries({}, () => fallback), fallback)
 })
 
 test('selectPrunable keeps the newest dumps and returns the older ones with sidecars', () => {

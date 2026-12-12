@@ -4,5 +4,5 @@
     "noEmit": true,
     "rootDir": "."
   },
-  "include": ["src", "test-signaling.ts"]
+  "include": ["src", "test-signaling.ts", "test-all-e2e.ts"]
 }

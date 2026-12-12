@@ -6,6 +6,7 @@ npm-debug.log*
 *.log
 tsconfig.typecheck.json
 test-signaling.ts
+test-all-e2e.ts
 Dockerfile
 .dockerignore
 .git

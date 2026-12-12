@@ -15,6 +15,7 @@
     "start": "node dist/index.js",
     "test:signaling": "tsx test-signaling.ts",
     "e2e:call": "tsx test-call-e2e.ts",
+    "e2e:all": "tsx test-all-e2e.ts",
     "credentials:generate": "node scripts/generate-credentials.mjs"
   },
   "dependencies": {

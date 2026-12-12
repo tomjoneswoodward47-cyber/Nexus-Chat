@@ -20,3 +20,14 @@ android/key.properties
 android/local.properties
 .demo-accounts.local.json
 supabase/backups
+
+# Local tooling and native platform projects. These are large build-time caches
+# or Capacitor platform projects that are not part of the web deployment, so
+# uploading them makes a CLI deployment time out ("Request Entity Too Large")
+# or stall on the upload. Exclude them explicitly.
+android-sdk
+android
+ios
+.playwright-browsers
+.tools
+.wrangler

@@ -79,6 +79,13 @@ export const CENTRIFUGO_SECRET_KEY = 'CENTRIFUGO_TOKEN_HMAC_SECRET'
 export const APNS_SERVER_KEYS = ['APNS_TEAM_ID', 'APNS_KEY_ID', 'APNS_PRIVATE_KEY', 'APNS_TOPIC']
 export const FCM_SERVER_KEYS = ['FCM_PROJECT_ID', 'FCM_CLIENT_EMAIL', 'FCM_PRIVATE_KEY']
 
+// Self-contained operator alerting. The in-repo webhook (api/alerts/webhook.js)
+// authenticates callers with ALERT_WEBHOOK_SECRET (carried in the alert URL) and
+// relays to ALERT_EMAIL_TO. Both are server-only secrets; ALERT_EMAIL_TO is
+// optional (it defaults to the verified Resend sender), so each is synced only
+// when a real value is present.
+export const ALERT_SERVER_KEYS = ['ALERT_WEBHOOK_SECRET', 'ALERT_EMAIL_TO']
+
 const PUBLIC_KEYS = new Set([
   'VITE_SUPABASE_URL',
   'VITE_SUPABASE_ANON_KEY',
@@ -186,11 +193,17 @@ function loadValues() {
     throw new Error(`Incomplete Cloudflare R2 configuration; set all of ${R2_SERVER_KEYS.join(', ')} or none. Missing: ${missingR2.join(', ')}`)
   }
   const r2Server = Object.fromEntries(presentR2Keys.map((key) => [key, String(config[key])]))
+  const alertServer = Object.fromEntries(
+    ALERT_SERVER_KEYS
+      .filter((key) => !invalidValue(config[key]))
+      .map((key) => [key, String(config[key])])
+  )
   return {
     ...Object.fromEntries(requiredKeys.map((key) => [key, String(config[key])])),
     ...optionalPublic,
     ...r2Server,
     ...selectCallingEnv(config),
+    ...alertServer,
     VITE_AUTH_PROVIDER: provider,
   }
 }

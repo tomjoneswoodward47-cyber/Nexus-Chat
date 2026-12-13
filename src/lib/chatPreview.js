@@ -4,6 +4,7 @@
 // the Node test runner can both load it directly (see lib/relativeTime.js).
 
 import { decodeContent } from './chatProtocol.js'
+import { callHistorySnippet } from './callHistory.js'
 import { formatChatTimestamp } from './relativeTime.js'
 
 // Long messages are clipped before they reach the DOM; the row also relies on
@@ -21,6 +22,7 @@ const TYPE_LABELS = {
   sticker: 'Sticker',
   document: 'Document',
   file: 'Attachment',
+  call: 'Call',
 }
 
 // chatId -> { key, text }: the newest message's plaintext once this device has
@@ -87,8 +89,11 @@ export function truncateSnippet(text, max = SNIPPET_MAX) {
 // no caption. An encrypted body is shown as its decrypted plaintext when this
 // device has already read it, otherwise a media label or the lock fallback —
 // ciphertext is never shown.
-export function messageSnippet(message, chatId) {
+export function messageSnippet(message, chatId, viewerId) {
   if (!message) return ''
+  // A call row carries JSON call metadata rather than text; render it as a
+  // "Missed voice call" / "Outgoing video call" line from the viewer's side.
+  if (message.type === 'call') return callHistorySnippet(message.content, viewerId)
   if (message.encrypted) {
     const key = previewIdentity(message)
     const cached = chatId == null ? null : decryptedPreviews.get(String(chatId))
@@ -131,14 +136,15 @@ export function resolveLastMessage(chat) {
 
 export function chatListPreview(chat, viewerId, now = Date.now()) {
   const last = resolveLastMessage(chat)
-  const body = last ? messageSnippet(last, chat?.id) : ''
+  const body = last ? messageSnippet(last, chat?.id, viewerId) : ''
   return {
     name: chatDisplayName(chat, viewerId),
     snippet: body ? truncateSnippet(body) : EMPTY_SNIPPET,
     hasHistory: Boolean(body),
     // Only the viewer's own messages need a prefix; the row title already names
-    // the contact for everything they sent.
-    sentByViewer: Boolean(body && last?.sender_id && viewerId && String(last.sender_id) === String(viewerId)),
+    // the contact for everything they sent. A call row already reads with its
+    // direction ("Outgoing voice call", "No answer"), so it never gets "You: ".
+    sentByViewer: Boolean(body && last?.type !== 'call' && last?.sender_id && viewerId && String(last.sender_id) === String(viewerId)),
     timeLabel: last?.created_at ? formatChatTimestamp(last.created_at, now) : '',
   }
 }

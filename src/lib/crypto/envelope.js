@@ -9,6 +9,10 @@ const NON_TEXT_MESSAGE_TYPES = new Set([
   'voice',
   'file',
   'document',
+  // Call-history rows carry only call metadata (outcome, kind, duration), never
+  // message text, so they ride unencrypted — matching the schema CHECK that
+  // permits `type = 'call'`.
+  'call',
 ])
 
 export function requiresE2EEEncryption(type) {

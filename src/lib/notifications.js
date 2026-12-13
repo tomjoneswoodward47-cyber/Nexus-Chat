@@ -1,5 +1,6 @@
 import { playNotificationTone } from './notification-tones.js'
 import { readFromStorageQuick } from './settings-store.js'
+import { callHistorySnippet } from './callHistory.js'
 import {
   ensureNativeNotificationPermission,
   isNativeNotificationsAvailable,
@@ -32,6 +33,7 @@ export function buildMessageNotification(row, senderName) {
   let preview
   if (row?.encrypted) preview = 'Encrypted message'
   else if (type === 'text') preview = row?.content || 'New message'
+  else if (type === 'call') preview = callHistorySnippet(row?.content)
   else if (type === 'voice') preview = 'Voice message'
   else if (type === 'image') preview = row?.file_name ? `Photo: ${row.file_name}` : 'Photo'
   else if (row?.file_name) preview = `Attachment: ${row.file_name}`

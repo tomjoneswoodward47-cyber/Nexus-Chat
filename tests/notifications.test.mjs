@@ -9,6 +9,7 @@ import {
   showIncomingNotification,
   updateNotificationPreview,
 } from '../src/lib/notifications.js'
+import { encodeCallHistory } from '../src/lib/callHistory.js'
 
 const read = (path) => fs.readFileSync(new URL(path, import.meta.url), 'utf8')
 const persistence = read('../src/lib/persistence.js')
@@ -83,6 +84,21 @@ test('preview copy matches the message type across every notification surface', 
   assert.equal(buildMessageNotification({ type: 'file' }).preview, 'New attachment received')
   assert.equal(buildMessageNotification({ type: 'text' }).preview, 'New message')
   assert.equal(buildMessageNotification({ type: 'text' }, 'Ada Lovelace').title, 'Ada Lovelace')
+})
+
+test('a call row names the call outcome in the notification preview', () => {
+  const missedVideo = encodeCallHistory({ callId: 'c1', kind: 'video', outcome: 'missed', duration: 0, callerId: 'peer', endedAt: '2026-10-20T12:00:00.000Z' })
+  // A notification is always shown to the recipient, so the incoming wording is used.
+  assert.equal(buildMessageNotification({ type: 'call', content: missedVideo }).preview, 'Missed video call')
+
+  const missedVoice = encodeCallHistory({ callId: 'c2', kind: 'voice', outcome: 'missed', duration: 0, callerId: 'peer', endedAt: '2026-10-20T12:00:00.000Z' })
+  assert.equal(buildMessageNotification({ type: 'call', content: missedVoice }).preview, 'Missed voice call')
+
+  const completed = encodeCallHistory({ callId: 'c3', kind: 'voice', outcome: 'completed', duration: 60, callerId: 'peer', endedAt: '2026-10-20T12:00:00.000Z' })
+  assert.equal(buildMessageNotification({ type: 'call', content: completed }).preview, 'Incoming voice call · 1:00')
+
+  // A malformed call body still yields a readable label rather than raw JSON.
+  assert.equal(buildMessageNotification({ type: 'call', content: 'not-json' }).preview, 'Call')
 })
 
 test('mute, tone and volume preferences are read from storage with sane defaults', () => {

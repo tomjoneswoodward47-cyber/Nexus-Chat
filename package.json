@@ -16,6 +16,7 @@
     "test:email": "node --test tests/resendEmailApi.test.mjs",
     "test:schema": "node --test tests/supabaseSchema.test.mjs",
     "test:calltrace": "node --test tests/callTrace.test.mjs",
+    "test:callhistory": "node --test tests/callHistory.test.mjs",
     "test:e2ee": "node --test tests/e2ee.test.mjs",
     "test:notifications": "node --test tests/notifications.test.mjs",
     "test:face": "node --test tests/faceDetection.test.mjs",

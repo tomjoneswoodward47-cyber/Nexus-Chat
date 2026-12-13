@@ -8,7 +8,7 @@ import { useSetting } from '../../hooks/useSetting'
 import { getWallpaperById } from '../../lib/wallpapers'
 import { encryptMessage, decryptMessage, NO_PEER_KEY_MESSAGE } from '../../lib/crypto/e2ee'
 import { useCall } from '../../lib/callContextState'
-import { sendChatMessage, toggleMessageReaction, sendReadReceipt } from '../../lib/persistence'
+import { sendChatMessage, toggleMessageReaction, sendReadReceipt, clearChatUnread } from '../../lib/persistence'
 import { isChatServiceAvailable, newId, archiveChat } from '../../lib/persistence'
 import { useAuth } from '../../lib/authContextState'
 import { Search, X, MessageCircle, Video, Phone, MessageSquare, UserRound, UserX, UserCheck, Flag, Archive } from 'lucide-react'
@@ -229,6 +229,12 @@ export default function ChatView({ chat, onBack, autoStartCall = false }) {
   // Receipt bookkeeping belongs to one conversation only.
   useEffect(() => {
     receiptStateRef.current = new Map()
+  }, [chat?.id])
+
+  // Opening the conversation clears its unread badge, including missed-call
+  // alerts raised while the thread was closed.
+  useEffect(() => {
+    if (chat?.id) clearChatUnread(chat.id)
   }, [chat?.id])
 
   useEffect(() => {
@@ -573,6 +579,8 @@ export default function ChatView({ chat, onBack, autoStartCall = false }) {
                   onReply={setReply}
                   reacting={reacting}
                   receiptsEnabled={readReceiptsEnabled}
+                  onCallBack={startCall}
+                  videoSupported={videoSupported}
                   isOwn={String(message.sender_id) === String(user?.id) || message.sender_id === 'me'}
                 />
               ))

@@ -1,13 +1,14 @@
 /* eslint-disable react/prop-types */
 import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import { format } from 'date-fns'
-import { Check, CheckCheck, Copy, Expand, File, FileText, Image as ImageIcon, Music, Reply, SmilePlus, Video } from 'lucide-react'
+import { Check, CheckCheck, Copy, Expand, File, FileText, Image as ImageIcon, Music, Phone, PhoneMissed, Reply, SmilePlus, Video } from 'lucide-react'
 import ChatButton from './ChatButton'
 import MediaPreviewModal from './MediaPreviewModal'
 import { useMediaUrl } from '../../hooks/useMediaUrl'
 import { REACTIONS, decodeContent } from '../../lib/chatProtocol'
 import { EMOJI_PICKER_CONFIG } from '../../lib/emoji.js'
 import { formatBytes } from '../../lib/chatAttachments'
+import { CALL_OUTCOMES, decodeCallHistory, describeCallHistory, formatCallDuration } from '../../lib/callHistory'
 
 // The full reaction picker is only needed once the reader taps "more", so it is
 // loaded on demand. It is the same shared component the feed uses, which keeps
@@ -26,7 +27,7 @@ function formatTime(dateString) {
   }
 }
 
-function MessageBubble({ message, isOwn, userId, onReact, onReply, reacting, receiptsEnabled = true }) {
+function MessageBubble({ message, isOwn, userId, onReact, onReply, reacting, receiptsEnabled = true, onCallBack, videoSupported = true }) {
   const [showReactions, setShowReactions] = useState(false)
   const [showFullPicker, setShowFullPicker] = useState(false)
   const [showMediaPreview, setShowMediaPreview] = useState(false)
@@ -140,10 +141,52 @@ function MessageBubble({ message, isOwn, userId, onReact, onReply, reacting, rec
           `Preview ${message.file_name || 'attachment'}`,
         )
 
+      case 'call': {
+        // A finished call, rendered as a compact card: a call-type icon (phone or
+        // camera), the outcome from the viewer's side ("Missed voice call",
+        // "Incoming video call", "Call declined"…), a secondary line with the
+        // call type or talk time, and a one-tap call back. The message timestamp
+        // below the card supplies the time of the call.
+        const info = describeCallHistory(decodeCallHistory(message.content), userId)
+        if (!info) return <p className="text-xs sm:text-sm">{decoded.text}</p>
+        const KindIcon = info.isVideo ? Video : Phone
+        const LeadingIcon = info.missed ? PhoneMissed : KindIcon
+        const secondary = info.outcome === CALL_OUTCOMES.COMPLETED && info.duration > 0
+          ? `Duration ${formatCallDuration(info.duration)}`
+          : (info.isVideo ? 'Video call' : 'Voice call')
+        const canCallBack = Boolean(onCallBack) && (!info.isVideo || videoSupported)
+        return (
+          <div className="flex min-w-0 items-center gap-2.5">
+            <span
+              className={`flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full ${info.missed ? 'bg-destructive/20 text-destructive' : 'bg-background/20'}`}
+              aria-hidden="true"
+            >
+              <LeadingIcon className="h-5 w-5" />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className={`block truncate text-xs font-semibold sm:text-sm ${info.missed ? 'text-destructive' : ''}`}>
+                {info.label}
+              </span>
+              <span className="block text-xs opacity-75">{secondary}</span>
+            </span>
+            {canCallBack && (
+              <ChatButton
+                title={info.isVideo ? 'Call back with video' : 'Call back'}
+                aria-label={info.isVideo ? 'Video call back' : 'Voice call back'}
+                onClick={() => onCallBack(info.isVideo)}
+                className={`!min-h-8 shrink-0 !px-2 ${isOwn ? '!text-primary-foreground hover:!bg-background/10' : 'hover:bg-background/20'}`}
+              >
+                <KindIcon className="h-4 w-4" />
+              </ChatButton>
+            )}
+          </div>
+        )
+      }
+
       default:
         return <p className="text-xs sm:text-sm">{decoded.text}</p>
     }
-  }, [message.type, message.content, message.file_name, message.file_size, message.duration, decoded.text, mediaUrl, openMediaPreview])
+  }, [message.type, message.content, message.file_name, message.file_size, message.duration, decoded.text, mediaUrl, openMediaPreview, userId, isOwn, onCallBack, videoSupported])
 
   return (
     <div id={`message-${message.id}`} className={`chat-enter flex ${isOwn ? 'justify-end' : 'justify-start'} px-0`}>

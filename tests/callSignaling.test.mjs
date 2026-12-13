@@ -24,9 +24,17 @@ test('inbox and per-call channel names are namespaced and reject empty ids', () 
 })
 
 test('call control and handshake events stay separated', () => {
-  assert.deepEqual(INBOX_EVENTS, ['ring', 'ready', 'decline', 'busy', 'hangup'])
+  assert.deepEqual(INBOX_EVENTS, ['ring', 'ready', 'decline', 'busy', 'hangup', 'claim', 'transfer'])
   assert.deepEqual(CALL_CHANNEL_EVENTS, ['offer', 'answer', 'ice', 'media'])
-  assert.equal(new Set([...INBOX_EVENTS, ...CALL_CHANNEL_EVENTS]).size, 9)
+  assert.equal(new Set([...INBOX_EVENTS, ...CALL_CHANNEL_EVENTS]).size, 11)
+  // `claim` is inbox-scoped: it lets a user's own devices stand down a call that
+  // one of them already answered, and must never appear on the per-call channel.
+  assert.ok(INBOX_EVENTS.includes(CALL_EVENTS.CLAIM))
+  assert.ok(!CALL_CHANNEL_EVENTS.includes(CALL_EVENTS.CLAIM))
+  // `transfer` is inbox-scoped too: it hands the peer off to a third contact
+  // over the peer's inbox, and never rides the per-call channel.
+  assert.ok(INBOX_EVENTS.includes(CALL_EVENTS.TRANSFER))
+  assert.ok(!CALL_CHANNEL_EVENTS.includes(CALL_EVENTS.TRANSFER))
 })
 
 test('createCallId returns a distinct id per call', () => {

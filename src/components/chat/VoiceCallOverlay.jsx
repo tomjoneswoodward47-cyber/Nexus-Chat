@@ -1,8 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
-import { Phone, PhoneOff, Mic, MicOff, Video, VideoOff, FlipHorizontal, Volume1, Volume2 } from 'lucide-react'
+import { Phone, PhoneOff, Mic, MicOff, Video, VideoOff, FlipHorizontal, Volume1, Volume2, ArrowLeftRight, X } from 'lucide-react'
 import Avatar from './Avatar'
 import { useCall } from '../../lib/callContextState'
 import { CALL_KINDS } from '../../lib/callSignaling'
+import { getChats } from '../../lib/persistence'
+import { peerIdOf, chatDisplayName } from '../../lib/chatPreview'
+import { useAuth } from '../../lib/authContextState'
 
 // Calls can run past an hour, so unlike the voice-note timer this includes hours.
 function formatDuration(seconds) {
@@ -144,6 +147,7 @@ export default function VoiceCallOverlay() {
     acceptCall,
     declineCall,
     endCall,
+    transferCall,
     toggleMute,
     toggleCamera,
     switchCamera,
@@ -152,13 +156,50 @@ export default function VoiceCallOverlay() {
     localStream,
     remoteStream,
   } = useCall()
+  const { user } = useAuth()
   const [speakerphoneBusy, setSpeakerphoneBusy] = useState(false)
   const [speakerphoneError, setSpeakerphoneError] = useState('')
+  const [transferOpen, setTransferOpen] = useState(false)
+  const [transferBusy, setTransferBusy] = useState(false)
+  const [transferError, setTransferError] = useState('')
+  const [transferTargets, setTransferTargets] = useState([])
+  const [transferLoading, setTransferLoading] = useState(false)
+
+  const activePeerId = call?.peerId || ''
 
   useEffect(() => {
     setSpeakerphoneBusy(false)
     setSpeakerphoneError('')
+    setTransferOpen(false)
+    setTransferBusy(false)
+    setTransferError('')
   }, [call?.id])
+
+  // Loads the transfer targets on demand: the one-to-one peers the viewer can
+  // hand the call to, minus the contact already on the line. Best-effort — an
+  // empty list just leaves the picker on its "no other contacts" state.
+  useEffect(() => {
+    if (!transferOpen || !user?.id || !activePeerId) return undefined
+    let live = true
+    setTransferLoading(true)
+    setTransferError('')
+    getChats(user.id)
+      .then((chats) => {
+        if (!live) return
+        const seen = new Set()
+        const targets = []
+        for (const chat of chats || []) {
+          const peerId = peerIdOf(chat, user.id)
+          if (!peerId || seen.has(peerId) || String(peerId) === String(activePeerId)) continue
+          seen.add(peerId)
+          targets.push({ peerId, peerName: chatDisplayName(chat, user.id) })
+        }
+        setTransferTargets(targets)
+      })
+      .catch(() => { if (live) setTransferTargets([]) })
+      .finally(() => { if (live) setTransferLoading(false) })
+    return () => { live = false }
+  }, [transferOpen, user?.id, activePeerId])
 
   if (!call) return null
 
@@ -194,6 +235,23 @@ export default function VoiceCallOverlay() {
       setSpeakerphoneError(error?.message || 'The audio route could not be changed.')
     } finally {
       setSpeakerphoneBusy(false)
+    }
+  }
+
+  // Hands the live call to another contact. `transferCall` rings the target
+  // first, so a failure leaves this call running; on success the provider ends
+  // this leg with a "Call transferred" notice.
+  const transferTo = async (target) => {
+    if (transferBusy) return
+    setTransferBusy(true)
+    setTransferError('')
+    try {
+      await transferCall({ peerId: target.peerId, peerName: target.peerName, peerAvatar: target.peerAvatar })
+      setTransferOpen(false)
+    } catch (error) {
+      setTransferError(error?.message || 'The transfer could not be completed.')
+    } finally {
+      setTransferBusy(false)
     }
   }
 
@@ -253,6 +311,18 @@ export default function VoiceCallOverlay() {
         </ControlButton>
       )}
 
+      {connected && (
+        <ControlButton
+          onClick={() => setTransferOpen((open) => !open)}
+          pressed={transferOpen}
+          label="Transfer call"
+          className={`flex flex-col items-center gap-1 ${transferOpen ? 'bg-primary ring-2 ring-primary/50 hover:bg-primary/90' : 'bg-gray-700 hover:bg-gray-600'}`}
+        >
+          <ArrowLeftRight className="h-5 w-5" />
+          <span className="text-[10px] leading-none">Transfer</span>
+        </ControlButton>
+      )}
+
       <ControlButton
         onClick={isIncomingRinging ? declineCall : endCall}
         label={isIncomingRinging ? 'Decline call' : 'End call'}
@@ -292,6 +362,58 @@ export default function VoiceCallOverlay() {
       {inCall && call.remoteMuted && (
         <span className="rounded-full bg-black/40 px-2 py-0.5 text-xs text-gray-200">Peer muted</span>
       )}
+    </div>
+  )
+
+  // Contact picker for handing the live call off to a third person. Rendered
+  // inside the overlay (absolute, above the controls) so it works on both the
+  // voice and the full-screen video layout.
+  const transferPicker = transferOpen && connected && (
+    <div className="absolute inset-0 z-10 flex items-end justify-center bg-black/60 p-4 sm:items-center">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Transfer call"
+        className="w-full max-w-sm rounded-2xl bg-gray-800 p-4 text-left shadow-xl ring-1 ring-white/10"
+      >
+        <div className="mb-3 flex items-center justify-between">
+          <h3 className="text-sm font-semibold text-white">Transfer call to</h3>
+          <button
+            type="button"
+            onClick={() => setTransferOpen(false)}
+            aria-label="Cancel transfer"
+            className="rounded-full p-1 text-gray-400 transition hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        {transferLoading && <p className="py-6 text-center text-sm text-gray-400">Loading contacts…</p>}
+
+        {!transferLoading && transferTargets.length === 0 && (
+          <p className="py-6 text-center text-sm text-gray-400">No other contacts to transfer to.</p>
+        )}
+
+        {!transferLoading && transferTargets.length > 0 && (
+          <ul className="max-h-64 space-y-1 overflow-y-auto">
+            {transferTargets.map((target) => (
+              <li key={target.peerId}>
+                <button
+                  type="button"
+                  disabled={transferBusy}
+                  onClick={() => transferTo(target)}
+                  className="flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-sm text-white transition hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 disabled:cursor-wait disabled:opacity-60"
+                >
+                  <Avatar src={target.peerAvatar} alt={target.peerName} size="sm" />
+                  <span className="min-w-0 flex-1 truncate">{target.peerName}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+
+        {transferError && <p role="alert" className="mt-2 text-sm text-red-400">{transferError}</p>}
+      </div>
     </div>
   )
 
@@ -339,6 +461,8 @@ export default function VoiceCallOverlay() {
         <div className="call-bar call-safe-bottom absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 to-transparent px-6 pt-10">
           {controls}
         </div>
+
+        {transferPicker}
       </div>
     )
   }
@@ -375,6 +499,8 @@ export default function VoiceCallOverlay() {
       <div className="call-bar call-safe-bottom relative flex w-full justify-center">
         {controls && <div className="mt-12">{controls}</div>}
       </div>
+
+      {transferPicker}
     </div>
   )
 }

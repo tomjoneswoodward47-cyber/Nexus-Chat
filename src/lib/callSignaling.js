@@ -32,6 +32,15 @@ export const CALL_EVENTS = {
   DECLINE: 'decline',
   BUSY: 'busy',
   HANGUP: 'hangup',
+  // Broadcast on the callee's OWN inbox when one of their devices answers or
+  // declines a call, so their other signed-in devices stop ringing the same
+  // call instead of timing out and recording a phantom miss.
+  CLAIM: 'claim',
+  // Sent to the peer's inbox to hand their call to a third contact: it tells
+  // them a new leg is coming and who it is with, so they can stop the old media
+  // and wait for the target's READY. The target is rung separately with a normal
+  // RING, so no new per-call event is needed.
+  TRANSFER: 'transfer',
 }
 
 export const INBOX_EVENTS = [
@@ -40,6 +49,8 @@ export const INBOX_EVENTS = [
   CALL_EVENTS.DECLINE,
   CALL_EVENTS.BUSY,
   CALL_EVENTS.HANGUP,
+  CALL_EVENTS.CLAIM,
+  CALL_EVENTS.TRANSFER,
 ]
 
 export const CALL_CHANNEL_EVENTS = [

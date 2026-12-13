@@ -33,6 +33,8 @@ import {
 import { CallContext } from './callContextState'
 import { CALL_TRACE, createCallTraceStore, detectPlatform, outcomeFromError, refHash } from './callTrace'
 import { startCallTraceSync } from './callTraceSync'
+import { CALL_OUTCOMES, historyOutcomeFromTrace } from './callHistory'
+import { sendCallHistoryMessage } from './persistence'
 import { dispatchCallNotification, startCallPush } from './callPush'
 import { isRealtimeClientConfigured, startRealtimeInbox } from './realtimeClient'
 import { isBackendSignalingConfigured, startBackendSignaling } from './backendSignaling'
@@ -69,6 +71,11 @@ const RING_TIMEOUT_MS = 45000
 const ENDED_DISMISS_MS = 2500
 const SUBSCRIBE_TIMEOUT_MS = 8000
 const SEND_LINGER_MS = 1500
+// The default Supabase inbox ring is fire-and-forget (no delivery receipt), so
+// a send that cannot subscribe is retried a few times before the caller is told
+// the contact is unreachable.
+const RING_DELIVERY_ATTEMPTS = 3
+const RING_RETRY_DELAY_MS = 900
 const AUDIO_ELEMENT_ID = 'nexus-remote-audio'
 // How often the video quality ladder is re-evaluated from RTCP stats.
 const QUALITY_INTERVAL_MS = 5000
@@ -84,6 +91,18 @@ const ENGINE_PREFERENCE = import.meta.env?.VITE_CALL_ENGINE || ''
 // lives in callMedia so the transport, the provider and the tests agree.
 function deniedMessage(error, kind) {
   return describeMediaError(error, kind)
+}
+
+function delay(ms) {
+  return new Promise((resolve) => { setTimeout(resolve, ms) })
+}
+
+// A `false` from the Supabase per-call channel means the message was never
+// sent. The stateful signalling backend instead queues a `false` send and
+// flushes it on (re)connect, so a `false` there is not a failure and must not
+// tear a call down. This keeps the two transports' error handling distinct.
+function callSendFailed(result, usingBackend) {
+  return result === false && !usingBackend
 }
 
 function subscribeChannel(channel) {
@@ -290,6 +309,30 @@ export function CallProvider({ children }) {
     return sendInboxViaSupabase(peerId, event, payload)
   }, [])
 
+  // Persists a finished call into the conversation as a `type: 'call'` row so
+  // both participants keep a durable entry with a call-back control. Skipped for
+  // calls that never actually rang (a local media/transport failure before RING),
+  // except an unreachable recipient, which is still the caller's own history.
+  // Best-effort by design: a history write must never disturb the call lifecycle.
+  const recordCallHistory = useCallback((current, outcome) => {
+    if (!current) return
+    const chatId = String(current.chatId || '')
+    if (!chatId) return
+    if (!current.rang && outcome !== CALL_OUTCOMES.UNREACHABLE) return
+    const callerId = current.direction === 'outgoing' ? userIdRef.current : current.peerId
+    const connected = current.startedAt != null
+    const duration = connected ? Math.max(0, Math.floor((Date.now() - current.startedAt) / 1000)) : 0
+    sendCallHistoryMessage(chatId, userIdRef.current, {
+      callId: current.id,
+      kind: current.kind,
+      outcome,
+      duration,
+      callerId,
+      startedAt: current.startedAt ? new Date(current.startedAt).toISOString() : null,
+      endedAt: new Date().toISOString(),
+    }).catch(() => { /* history is best-effort */ })
+  }, [])
+
   // Ends the local call. `notify` tells the other side; remote-initiated endings
   // pass false so two clients cannot bounce a hangup back and forth.
   const endCallInternal = useCallback((patch = {}, notify = true) => {
@@ -299,7 +342,9 @@ export function CallProvider({ children }) {
     // Record the ending outcome before the UI state is torn down. The error text
     // is the same one the user sees, mapped to a stable machine-readable result.
     const endingError = patch.error !== undefined ? patch.error : current.error
-    traceEnd(current.id, { outcome: outcomeFromError(endingError) })
+    const traceOutcome = outcomeFromError(endingError)
+    traceEnd(current.id, { outcome: traceOutcome })
+    recordCallHistory(current, historyOutcomeFromTrace(traceOutcome, { connected: current.startedAt != null }))
     cleanupMedia()
     setCallState({ ...current, state: 'ended', reconnecting: false, ...patch })
     if (typeof window !== 'undefined') {
@@ -307,7 +352,7 @@ export function CallProvider({ children }) {
         if (callRef.current?.state === 'ended') setCallState(null)
       }, ENDED_DISMISS_MS)
     }
-  }, [cleanupMedia, sendInbox, setCallState])
+  }, [cleanupMedia, recordCallHistory, sendInbox, setCallState])
 
   const sendCall = useCallback((event, payload) => {
     const backend = backendRef.current
@@ -537,7 +582,9 @@ export function CallProvider({ children }) {
       const answer = await transport.handleRemoteOffer(payload.sdp)
       remoteSetRef.current = true
       await flushIce()
-      await sendCall(CALL_EVENTS.ANSWER, { callId: current.id, sdp: answer, kind: transport.getKind() })
+      const sent = await sendCall(CALL_EVENTS.ANSWER, { callId: current.id, sdp: answer, kind: transport.getKind() })
+      // A lost answer means the caller never leaves "connecting"; fail loudly.
+      if (callSendFailed(sent, Boolean(backendRef.current))) throw new Error('answer not delivered')
       traceEvent(current.id, CALL_TRACE.ANSWER_SENT, { kind: transport.getKind() })
     } catch {
       noteTransportFailure()
@@ -613,7 +660,13 @@ export function CallProvider({ children }) {
     try {
       const transport = await ensureTransport(callId, kind)
       const offer = await transport.createOffer()
-      await sendCall(CALL_EVENTS.OFFER, { callId, sdp: offer, kind: transport.getKind() })
+      const sent = await sendCall(CALL_EVENTS.OFFER, { callId, sdp: offer, kind: transport.getKind() })
+      // The callee accepted, so a lost offer would leave both ends hanging on
+      // "connecting": end the call with a clear reason instead of dead air.
+      if (callSendFailed(sent, Boolean(backendRef.current))) {
+        endCallInternal({ error: 'The call could not be connected' })
+        return
+      }
       traceEvent(callId, CALL_TRACE.OFFER_SENT, { kind: transport.getKind(), engine: transport.engine })
     } catch (error) {
       noteTransportFailure()
@@ -653,6 +706,9 @@ export function CallProvider({ children }) {
       reconnecting: false,
       startedAt: null,
       duration: 0,
+      // True once the RING actually reached the peer, so a finished call is only
+      // recorded in the conversation when the other side was really rung.
+      rang: false,
     })
     traceStart({
       callId: id,
@@ -691,7 +747,10 @@ export function CallProvider({ children }) {
 
     const channel = await openCallChannel(id)
     if (!channel) {
-      setCallState(null)
+      // No per-call channel means no SDP (offer/answer/ICE) could ever be
+      // exchanged, so the call cannot be established. Surface it with a clear
+      // message rather than silently dropping the outgoing-call screen.
+      endCallInternal({ error: 'Could not start the call. Check your connection and try again.' }, false)
       return
     }
 
@@ -714,7 +773,7 @@ export function CallProvider({ children }) {
       return
     }
 
-    const delivered = await sendInbox(peerId, CALL_EVENTS.RING, buildRingPayload({
+    const ring = buildRingPayload({
       callId: id,
       chatId: target.chatId,
       kind,
@@ -723,11 +782,25 @@ export function CallProvider({ children }) {
         name: user?.fullName || user?.firstName || user?.email,
         avatar: user?.avatarUrl,
       },
-    }))
+    })
+    // The default Supabase inbox has no delivery receipt: a `false` means the
+    // send channel never subscribed (typically a transient blip), so the ring is
+    // retried with a short backoff. The stateful backend queues a `false` send
+    // and flushes it on reconnect, so it is attempted only once here.
+    const usingBackend = Boolean(backendRef.current)
+    let delivered = false
+    for (let attempt = 0; attempt < (usingBackend ? 1 : RING_DELIVERY_ATTEMPTS); attempt += 1) {
+      if (attempt > 0) await delay(RING_RETRY_DELAY_MS * attempt)
+      delivered = await sendInbox(peerId, CALL_EVENTS.RING, ring)
+      if (delivered) break
+      // Tear-down raced us (e.g. the user cancelled): stop retrying.
+      if (callRef.current?.id !== id || callRef.current.state === 'ended') return
+    }
     if (!delivered) {
-      endCallInternal({ error: 'That contact could not be reached' })
+      endCallInternal({ error: 'That contact could not be reached. Check your connection and try again.' })
       return
     }
+    patchCall({ rang: true })
 
     // Wake the callee's devices with APNs/FCM so a backgrounded, suspended or
     // terminated app can still ring. Best-effort: the Realtime inbox ring above
@@ -768,6 +841,18 @@ export function CallProvider({ children }) {
       traceEvent(payload.callId, CALL_TRACE.RECEIVED, { kind: busyKind })
       traceEnd(String(payload.callId), { outcome: 'busy' })
       sendInbox(payload.fromUserId, CALL_EVENTS.BUSY, { callId: payload.callId })
+      // Keep the attempted call in the conversation: from the caller's side it
+      // reads "Contact was busy", and from ours it is a missed call. Keyed by the
+      // callId, so it collapses with whatever the caller records.
+      sendCallHistoryMessage(String(payload.chatId || ''), userIdRef.current, {
+        callId: String(payload.callId),
+        kind: busyKind,
+        outcome: CALL_OUTCOMES.BUSY,
+        duration: 0,
+        callerId: String(payload.fromUserId),
+        startedAt: null,
+        endedAt: new Date().toISOString(),
+      }).catch(() => { /* history is best-effort */ })
       return
     }
     const channel = await openCallChannel(payload.callId)
@@ -799,6 +884,8 @@ export function CallProvider({ children }) {
       reconnecting: false,
       startedAt: null,
       duration: 0,
+      // We received the ring, so this attempt is real and belongs in history.
+      rang: true,
     })
     traceStart({
       callId: String(payload.callId),
@@ -819,27 +906,126 @@ export function CallProvider({ children }) {
     }
   }, [endCallInternal, openCallChannel, sendInbox, setCallState])
 
+  // Another device belonging to the callee answered or declined this call. Stop
+  // ringing here WITHOUT notifying the peer or writing a history row: this device
+  // never took part, so recording a miss would be wrong.
+  const handleClaim = useCallback((payload) => {
+    const current = callRef.current
+    if (!current || current.direction !== 'incoming' || current.state !== 'ringing' || !matchesCall(payload, current)) return
+    if (typeof window !== 'undefined') window.clearTimeout(ringTimerRef.current)
+    ringTimerRef.current = null
+    cleanupMedia()
+    setCallState(null)
+  }, [cleanupMedia, setCallState])
+
+  // The other party handed this call off to a third contact. We become the
+  // caller of the new leg: drop the old session, adopt the transfer target as
+  // the peer and wait for their READY, which then flows through the normal
+  // offer path. Deliberately plain — any failure ends the call rather than
+  // leaving a half-transferred session on screen.
+  const handleTransfer = useCallback(async (payload) => {
+    const current = callRef.current
+    if (!current || current.state === 'ended' || !matchesCall(payload, current)) return
+    const newCallId = String(payload.newCallId || '').trim()
+    const toUserId = String(payload.toUserId || '').trim()
+    if (!newCallId || !toUserId) return
+    // The leg we left completed normally; record it so both peers keep the same
+    // single history row (keyed by the old callId — the duplicate collapses).
+    recordCallHistory(current, CALL_OUTCOMES.COMPLETED)
+    traceEvent(current.id, CALL_TRACE.TRANSFERRED_OUT, { to: refHash(toUserId) })
+    traceEnd(current.id, { outcome: 'transferred' })
+    const kind = normalizeCallKind(payload.kind || current.kind)
+    const speakerphone = current.speakerphone === true
+    cleanupMedia()
+    setCallState({
+      id: newCallId,
+      // The target may share no conversation with us, so the transferred leg is
+      // not written to chat history (recordCallHistory skips an empty chatId).
+      chatId: '',
+      direction: 'outgoing',
+      peerId: toUserId,
+      peerName: payload.toName || 'Contact',
+      peerAvatar: payload.toAvatar || null,
+      kind,
+      state: 'connecting',
+      transferring: true,
+      error: '',
+      audioRouteError: '',
+      audioRoutePending: false,
+      muted: false,
+      speakerphone,
+      audioOutput: describeCallAudioRoute(speakerphone),
+      localVideo: kind === CALL_KINDS.VIDEO,
+      remoteVideo: false,
+      remoteMuted: false,
+      quality: DEFAULT_QUALITY,
+      engine: CALL_ENGINES.WEBRTC,
+      reconnecting: false,
+      startedAt: null,
+      duration: 0,
+      rang: true,
+    })
+    traceStart({
+      callId: newCallId,
+      direction: 'outgoing',
+      kind,
+      peerRef: refHash(toUserId),
+      engine: CALL_ENGINES.WEBRTC,
+      platform: detectPlatform(),
+    })
+    const channel = await openCallChannel(newCallId)
+    if (!channel) {
+      endCallInternal({ error: 'The transfer could not be completed' })
+      return
+    }
+    // If the target never picks up, end the call rather than hang forever.
+    if (typeof window !== 'undefined') {
+      ringTimerRef.current = window.setTimeout(() => {
+        if (callRef.current?.id === newCallId && callRef.current.state !== 'connected') {
+          endCallInternal({ error: 'No answer' })
+        }
+      }, RING_TIMEOUT_MS)
+    }
+  }, [cleanupMedia, endCallInternal, openCallChannel, recordCallHistory, setCallState])
+
   const handleReady = useCallback(async (payload) => {
     const current = callRef.current
-    if (!current || current.direction !== 'outgoing' || !matchesCall(payload, current)) return
+    if (!current || !matchesCall(payload, current)) return
+    // On the callee side READY means a sibling device of ours answered (the
+    // stateful signalling server broadcasts call:state to every connection), so
+    // this device stands down rather than treating it as an accepted offer.
+    if (current.direction === 'incoming') {
+      handleClaim(payload)
+      return
+    }
     if (typeof window !== 'undefined') window.clearTimeout(ringTimerRef.current)
     ringTimerRef.current = null
     patchCall({ state: 'connecting', error: '' })
     traceEvent(current.id, CALL_TRACE.READY)
     await startOffer(current.id, current.kind)
-  }, [patchCall, startOffer])
+  }, [handleClaim, patchCall, startOffer])
 
   const handleDecline = useCallback((payload) => {
     const current = callRef.current
     if (!current || !matchesCall(payload, current)) return
+    // A ringing call declined elsewhere (a sibling device of ours) simply stops
+    // ringing here; a real decline is only the caller's outcome to record.
+    if (current.direction === 'incoming' && current.state === 'ringing') {
+      handleClaim(payload)
+      return
+    }
     endCallInternal({ error: 'Call declined' })
-  }, [endCallInternal])
+  }, [endCallInternal, handleClaim])
 
   const handleBusy = useCallback((payload) => {
     const current = callRef.current
     if (!current || !matchesCall(payload, current)) return
+    if (current.direction === 'incoming' && current.state === 'ringing') {
+      handleClaim(payload)
+      return
+    }
     endCallInternal({ error: 'That contact is already on a call' })
-  }, [endCallInternal])
+  }, [endCallInternal, handleClaim])
 
   const handleHangup = useCallback((payload) => {
     const current = callRef.current
@@ -857,6 +1043,8 @@ export function CallProvider({ children }) {
       .on('broadcast', { event: CALL_EVENTS.DECLINE }, ({ payload }) => { handleDecline(payload) })
       .on('broadcast', { event: CALL_EVENTS.BUSY }, ({ payload }) => { handleBusy(payload) })
       .on('broadcast', { event: CALL_EVENTS.HANGUP }, ({ payload }) => { handleHangup(payload) })
+      .on('broadcast', { event: CALL_EVENTS.CLAIM }, ({ payload }) => { handleClaim(payload) })
+      .on('broadcast', { event: CALL_EVENTS.TRANSFER }, ({ payload }) => { handleTransfer(payload) })
       .subscribe()
 
     return () => {
@@ -864,7 +1052,7 @@ export function CallProvider({ children }) {
       cleanupMedia()
       setCallState(null)
     }
-  }, [userId, handleRing, handleReady, handleDecline, handleBusy, handleHangup, cleanupMedia, setCallState])
+  }, [userId, handleRing, handleReady, handleDecline, handleBusy, handleHangup, handleClaim, handleTransfer, cleanupMedia, setCallState])
 
   // Native push fallback: register this device so a caller can ring it, and
   // route a pushed incoming call - including one that launched the app from a
@@ -906,6 +1094,8 @@ export function CallProvider({ children }) {
         [CALL_EVENTS.DECLINE]: handleDecline,
         [CALL_EVENTS.BUSY]: handleBusy,
         [CALL_EVENTS.HANGUP]: handleHangup,
+        [CALL_EVENTS.CLAIM]: handleClaim,
+        [CALL_EVENTS.TRANSFER]: handleTransfer,
       },
     }).then((result) => {
       if (active) handle = result
@@ -915,7 +1105,7 @@ export function CallProvider({ children }) {
       active = false
       handle?.stop?.()
     }
-  }, [userId, handleRing, handleReady, handleDecline, handleBusy, handleHangup])
+  }, [userId, handleRing, handleReady, handleDecline, handleBusy, handleHangup, handleClaim, handleTransfer])
 
   // Opt-in self-hosted signalling server (backend/): when VITE_SIGNALING_URL is
   // set this becomes the active signalling transport. It registers the user,
@@ -944,6 +1134,8 @@ export function CallProvider({ children }) {
         [CALL_EVENTS.ANSWER]: handleAnswer,
         [CALL_EVENTS.ICE]: handleIce,
         [CALL_EVENTS.MEDIA]: handleMedia,
+        [CALL_EVENTS.CLAIM]: handleClaim,
+        [CALL_EVENTS.TRANSFER]: handleTransfer,
         onTurnCredentials: (payload) => { applyTurnCredentials(payload) },
       },
     }).then((result) => {
@@ -956,7 +1148,7 @@ export function CallProvider({ children }) {
       backendRef.current = null
       handle?.stop?.()
     }
-  }, [userId, displayName, handleRing, handleReady, handleDecline, handleBusy, handleHangup, handleOffer, handleAnswer, handleIce, handleMedia])
+  }, [userId, displayName, handleRing, handleReady, handleDecline, handleBusy, handleHangup, handleClaim, handleTransfer, handleOffer, handleAnswer, handleIce, handleMedia])
 
   // ---- Public API ----
 
@@ -979,21 +1171,73 @@ export function CallProvider({ children }) {
     }
     patchCall({ localVideo: current.kind === CALL_KINDS.VIDEO })
     await sendInbox(current.peerId, CALL_EVENTS.READY, { callId: current.id })
+    // Tell our own other devices (which are subscribed to our inbox) that this
+    // call is now being handled here, so they stop ringing it.
+    sendInbox(userIdRef.current, CALL_EVENTS.CLAIM, { callId: current.id })
   }, [endCallInternal, ensureTransport, noteTransportFailure, patchCall, sendInbox])
 
   const declineCall = useCallback(() => {
     const current = callRef.current
     if (current) {
       sendInbox(current.peerId, CALL_EVENTS.DECLINE, { callId: current.id })
+      // Stop this same call ringing on our other signed-in devices.
+      sendInbox(userIdRef.current, CALL_EVENTS.CLAIM, { callId: current.id })
       traceEnd(current.id, { outcome: 'declined' })
+      recordCallHistory(current, CALL_OUTCOMES.DECLINED)
     }
     cleanupMedia()
     setCallState(null)
-  }, [cleanupMedia, sendInbox, setCallState])
+  }, [cleanupMedia, recordCallHistory, sendInbox, setCallState])
 
   const endCall = useCallback(() => {
     endCallInternal({ error: '' })
   }, [endCallInternal])
+
+  // Blind transfer: hand an active call to another contact. The target is rung
+  // first (so a failed transfer leaves the live call untouched), then the peer
+  // is told to expect them, then this device drops out silently — a normal hangup
+  // would end the very call being handed over.
+  const transferCall = useCallback(async (target = {}) => {
+    const current = callRef.current
+    if (!current || current.state !== 'connected') return
+    const toUserId = String(target.peerId || '').trim()
+    if (!toUserId || toUserId === current.peerId) return
+    // The self-hosted backend's inbox carries no transfer frame, so it cannot
+    // route one; say so rather than silently doing nothing.
+    if (backendRef.current) {
+      patchCall({ error: 'Transfer is not available on this connection.' })
+      return
+    }
+    const newCallId = createCallId()
+    const kind = current.kind
+    const rang = await sendInbox(toUserId, CALL_EVENTS.RING, buildRingPayload({
+      callId: newCallId,
+      chatId: '',
+      kind,
+      caller: { id: current.peerId, name: current.peerName, avatar: current.peerAvatar },
+    }))
+    if (callRef.current?.id !== current.id || callRef.current.state === 'ended') return
+    if (!rang) {
+      patchCall({ error: 'That contact could not be reached to transfer the call.' })
+      return
+    }
+    const handedOff = await sendInbox(current.peerId, CALL_EVENTS.TRANSFER, {
+      callId: current.id,
+      newCallId,
+      toUserId,
+      toName: String(target.peerName || 'Contact'),
+      toAvatar: target.peerAvatar || null,
+      kind,
+    })
+    if (!handedOff) {
+      // The peer was never told, so stop the target ringing and keep our call.
+      sendInbox(toUserId, CALL_EVENTS.DECLINE, { callId: newCallId })
+      patchCall({ error: 'The transfer could not be completed.' })
+      return
+    }
+    traceEvent(current.id, CALL_TRACE.TRANSFERRED_IN, { to: refHash(toUserId) })
+    endCallInternal({ error: 'Call transferred' }, false)
+  }, [endCallInternal, patchCall, sendInbox])
 
   const toggleMute = useCallback(() => {
     const current = callRef.current
@@ -1080,6 +1324,7 @@ export function CallProvider({ children }) {
     acceptCall,
     declineCall,
     endCall,
+    transferCall,
     toggleMute,
     toggleCamera,
     toggleSpeakerphone,
@@ -1095,6 +1340,7 @@ export function CallProvider({ children }) {
     acceptCall,
     declineCall,
     endCall,
+    transferCall,
     toggleMute,
     toggleCamera,
     toggleSpeakerphone,

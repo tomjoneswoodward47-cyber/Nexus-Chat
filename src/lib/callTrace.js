@@ -43,6 +43,8 @@ export const CALL_TRACE = Object.freeze({
   ENGINE_FAILURE: 'engine_failure',
   QUALITY: 'quality',
   QUALITY_ADAPTED: 'quality_adapted',
+  TRANSFERRED_IN: 'transferred_in',
+  TRANSFERRED_OUT: 'transferred_out',
   ENDED: 'ended',
 })
 

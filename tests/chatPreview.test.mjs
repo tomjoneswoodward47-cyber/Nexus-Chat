@@ -12,6 +12,7 @@ import {
   SNIPPET_MAX,
 } from '../src/lib/chatPreview.js'
 import { encodeReply } from '../src/lib/chatProtocol.js'
+import { encodeCallHistory } from '../src/lib/callHistory.js'
 
 const ME = 'user-1'
 const PEER = 'user-2'
@@ -173,4 +174,37 @@ test('an invalid timestamp yields no age label instead of a broken one', () => {
   const broken = chatListPreview(chat({ last_message: 'hello', last_message_time: 'not-a-date' }), ME, NOW)
   assert.equal(broken.timeLabel, '')
   assert.equal(broken.snippet, 'hello')
+})
+
+test('a missed call previews as a missed call from the viewer\u2019s side', () => {
+  const content = encodeCallHistory({ callId: 'call-9', kind: 'video', outcome: 'missed', duration: 0, callerId: PEER, endedAt: new Date(NOW - 60000).toISOString() })
+  const preview = chatListPreview(chat(storedLast(content, { type: 'call' })), ME, NOW)
+
+  assert.equal(preview.snippet, 'Missed video call')
+  assert.equal(preview.hasHistory, true)
+  // A call row already carries its own direction, so it never gets the "You:" prefix.
+  assert.equal(preview.sentByViewer, false)
+})
+
+test('an outgoing call the viewer placed previews from their perspective', () => {
+  const content = encodeCallHistory({ callId: 'call-10', kind: 'voice', outcome: 'missed', duration: 0, callerId: ME, endedAt: new Date(NOW - 60000).toISOString() })
+  const preview = chatListPreview(chat(storedLast(content, { type: 'call' })), ME, NOW)
+
+  assert.equal(preview.snippet, 'No answer')
+  assert.equal(preview.sentByViewer, false)
+})
+
+test('a resident call row (never summarised) still previews correctly', () => {
+  const content = encodeCallHistory({ callId: 'call-11', kind: 'voice', outcome: 'completed', duration: 65, callerId: PEER, endedAt: new Date(NOW - 60000).toISOString() })
+  const target = chat({
+    messages: [{ id: 'call-11', sender_id: PEER, content, type: 'call', created_at: new Date(NOW - 60000).toISOString() }],
+  })
+
+  assert.equal(chatListPreview(target, ME, NOW).snippet, 'Incoming voice call · 1:05')
+})
+
+test('a malformed call body falls back to the generic call label', () => {
+  const preview = chatListPreview(chat(storedLast('{"v":2,"outcome":"missed"}', { type: 'call' })), ME, NOW)
+
+  assert.equal(preview.snippet, 'Call')
 })

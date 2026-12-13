@@ -10,6 +10,7 @@ export const INACTIVE_CALL_API = {
   acceptCall: async () => {},
   declineCall: () => {},
   endCall: () => {},
+  transferCall: async () => {},
   toggleMute: () => {},
   toggleCamera: () => {},
   toggleSpeakerphone: async () => {},

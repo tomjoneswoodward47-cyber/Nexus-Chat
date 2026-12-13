@@ -1,6 +1,7 @@
 import { findMemberByNexusId, supabase } from './supabase.js'
 import { appwriteData, isAppwriteAuthEnabled } from './appwrite.js'
 import { reactionContent, receiptContent } from './chatProtocol.js'
+import { CALL_MESSAGE_TYPE, decodeCallHistory, describeCallHistory, encodeCallHistory } from './callHistory.js'
 import { isEncryptedTextEnvelope, requiresE2EEEncryption } from './crypto/envelope.js'
 import { recordSyncTiming, withSync } from './syncStatus.js'
 import { buildMessageNotification, showIncomingMessageNotification } from './notifications.js'
@@ -36,6 +37,59 @@ function emit(name, detail) {
 const notifyContactsUpdate = () => emit('nexus-contacts:updated')
 const notifyChatUpdate = () => emit('nexus-chat:updated')
 const notifyChange = notifyChatUpdate
+
+// Call-history rows that have already raised an unread badge for the viewer,
+// keyed `chatId:callId`. Both peers may record the same call (same callId), and
+// the inserter's own row is echoed back over Realtime, so this keeps the badge
+// from double-counting one call while still letting a later call re-light it.
+const unreadCallIds = new Set()
+
+// Bumps a chat's local unread badge (used when the viewer missed a call) and
+// announces it to the contact list. Best-effort: an unavailable store is ignored.
+export function markChatUnread(chatId) {
+  const id = String(chatId ?? '')
+  if (!id) return
+  const chats = readLocalChats()
+  let changed = false
+  const next = chats.map((chat) => {
+    if (String(chat.id) !== id) return chat
+    changed = true
+    return { ...chat, unread_count: (chat.unread_count || 0) + 1 }
+  })
+  if (!changed) return
+  writeLocalChats(next)
+  notifyChatUpdate()
+}
+
+// Clears a chat's unread badge (the conversation was opened). Also forgets the
+// call ids it counted so a future call in the same chat can badge again.
+export function clearChatUnread(chatId) {
+  const id = String(chatId ?? '')
+  if (!id) return
+  for (const key of [...unreadCallIds]) {
+    if (key.startsWith(`${id}:`)) unreadCallIds.delete(key)
+  }
+  const chats = readLocalChats()
+  let changed = false
+  const next = chats.map((chat) => {
+    if (String(chat.id) !== id || !(chat.unread_count > 0)) return chat
+    changed = true
+    return { ...chat, unread_count: 0 }
+  })
+  if (!changed) return
+  writeLocalChats(next)
+  notifyChatUpdate()
+}
+
+// Raises the unread badge for one missed/incoming call, at most once per call.
+function markUnreadForCall(chatId, callId) {
+  const id = String(chatId ?? '')
+  if (!id) return
+  const key = `${id}:${String(callId ?? '')}`
+  if (unreadCallIds.has(key)) return
+  unreadCallIds.add(key)
+  markChatUnread(id)
+}
 
 // Reactions and receipts are protocol control rows: they are stored as messages
 // but must never become a conversation preview.
@@ -155,6 +209,16 @@ export function startRealtimeListeners() {
       const known = readLocalChats().some((c) => String(c.id) === String(row.chat_id))
       if (!known) { await readChats(currentUserId); notifyChatUpdate() }
       await appendMessage(String(row.chat_id), mapMessage(row))
+      // A call row the viewer did not originate is an incoming call: light the
+      // unread badge only when it went unanswered from their side (a genuine
+      // missed call), never for a call they were part of. Deduped by callId so
+      // the inserter's own echo is ignored.
+      if (row.type === CALL_MESSAGE_TYPE) {
+        const record = decodeCallHistory(row.content)
+        if (record && currentUserId && describeCallHistory(record, currentUserId)?.missed) {
+          markUnreadForCall(String(row.chat_id), record.callId)
+        }
+      }
       if (row.type !== 'reaction' && row.type !== 'receipt' && String(row.sender_id || '') !== String(currentUserId || '')) {
         showIncomingMessageNotification(row, { chatId: String(row.chat_id) })
       }
@@ -322,7 +386,7 @@ export async function restoreChat(chatId, userId) {
   return true
 }
 
-export async function sendChatMessage(chatId, message) {
+export async function sendChatMessage(chatId, message, options = {}) {
   const type = message.type || 'text'
   if (requiresE2EEEncryption(type) && (message.encrypted !== true || !isEncryptedTextEnvelope(message.content))) {
     throw new Error('Text and sticker messages must be end-to-end encrypted. The message was not sent.')
@@ -358,9 +422,48 @@ export async function sendChatMessage(chatId, message) {
     duration: message.duration || null, encrypted: Boolean(message.encrypted),
     created_at: message.created_at || new Date().toISOString(),
   })
-  if (error) throw new Error(error.message || 'Message was not saved. Please try again.')
+  if (error) {
+    // `ignoreDuplicate` lets an idempotent row (a call-history entry keyed by
+    // its callId) treat a peer's earlier insert as success rather than an error.
+    if (!(options.ignoreDuplicate && isDuplicateKeyError(error))) {
+      throw new Error(error.message || 'Message was not saved. Please try again.')
+    }
+  }
   const saved = { ...message, id }
   await appendMessage(chatId, saved)
+  return saved
+}
+
+// A Postgres unique-violation on the primary key, regardless of how the client
+// surfaces it (code 23505, or the message text on older clients).
+function isDuplicateKeyError(error) {
+  if (!error) return false
+  return error.code === '23505' || /duplicate key|unique constraint/i.test(error.message || '')
+}
+
+// Records a finished call into the conversation as a durable `type: 'call'` row.
+// The row id is the callId, so when both peers record the same call the second
+// insert collapses into the first (ignoreDuplicate). The viewer's own missed/
+// incoming call raises the unread badge. Best-effort by design: a history write
+// must never disturb the call lifecycle, so callers swallow failures.
+export async function sendCallHistoryMessage(chatId, viewerId, record) {
+  const content = encodeCallHistory(record)
+  const id = UUID_REGEX.test(String(record?.callId || '')) ? String(record.callId) : newId()
+  const message = {
+    id,
+    sender_id: String(viewerId),
+    type: CALL_MESSAGE_TYPE,
+    content,
+    encrypted: false,
+    created_at: record?.endedAt || new Date().toISOString(),
+  }
+  const saved = await sendChatMessage(chatId, message, { ignoreDuplicate: true })
+  // Only a genuine miss (an incoming call the viewer never took) raises the
+  // badge; a completed or self-declined call leaves the conversation read.
+  const decoded = decodeCallHistory(content)
+  if (decoded && describeCallHistory(decoded, viewerId)?.missed) {
+    markUnreadForCall(chatId, decoded.callId)
+  }
   return saved
 }
 
@@ -432,7 +535,9 @@ function applyMessagesToChats(chats, chatId, messages) {
     last_message_sender_id: lastMessageSenderId,
     last_message_type: lastMessageType,
     last_message_encrypted: lastMessageEncrypted,
-    unread_count: 0,
+    // Preserve the badge: an incoming call raises it (markChatUnread) and only
+    // opening the conversation clears it, so a message apply must not wipe it.
+    unread_count: chat.unread_count || 0,
   }
   const nextChats = chats.slice()
   nextChats[index] = updatedChat

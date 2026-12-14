@@ -351,19 +351,6 @@ test('mute, camera toggle and quality adaptation act on the local tracks', async
     createPeerConnection: factory, getUserMedia: makeGetUserMedia(), kind: 'video',
   })
 
-  test('switching a video camera replaces and stops the previous local track', async () => {
-    const { factory, created } = makePeerConnectionFactory()
-    const getUserMedia = makeGetUserMedia()
-    const transport = createWebRtcTransport({ createPeerConnection: factory, getUserMedia, kind: 'video' })
-    await transport.start()
-    const oldTrack = transport.getLocalStream().getVideoTracks()[0]
-    const facing = await transport.switchCamera()
-    assert.equal(facing, 'environment')
-    assert.equal(getUserMedia.calls[1].video.facingMode, 'environment')
-    assert.equal(oldTrack.stopped, true)
-    assert.equal(created[0].replacedTrack.kind, 'video')
-    assert.equal(transport.getLocalStream().getVideoTracks().length, 1)
-  })
   await transport.start()
   const pc = created[0]
   const stream = transport.getLocalStream()
@@ -382,6 +369,20 @@ test('mute, camera toggle and quality adaptation act on the local tracks', async
   assert.deepEqual(pc.lastParameters.encodings[0], { maxBitrate: 150000, maxFramerate: 15 })
   transport.applyQuality('high')
   assert.equal(pc.lastParameters.encodings[0].maxBitrate, 1500000)
+})
+
+test('switching a video camera replaces and stops the previous local track', async () => {
+  const { factory, created } = makePeerConnectionFactory()
+  const getUserMedia = makeGetUserMedia()
+  const transport = createWebRtcTransport({ createPeerConnection: factory, getUserMedia, kind: 'video' })
+  await transport.start()
+  const oldTrack = transport.getLocalStream().getVideoTracks()[0]
+  const facing = await transport.switchCamera()
+  assert.equal(facing, 'environment')
+  assert.equal(getUserMedia.calls[1].video.facingMode, 'environment')
+  assert.equal(oldTrack.stopped, true)
+  assert.equal(created[0].replacedTrack.kind, 'video')
+  assert.equal(transport.getLocalStream().getVideoTracks().length, 1)
 })
 
 test('closing a transport stops the media and detaches the peer connection', async () => {

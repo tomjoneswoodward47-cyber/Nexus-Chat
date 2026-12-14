@@ -64,6 +64,10 @@ function runValidator(overrides = {}) {
   })
 }
 
+// A strict deploy (VERCEL=1) also enforces the OTP send path, so the fixture
+// must carry the RESEND key and hash secret or the validator would fail closed.
+// Keeping them inline makes the test hermetic - it no longer depends on a local
+// .env that CI does not have.
 const CONSISTENT_ENV = {
   VITE_SUPABASE_URL: 'https://abcdefghijklmnopqrst.supabase.co',
   SUPABASE_URL: 'https://abcdefghijklmnopqrst.supabase.co',
@@ -72,6 +76,8 @@ const CONSISTENT_ENV = {
   VITE_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_test_public_key_value',
   VITE_SUPABASE_PROJECT_ID: 'abcdefghijklmnopqrst',
   SUPABASE_SERVICE_ROLE_KEY: 'sb_secret_test_server_only_key_value',
+  RESEND_API_KEY: 're_test_resend_api_key_value',
+  OTP_HASH_SECRET: 'test_otp_hash_secret_value_0123456789',
 }
 
 test('.env.example declares every VITE_SUPABASE_* variable', () => {

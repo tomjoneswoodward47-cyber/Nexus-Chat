@@ -11,7 +11,11 @@ const ROUTES = {
 }
 
 export default async function handler(req, res) {
-  const segments = Array.isArray(req.query.path) ? req.query.path : [req.query.path].filter(Boolean)
+  // Vercel exposes a `[...path].js` catch-all as req.query['...path'] (a string
+  // when there is a single segment); the Cloudflare worker shim sets
+  // req.query.path as an array. Normalise both to an array of segments.
+  const rawPath = req.query['...path'] ?? req.query.path
+  const segments = Array.isArray(rawPath) ? rawPath.filter(Boolean) : String(rawPath || '').split('/').filter(Boolean)
   const target = ROUTES[String(segments[0] || '')]
   if (!target) {
     res.setHeader('Cache-Control', 'no-store')

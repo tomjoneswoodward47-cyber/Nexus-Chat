@@ -12,6 +12,7 @@ import AdminMemberManager from '../components/AdminMemberManager'
 import AdminFeedManager from '../components/AdminFeedManager'
 import AdminReportManager from '../components/AdminReportManager'
 import AdminMaintenancePanel from '../components/AdminMaintenancePanel'
+import AdminDeployPanel from '../components/AdminDeployPanel'
 
 export default function AdminDashboard() {
   const { user } = useAuth()
@@ -85,6 +86,8 @@ export default function AdminDashboard() {
             Run <code>npm run admin:bootstrap</code> from a trusted local environment to create or grant the initial admin account.
           </p>
         </section>
+
+        <AdminDeployPanel />
 
         <AdminMaintenancePanel />
 

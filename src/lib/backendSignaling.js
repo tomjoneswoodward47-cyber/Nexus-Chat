@@ -98,6 +98,23 @@ export function controlFromCallState(call) {
 }
 
 /**
+ * The handle returned by `createBackendSignaling`.
+ *
+ * @typedef {object} SignalingHandle
+ * @property {() => void} start Connect (or reconnect) the socket.
+ * @property {() => void} stop Close the socket and cancel timers.
+ * @property {(type: string, payload?: object) => boolean} send Raw frame write.
+ * @property {(peerId: string, event: string, payload?: object) => Promise<boolean>} sendInbox
+ *   Map an inbox control event (ring/ready/decline/busy/hangup) onto the wire.
+ * @property {(event: string, payload?: object) => Promise<boolean>} sendCall
+ *   Map a per-call handshake event (offer/answer/ice/media) onto the wire.
+ * @property {() => boolean} listPresence Request the current presence list.
+ * @property {(room: string, group?: boolean) => boolean} requestRoomToken Mint a room token.
+ * @property {() => string} getState Current connection state.
+ * @property {() => boolean} isReady Whether the socket has registered.
+ */
+
+/**
  * Creates and connects the signalling client.
  *
  * @param {object} options
@@ -120,7 +137,7 @@ export function controlFromCallState(call) {
  * @param {Record<string, (payload: object) => void>} [options.handlers] Inbound
  *   handlers keyed by call event (ring/ready/decline/busy/hangup/offer/answer/
  *   ice/media) plus onRegistered/onPresence/onToken/onRoomToken/onError.
- * @returns {object|null} A handle, or null when not configured.
+ * @returns {SignalingHandle|null} A handle, or null when not configured.
  */
 export function createBackendSignaling({
   url,

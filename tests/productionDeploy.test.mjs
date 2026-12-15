@@ -262,12 +262,14 @@ test('the runner verifies against the Vercel API and reports through the step su
 
 test('vercel.json returns 404 for a missing asset instead of falling back to index.html', () => {
   const config = JSON.parse(sourceOf('vercel.json'))
-  assert.ok(
-    config.routes.some((route) => route.src === '/assets/(.*)' && route.status === 404),
-    'a missing hashed asset answers 404, never the HTML entry document',
-  )
-  // The catch-all SPA rewrite must still exist for client routes.
-  assert.ok(config.routes.some((route) => route.src === '/(.*)' && route.dest === '/index.html'))
+  const spa = (config.rewrites || []).find((rewrite) => rewrite.destination === '/index.html')
+  assert.ok(spa, 'a catch-all SPA rewrite serves client routes')
+  // The SPA fallback must exclude hashed assets so a chunk a later deploy removed
+  // answers a real 404, never the HTML entry document (the stale-chunk MIME bug).
+  assert.match(spa.source, /assets\//, 'the SPA rewrite excludes /assets/')
+  // It must also exclude /api so dynamic serverless routes reach their handlers
+  // instead of being swallowed by the entry document.
+  assert.match(spa.source, /api\//, 'the SPA rewrite excludes /api/')
 })
 
 test('vercel.json and _headers keep the HTML entry revalidating and hashed assets immutable', () => {

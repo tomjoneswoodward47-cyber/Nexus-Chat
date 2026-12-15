@@ -1,14 +1,16 @@
 import { createClient } from '@supabase/supabase-js'
 
-// Admin-only: drives the production deployment workflow from the app.
+// Admin-only: production deployment controls for the app.
 //
-// It dispatches .github/workflows/deploy-production.yml through the GitHub
-// Actions API (workflow_dispatch), then reports the live run state so the admin
-// deploy button can show real-time progress and a clear success/error result.
-// The workflow itself keeps every gate (lint + project rules, the full test
-// suite, environment validation, a production build and the self-verifying
-// Vercel deploy with rollback), so the button can only start the same pipeline a
-// push to main would.
+// Triggering a deploy creates a new production deployment of the branch through
+// the Vercel API — the same outcome a push to main produces through Vercel's Git
+// integration — then reports the live deployment state so the admin deploy
+// button can show real-time progress and a clear success/error result. It also
+// lists the deployment history and rolls production back to a previously-ready
+// deployment.
+//
+// The GitHub helpers below are kept because database backups still dispatch a
+// GitHub Actions workflow (see maintenance.js); the deploy button no longer does.
 //
 // Mirrors the strongest admin checks used by /api/admin/session and
 // /api/admin/maintenance: a Supabase Bearer token, an aal2 (MFA) session and the
@@ -71,12 +73,8 @@ async function githubRequest(config, pathname, { method = 'GET', query, body, fe
   return payload
 }
 
-export function workflowId(config) {
-  return `${config.repo}/${config.workflow}`
-}
-
 // POST /repos/{repo}/actions/workflows/{workflow}/dispatches — returns 204 with
-// no body on success.
+// no body on success. Still used by maintenance.js to run database backups.
 export async function dispatchWorkflow(config, { fetchImpl = fetch } = {}) {
   await githubRequest(config, `/actions/workflows/${encodeURIComponent(config.workflow)}/dispatches`, {
     method: 'POST',
@@ -84,56 +82,6 @@ export async function dispatchWorkflow(config, { fetchImpl = fetch } = {}) {
     fetchImpl,
   })
   return { dispatched: true, workflow: config.workflow, ref: config.ref }
-}
-
-export async function fetchLatestRun(config, { fetchImpl = fetch } = {}) {
-  const payload = await githubRequest(config, `/actions/workflows/${encodeURIComponent(config.workflow)}/runs`, {
-    query: { event: 'workflow_dispatch', per_page: 5 },
-    fetchImpl,
-  })
-  const runs = Array.isArray(payload.workflow_runs) ? payload.workflow_runs : []
-  return runs[0] || null
-}
-
-export async function fetchRun(config, runId, { fetchImpl = fetch } = {}) {
-  return githubRequest(config, `/actions/runs/${encodeURIComponent(runId)}`, { fetchImpl })
-}
-
-export async function fetchRunSteps(config, runId, { fetchImpl = fetch } = {}) {
-  try {
-    const payload = await githubRequest(config, `/actions/runs/${encodeURIComponent(runId)}/jobs`, { fetchImpl })
-    return (Array.isArray(payload.jobs) ? payload.jobs : []).flatMap((job) => Array.isArray(job.steps) ? job.steps : [])
-  } catch {
-    // Step detail is best-effort: the run's own status is authoritative.
-    return []
-  }
-}
-
-// Normalises a GitHub Actions run into the shape the deploy button renders.
-export function summarizeRun(run, steps = []) {
-  if (!run) return null
-  const list = steps.map((step) => ({
-    name: step?.name || 'Step',
-    status: step?.status || 'unknown',
-    conclusion: step?.conclusion || null,
-  }))
-  const completed = list.filter((step) => step.status === 'completed').length
-  const current = list.find((step) => step.status === 'in_progress') || null
-  return {
-    id: run.id ? String(run.id) : null,
-    url: run.html_url || '',
-    status: run.status || 'unknown',
-    conclusion: run.conclusion || null,
-    runNumber: run.run_number ?? null,
-    createdAt: run.created_at || null,
-    updatedAt: run.updated_at || null,
-    steps: list,
-    progress: {
-      total: list.length,
-      completed,
-      current: current ? current.name : null,
-    },
-  }
 }
 
 // Maps a raw GitHub failure to an operator-legible message and HTTP status. The
@@ -155,7 +103,7 @@ function describeVercelError(error) {
   return { status: 502, error: error?.message || 'Vercel did not accept the request. Try again shortly.' }
 }
 
-// ---- Vercel API (deployment history + rollback) ---------------------------
+// ---- Vercel API (deployment trigger + history + rollback) ------------------
 
 const DEFAULT_VERCEL_API = 'https://api.vercel.com'
 
@@ -198,6 +146,42 @@ async function vercelRequest(config, pathname, { method = 'GET', query, body, fe
   return payload
 }
 
+// GET /v9/projects/{id} — the project's name and Git link, needed to start a
+// branch deployment without re-uploading files.
+export async function fetchVercelProject(config, { fetchImpl = fetch } = {}) {
+  return vercelRequest(config, `/v9/projects/${encodeURIComponent(config.projectId)}`, { fetchImpl })
+}
+
+// POST /v13/deployments — starts a fresh production build of the branch, the
+// same outcome a push to the branch produces through Vercel's Git integration.
+// `forceNew=1` bypasses deployment de-duplication so the button always builds.
+export async function createVercelDeployment(config, { ref = DEFAULT_REF, fetchImpl = fetch } = {}) {
+  const project = await fetchVercelProject(config, { fetchImpl })
+  const link = project?.link || {}
+  const deployment = await vercelRequest(config, '/v13/deployments', {
+    method: 'POST',
+    query: { forceNew: 1 },
+    body: {
+      name: project?.name || config.projectId,
+      target: 'production',
+      gitSource: {
+        type: link.type || 'github',
+        ref,
+        repoId: link.repoId,
+        ...(link.org ? { org: link.org } : {}),
+        ...(link.repo ? { repo: link.repo } : {}),
+      },
+    },
+    fetchImpl,
+  })
+  return deployment
+}
+
+// GET /v13/deployments/{id} — the live state of one deployment.
+export async function fetchVercelDeployment(config, deploymentId, { fetchImpl = fetch } = {}) {
+  return vercelRequest(config, `/v13/deployments/${encodeURIComponent(deploymentId)}`, { fetchImpl })
+}
+
 // GET /v7/deployments — the project's production deployments, newest first.
 export async function fetchVercelDeployments(config, { fetchImpl = fetch, limit = 20 } = {}) {
   const payload = await vercelRequest(config, '/v7/deployments', {
@@ -217,6 +201,8 @@ export async function requestVercelRollback(config, deploymentId, { fetchImpl = 
   return { rolledBackTo: deploymentId }
 }
 
+// A Vercel deployment exposes its state as `state` or `readyState` depending on
+// the endpoint, and its commit across several metadata shapes.
 export function summarizeDeployment(deployment) {
   if (!deployment) return null
   const sha = String(deployment?.meta?.githubCommitSha || deployment?.gitSource?.sha || deployment?.sha || '')
@@ -306,28 +292,29 @@ export function createDeployHandler({
         return send(res, 200, { ok: true, rolledBackTo: result.rolledBackTo })
       }
 
-      const config = resolveDeployConfig(env)
-
       if (action === 'trigger') {
-        if (!config.token || !config.repo) {
-          return send(res, 503, { error: 'Automatic deployment is not configured. Set GITHUB_DEPLOY_TOKEN and GITHUB_DEPLOY_REPO on the server.' })
+        const vercel = resolveVercelConfig(env)
+        if (!vercel.token || !vercel.projectId) {
+          return send(res, 503, { error: 'Automatic deployment is not configured. Set VERCEL_TOKEN and VERCEL_PROJECT_ID on the server.' })
         }
-        await dispatchWorkflow(config, { fetchImpl })
-        // The dispatch endpoint returns no run id, so report the newest run for
-        // the workflow. The button keeps polling `status` until it appears.
-        const run = await fetchLatestRun(config, { fetchImpl })
-        const steps = run?.id ? await fetchRunSteps(config, run.id, { fetchImpl }) : []
-        return send(res, 200, { ok: true, dispatchedAt: new Date(now()).toISOString(), run: summarizeRun(run, steps) })
+        const deployment = await createVercelDeployment(vercel, { ref: resolveDeployConfig(env).ref, fetchImpl })
+        return send(res, 200, {
+          ok: true,
+          triggeredAt: new Date(now()).toISOString(),
+          deployment: summarizeDeployment(deployment),
+        })
       }
 
       if (action === 'status') {
-        if (!config.token || !config.repo) {
-          return send(res, 503, { error: 'Automatic deployment is not configured. Set GITHUB_DEPLOY_TOKEN and GITHUB_DEPLOY_REPO on the server.' })
+        const vercel = resolveVercelConfig(env)
+        if (!vercel.token || !vercel.projectId) {
+          return send(res, 503, { error: 'Automatic deployment is not configured. Set VERCEL_TOKEN and VERCEL_PROJECT_ID on the server.' })
         }
-        const runId = body.runId ? String(body.runId).replace(/[^0-9]/g, '') : ''
-        const run = runId ? await fetchRun(config, runId, { fetchImpl }) : await fetchLatestRun(config, { fetchImpl })
-        const steps = run?.id ? await fetchRunSteps(config, run.id, { fetchImpl }) : []
-        return send(res, 200, { ok: true, run: summarizeRun(run, steps) })
+        const deploymentId = String(body.deploymentId || '').trim()
+        const deployment = deploymentId
+          ? await fetchVercelDeployment(vercel, deploymentId, { fetchImpl })
+          : (await fetchVercelDeployments(vercel, { fetchImpl, limit: 1 }))[0]
+        return send(res, 200, { ok: true, deployment: summarizeDeployment(deployment) })
       }
 
       return send(res, 400, { error: 'Unknown deployment action.' })

@@ -1,19 +1,13 @@
-name: Deploy to production
+name: Production gate
 
-# Fully automated continuous deployment.
+# Pre-deployment gate for the production branch.
 #
-# A push to main runs the full pre-deployment gate (lint + project rules, the
-# complete test suite, environment validation, a production build and an artifact
-# check). Only when every check passes does the deploy job trigger the Vercel
-# Production deploy hook, then verify the resulting deployment reaches READY for
-# the pushed commit and roll production back to the previous deployment if it
-# does not. No manual promotion step is required.
+# Production deployment is handled by Vercel's own Git integration, which
+# auto-deploys `main` on every push (see vercel.json). This workflow runs the full
+# gate on that same push — lint + project rules, the complete test suite,
+# environment validation, a production build and an artifact check — and reports
+# the result, so a broken commit fails loudly in CI. It does not deploy.
 #
-# Required repository secrets (Settings -> Secrets and variables -> Actions):
-#   VERCEL_DEPLOY_HOOK_URL  Production deploy hook (branch: main)
-#   VERCEL_TOKEN            Vercel API token, for verification + rollback
-#   VERCEL_PROJECT_ID       Vercel project id
-#   VERCEL_ORG_ID           Vercel team/org id (omit for a personal project)
 # Optional repository variables (browser-safe build input):
 #   VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY
 
@@ -25,8 +19,7 @@ on:
 permissions:
   contents: read
 
-# Never cancel an in-flight production deploy; queue the next one behind it so
-# two deploys can never race for the production alias.
+# Never cancel an in-flight gate; queue the next push behind it.
 concurrency:
   group: production-deploy
   cancel-in-progress: false
@@ -84,23 +77,3 @@ jobs:
           name: production-build
           path: dist/
           retention-days: 14
-
-  deploy:
-    needs: validate
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-
-      - name: Trigger, verify and (if needed) roll back the production deploy
-        env:
-          VERCEL_DEPLOY_HOOK_URL: ${{ secrets.VERCEL_DEPLOY_HOOK_URL }}
-          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
-          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
-          GITHUB_SHA: ${{ github.sha }}
-        run: node scripts/trigger-production-deploy.mjs

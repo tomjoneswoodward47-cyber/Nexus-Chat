@@ -222,23 +222,24 @@ test('the deploy workflow keeps least-privilege permissions and never cancels a 
   assert.match(workflow, /concurrency:\s*\n\s*group:\s*production-deploy\s*\n\s*cancel-in-progress:\s*false/)
 })
 
-test('the deploy workflow gates deployment on lint, tests, env validation and a build', () => {
+test('the deploy workflow gates on lint, tests, env validation and a build', () => {
   const workflow = sourceOf('.github/workflows/deploy-production.yml')
   assert.match(workflow, /npm run lint/)
   assert.match(workflow, /node --test "tests\/\*\.test\.mjs"/)
   assert.match(workflow, /npm run env:validate/)
   assert.match(workflow, /npm run build/)
   assert.match(workflow, /verify-build-artifacts\.mjs/)
-  assert.match(workflow, /needs:\s*validate/)
 })
 
-test('the deploy workflow runs the self-verifying runner with the scoped secrets', () => {
+test('the deploy workflow is a gate only and no longer fires a no-op deploy hook', () => {
   const workflow = sourceOf('.github/workflows/deploy-production.yml')
-  assert.match(workflow, /node scripts\/trigger-production-deploy\.mjs/)
-  assert.match(workflow, /secrets\.VERCEL_DEPLOY_HOOK_URL/)
-  assert.match(workflow, /secrets\.VERCEL_TOKEN/)
-  assert.match(workflow, /secrets\.VERCEL_PROJECT_ID/)
-  assert.match(workflow, /GITHUB_SHA:\s*\$\{\{\s*github\.sha\s*\}\}/)
+  // Production deploys come from Vercel's Git integration, so the workflow must
+  // not run the hook runner: without the Vercel secrets it silently skipped and
+  // still reported success, which hid the fact that nothing was deploying.
+  assert.doesNotMatch(workflow, /node scripts\/trigger-production-deploy\.mjs/)
+  assert.doesNotMatch(workflow, /secrets\.VERCEL_DEPLOY_HOOK_URL/)
+  assert.doesNotMatch(workflow, /secrets\.VERCEL_TOKEN/)
+  assert.doesNotMatch(workflow, /needs:\s*validate/)
 })
 
 test('the deploy workflow never handles server secrets or local env files', () => {

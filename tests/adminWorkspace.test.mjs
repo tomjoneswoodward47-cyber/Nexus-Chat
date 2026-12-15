@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 import test from 'node:test'
 import { SchemaRunnerError, assertRunnable, normalizeResults, runSchemaScript } from '../server/schemaRunner.js'
 import { getDatabaseHealth } from '../server/dbHealth.js'
-import { resolveVercelConfig, summarizeDeployment } from '../server/admin/deploy.js'
+import { createVercelDeployment, fetchVercelDeployment, resolveVercelConfig, summarizeDeployment } from '../server/admin/deploy.js'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const actorId = '3f1a0c62-2b1e-4a8f-9d1c-5e7b0a4c8d21'
@@ -178,4 +178,43 @@ test('summarizeDeployment normalises a Vercel deployment for the page', () => {
   assert.equal(summary.url, 'https://app.vercel.app')
   assert.equal(summary.commitSha, 'abc123')
   assert.equal(summary.commitMessage, 'ship it')
+})
+
+test('the deploy button starts a Vercel deployment instead of dispatching a workflow', async () => {
+  const calls = []
+  const fetchImpl = async (url, options = {}) => {
+    calls.push({ url: String(url), options })
+    if (String(url).includes('/v9/projects/')) {
+      return { ok: true, status: 200, text: async () => JSON.stringify({ name: 'nexus-chat-world', link: { type: 'github', repoId: 42, org: 'acme', repo: 'nexus' } }) }
+    }
+    return { ok: true, status: 200, text: async () => JSON.stringify({ id: 'dpl_new', readyState: 'QUEUED', url: 'nexus.vercel.app' }) }
+  }
+
+  const deployment = await createVercelDeployment({ token: 'tok', projectId: 'prj_1', teamId: '' }, { ref: 'main', fetchImpl })
+  assert.equal(deployment.id, 'dpl_new')
+
+  const create = calls.find((call) => call.url.includes('/v13/deployments'))
+  assert.ok(create, 'the project is deployed through the Vercel deployments endpoint')
+  assert.equal(create.options.method, 'POST')
+  assert.equal(new URL(create.url).searchParams.get('forceNew'), '1')
+  const payload = JSON.parse(create.options.body)
+  assert.equal(payload.target, 'production')
+  assert.deepEqual(payload.gitSource, { type: 'github', ref: 'main', repoId: 42, org: 'acme', repo: 'nexus' })
+})
+
+test('a deployment state is polled by id through the Vercel API', async () => {
+  const calls = []
+  const fetchImpl = async (url, options = {}) => {
+    calls.push({ url: String(url), options })
+    return { ok: true, status: 200, text: async () => JSON.stringify({ uid: 'dpl_1', readyState: 'BUILDING' }) }
+  }
+  const deployment = await fetchVercelDeployment({ token: 'tok', projectId: 'prj_1', teamId: '' }, 'dpl_1', { fetchImpl })
+  assert.equal(deployment.readyState, 'BUILDING')
+  assert.equal(new URL(calls[0].url).pathname, '/v13/deployments/dpl_1')
+})
+
+test('the deploy handler no longer polls GitHub workflow runs', () => {
+  const source = fs.readFileSync(path.join(root, 'server/admin/deploy.js'), 'utf8')
+  assert.match(source, /\/v13\/deployments/)
+  assert.doesNotMatch(source, /fetchLatestRun|summarizeRun|fetchRunSteps/)
 })

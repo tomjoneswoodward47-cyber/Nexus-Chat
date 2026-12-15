@@ -84,7 +84,7 @@ export default function AdminDeployment() {
     <div className="space-y-8">
       <AdminPageHeader
         title="Production deployment"
-        description="Run the full production pipeline, watch each step live, review the deployment history and roll production back to a previous release when needed."
+        description="Trigger a production deployment, watch it build live, review the deployment history and roll production back to a previous release when needed."
       />
 
       <AdminDeployPanel />
@@ -161,7 +161,7 @@ export default function AdminDeployment() {
       </AdminCard>
 
       <p className="flex items-center gap-2 text-xs text-muted-foreground">
-        <Rocket className="h-3.5 w-3.5" /> Triggering deploys runs the same gated workflow a push to main does; rollback promotes a previously-ready production deployment.
+        <Rocket className="h-3.5 w-3.5" /> Triggering deploys builds the main branch the same way a push to main does; rollback promotes a previously-ready production deployment.
       </p>
     </div>
   )

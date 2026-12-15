@@ -115,6 +115,12 @@ lint, and the `.vercelignore` exclusions) stay in force. A `concurrency` group w
 `cancel-in-progress: false` queues deploys so two builds never race for the
 production alias.
 
+Vercel's own Git integration is disabled for `main`
+(`git.deploymentEnabled.main` in `vercel.json`), so a push can no longer deploy
+straight to production and skip the gate. The Production deploy hook is the only
+way a commit reaches production, and it fires only from the `deploy` job after
+`validate` succeeds.
+
 Required repository secrets (Settings → Secrets and variables → Actions):
 
 - `VERCEL_DEPLOY_HOOK_URL` — Vercel Production deploy hook for `main`. When unset,

@@ -272,6 +272,19 @@ test('vercel.json returns 404 for a missing asset instead of falling back to ind
   assert.match(spa.source, /api\//, 'the SPA rewrite excludes /api/')
 })
 
+test('vercel.json disables Git-triggered production deployments so only the gated hook promotes', () => {
+  const config = JSON.parse(sourceOf('vercel.json'))
+  // Automatic deployments on push to main must stay off; the Vercel Production
+  // deploy hook, which the deploy job only fires after the validate gate passes,
+  // is then the sole path to production. Deleting this lets a push bypass the
+  // full test suite and ship straight to production.
+  assert.equal(
+    config.git?.deploymentEnabled?.main,
+    false,
+    'Git auto-deploy must be disabled for main',
+  )
+})
+
 test('vercel.json and _headers keep the HTML entry revalidating and hashed assets immutable', () => {
   const config = JSON.parse(sourceOf('vercel.json'))
   const headerFor = (source) => config.headers.find((entry) => entry.source === source)?.headers || []

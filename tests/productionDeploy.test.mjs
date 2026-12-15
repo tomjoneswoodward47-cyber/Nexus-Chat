@@ -272,16 +272,16 @@ test('vercel.json returns 404 for a missing asset instead of falling back to ind
   assert.match(spa.source, /api\//, 'the SPA rewrite excludes /api/')
 })
 
-test('vercel.json disables Git-triggered production deployments so only the gated hook promotes', () => {
+test('vercel.json keeps Git-triggered production deployments enabled for main', () => {
   const config = JSON.parse(sourceOf('vercel.json'))
-  // Automatic deployments on push to main must stay off; the Vercel Production
-  // deploy hook, which the deploy job only fires after the validate gate passes,
-  // is then the sole path to production. Deleting this lets a push bypass the
-  // full test suite and ship straight to production.
-  assert.equal(
+  // Vercel's own Git integration is the production deploy path: a push to main
+  // must auto-deploy. Re-adding `git.deploymentEnabled: { main: false }` (without
+  // first configuring the Actions deploy-hook secrets) silently stops every
+  // production deploy, because the workflow's deploy job then skips.
+  assert.notEqual(
     config.git?.deploymentEnabled?.main,
     false,
-    'Git auto-deploy must be disabled for main',
+    'Git auto-deploy must stay enabled for main',
   )
 })
 

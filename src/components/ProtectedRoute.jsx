@@ -1,6 +1,12 @@
 import { Navigate } from 'react-router-dom'
 import { useAuth } from '../lib/authContextState'
+import { isAdminMode } from '../lib/adminMode'
 
+// Guards every signed-in member (/app and its session routes). Two independent
+// conditions must hold: a member session exists, and this browser is NOT in the
+// dedicated admin workspace. The admin-mode marker is raised by the /admin/login
+// flow, so an administrator authenticated there is permanently prevented from
+// crossing into the regular application until they sign out.
 export default function ProtectedRoute({ children }) {
   const { user, loading } = useAuth()
 
@@ -14,6 +20,11 @@ export default function ProtectedRoute({ children }) {
 
   if (!user) {
     return <Navigate to="/login" replace />
+  }
+
+  // Admin sessions never reach the member application.
+  if (isAdminMode()) {
+    return <Navigate to="/admin/dashboard" replace />
   }
 
   return children

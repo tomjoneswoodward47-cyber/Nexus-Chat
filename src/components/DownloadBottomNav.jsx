@@ -7,7 +7,6 @@ import {
   HomeIcon,
   LockClosedIcon,
   RssIcon,
-  ShieldCheckIcon,
   UserPlusIcon,
 } from '@heroicons/react/24/solid'
 import { useAuth } from '../lib/authContextState'
@@ -22,13 +21,13 @@ const AUTH_TABS = [
 ]
 
 // Signed-in entry points: account navigation, download management, and the
-// authenticated actions that live behind the app shell.
+// authenticated actions that live behind the app shell. The admin workspace is
+// intentionally absent — it owns its own navigation (src/components/admin/AdminNav.jsx).
 const ACCOUNT_TABS = [
   { id: 'chats', label: 'Chats', icon: ChatBubbleLeftRightIcon, path: '/app', roles: ['user', 'admin'] },
   { id: 'feeds', label: 'Feeds', icon: RssIcon, path: '/app/feeds', roles: ['user', 'admin'] },
   { id: 'download', label: 'Download', icon: ArrowDownTrayIcon, path: '/download', roles: ['user', 'admin'] },
   { id: 'settings', label: 'Account', icon: Cog6ToothIcon, path: '/app/settings/profile', roles: ['user', 'admin'] },
-  { id: 'admin', label: 'Admin', icon: ShieldCheckIcon, path: '/admin', roles: ['admin'] },
 ]
 
 function isTabActive(pathname, tab) {
@@ -36,7 +35,6 @@ function isTabActive(pathname, tab) {
   if (tab.id === 'chats') return pathname === '/app' || pathname.startsWith('/app/chat')
   if (tab.id === 'settings') return pathname.startsWith('/app/settings')
   if (tab.id === 'feeds') return pathname.startsWith('/app/feeds')
-  if (tab.id === 'admin') return pathname.startsWith('/admin')
   return pathname === tab.path
 }
 

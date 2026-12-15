@@ -1,12 +1,21 @@
 import { createClient } from '@supabase/supabase-js'
 import { MaintenanceError, runRlsPolicyMaintenance } from '../rlsPolicyMaintenance.js'
+import { DbHealthError, getDatabaseHealth } from '../dbHealth.js'
+import { describeGithubError, dispatchWorkflow, resolveDeployConfig } from './deploy.js'
 
-// Admin-only: runs the atomic RLS policy refresh (drop + recreate every policy
-// inside one transaction). Mirrors the strongest admin checks used by
-// /api/admin/session: a Supabase Bearer token, an aal2 (MFA) session and the
-// admin role, all verified server-side with the service-role key.
+// Admin-only database maintenance endpoint behind the "DB Maintenance" page.
+// Mirrors the strongest admin checks used by /api/admin/session: a Supabase
+// Bearer token, an aal2 (MFA) session and the admin role, all verified
+// server-side with the service-role key.
+//
+// Actions (POST body `action`):
+//   refresh-rls-policies (default)  atomic RLS policy refresh
+//   health                          read-only database health metrics
+//   backup                          dispatch the nightly backup workflow
 //
 // Reached through the consolidated /api/admin/[...path] router.
+const DEFAULT_BACKUP_WORKFLOW = 'backup.yml'
+
 function send(res, status, body) {
   res.setHeader('Cache-Control', 'no-store')
   res.setHeader('Content-Type', 'application/json; charset=utf-8')
@@ -42,6 +51,42 @@ export default async function handler(req, res) {
     return send(res, 503, { error: 'Admin access could not be verified.' })
   }
   if (isAdmin !== true) return send(res, 403, { error: 'Admins only.' })
+
+  const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {}
+  const action = String(body.action || 'refresh-rls-policies')
+
+  if (action === 'health') {
+    try {
+      const health = await getDatabaseHealth({ connectionString: databaseUrl })
+      return send(res, 200, { ok: true, health })
+    } catch (healthError) {
+      if (healthError instanceof DbHealthError) {
+        return send(res, healthError.status, { ok: false, error: healthError.message })
+      }
+      console.error('Database health probe failed', healthError)
+      return send(res, 500, { ok: false, error: 'Database health could not be read.' })
+    }
+  }
+
+  if (action === 'backup') {
+    const github = resolveDeployConfig(process.env)
+    if (!github.token || !github.repo) {
+      return send(res, 503, { error: 'The backup workflow is not configured. Set GITHUB_DEPLOY_TOKEN and GITHUB_DEPLOY_REPO on the server.' })
+    }
+    const workflow = String(process.env.GITHUB_BACKUP_WORKFLOW || DEFAULT_BACKUP_WORKFLOW).trim() || DEFAULT_BACKUP_WORKFLOW
+    try {
+      await dispatchWorkflow({ ...github, workflow })
+      return send(res, 200, { ok: true, dispatched: true, workflow })
+    } catch (dispatchError) {
+      console.error('Backup dispatch failed', dispatchError)
+      const described = describeGithubError(dispatchError)
+      return send(res, described.status, { ok: false, error: described.error })
+    }
+  }
+
+  if (action !== 'refresh-rls-policies') {
+    return send(res, 400, { error: 'Unknown maintenance action.' })
+  }
 
   try {
     const report = await runRlsPolicyMaintenance({ connectionString: databaseUrl, actorId: data.user.id })

@@ -29,8 +29,15 @@ const LegalPage = lazy(() => import("./pages/LegalPage.jsx"));
 const DeleteAccountPage = lazy(() => import("./pages/DeleteAccountPage.jsx"));
 const DownloadPage = lazy(() => import("./pages/DownloadPage.jsx"));
 const AdminLogin = lazy(() => import("./pages/AdminLogin.jsx"));
+const AdminLayout = lazy(() => import("./layouts/AdminLayout.jsx"));
 const AdminDashboard = lazy(() => import("./pages/AdminDashboard.jsx"));
+const AdminSchemas = lazy(() => import("./pages/AdminSchemas.jsx"));
+const AdminDeployment = lazy(() => import("./pages/AdminDeployment.jsx"));
+const AdminMaintenance = lazy(() => import("./pages/AdminMaintenance.jsx"));
 const AdminUsers = lazy(() => import("./pages/AdminUsers.jsx"));
+const AdminMembersId = lazy(() => import("./pages/AdminMembersId.jsx"));
+const AdminFeed = lazy(() => import("./pages/AdminFeed.jsx"));
+const AdminVerification = lazy(() => import("./pages/AdminVerification.jsx"));
 const AdminDiagnostics = lazy(() => import("./pages/AdminDiagnostics.jsx"));
 const WorkflowCliHandoff = lazy(() => import("./pages/WorkflowCliHandoff.jsx"));
 
@@ -96,28 +103,34 @@ function App() {
               <Route path="privacy" element={<LegalPage doc="privacy" />} />
               <Route path="terms" element={<LegalPage doc="terms" />} />
             </Route>
-            <Route path="/admin" element={<Navigate to="/admin/dashboard" replace />} />
             <Route
               path="/admin/login"
               element={<Suspense fallback={<RouteFallback />}><AdminLogin /></Suspense>}
             />
+            {/* The admin workspace is one nested tree behind a single guard and
+                its own layout. Every page below is reachable only through this
+                subtree; no /app route or navigation component is involved. */}
             <Route
-              path="/admin/dashboard"
+              path="/admin"
               element={
                 <AdminGuard>
-                  <Suspense fallback={<RouteFallback />}><AdminDashboard /></Suspense>
+                  <Suspense fallback={<RouteFallback />}>
+                    <AdminLayout />
+                  </Suspense>
                 </AdminGuard>
               }
-            />
-            <Route
-              path="/admin/users"
-              element={
-                <AdminGuard>
-                  <Suspense fallback={<RouteFallback />}><AdminUsers /></Suspense>
-                </AdminGuard>
-              }
-            />
-            <Route path="/admin/diagnostics" element={<AdminGuard><Suspense fallback={<RouteFallback />}><AdminDiagnostics /></Suspense></AdminGuard>} />
+            >
+              <Route index element={<Navigate to="/admin/dashboard" replace />} />
+              <Route path="dashboard" element={<AdminDashboard />} />
+              <Route path="schemas" element={<AdminSchemas />} />
+              <Route path="deployment" element={<AdminDeployment />} />
+              <Route path="maintenance" element={<AdminMaintenance />} />
+              <Route path="users" element={<AdminUsers />} />
+              <Route path="members" element={<AdminMembersId />} />
+              <Route path="feed" element={<AdminFeed />} />
+              <Route path="verification" element={<AdminVerification />} />
+              <Route path="diagnostics" element={<AdminDiagnostics />} />
+            </Route>
             <Route path="/default-path" element={<Navigate to="/" replace />} />
             <Route path="*" element={<PageNotFound />} />
           </Routes>

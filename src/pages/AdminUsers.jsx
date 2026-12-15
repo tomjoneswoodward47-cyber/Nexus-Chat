@@ -1,24 +1,18 @@
-import { Link } from 'react-router-dom'
-import { ArrowLeft } from 'lucide-react'
 import AdminMemberManager from '../components/AdminMemberManager'
+import { AdminPageHeader } from '../components/admin/AdminUI'
 
-// Dedicated member-management route. The route itself is wrapped in AdminGuard
-// and gated server-side by middleware.js, so only admins ever reach it.
+// Active Users page: the full member directory with search/filter and account
+// management actions (profile edits, admin access, Premium Member status). The
+// AdminMemberManager component owns the data and every RPC; the page provides
+// the workspace chrome and header.
 export default function AdminUsers() {
   return (
-    <div className="min-h-screen bg-background">
-      <main className="mx-auto max-w-4xl px-4 py-8 space-y-5">
-        <Link to="/admin/dashboard" className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground">
-          <ArrowLeft className="w-4 h-4" /> Admin dashboard
-        </Link>
-        <div>
-          <h1 className="text-2xl font-bold text-foreground">Members</h1>
-          <p className="text-sm text-muted-foreground">
-            Search registered members, edit profiles, and grant or remove admin and Premium Member access. Every change is written to the admin audit log.
-          </p>
-        </div>
-        <AdminMemberManager />
-      </main>
+    <div className="space-y-8">
+      <AdminPageHeader
+        title="Active users"
+        description="Search every registered member, edit their profile, grant or revoke administrator access, and award the Premium Member badge. Every change is written to the admin audit log."
+      />
+      <AdminMemberManager />
     </div>
   )
 }

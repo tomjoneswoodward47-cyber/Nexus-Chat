@@ -4,6 +4,7 @@ import { useAuth } from '../lib/authContextState'
 import { supabase } from '../lib/supabase'
 import { isAppwriteAuthEnabled } from '../lib/appwrite'
 import { establishAdminSession } from '../lib/adminSession'
+import { markAdminMode } from '../lib/adminMode'
 
 // Admin access and AAL2 are re-confirmed on every visit; the cached role is only
 // a first filter. The signed server cookie is refreshed for the middleware gate.
@@ -29,8 +30,13 @@ export default function AdminGuard({ children }) {
     verify.then((isAdmin) => {
       if (!active) return
       setVerified(isAdmin)
-      // Keeps the signed cookie (and therefore the server-side gate) alive.
-      if (isAdmin) establishAdminSession()
+      // Entering the admin workspace locks the member application out of this
+      // browser until sign-out, and keeps the signed cookie (and therefore the
+      // server-side gate) alive.
+      if (isAdmin) {
+        markAdminMode()
+        establishAdminSession()
+      }
     }).catch(() => { if (active) setVerified(false) })
     return () => { active = false }
   }, [user?.id, user?.role])

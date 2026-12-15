@@ -1,9 +1,11 @@
 import { supabase } from './supabase'
+import { clearAdminMode, markAdminMode } from './adminMode'
 
 // supabase-js keeps its session in localStorage, which Vercel's Edge Middleware
 // cannot read. After an admin signs in, mirror that session into the signed
 // HttpOnly cookie enforced by middleware.js so direct requests to /admin* are
-// authorised on the server as well as in the browser.
+// authorised on the server as well as in the browser. On success we also raise
+// the client-readable admin-mode marker so the /app session routes close off.
 export async function establishAdminSession() {
   if (!supabase) return false
   const { data } = await supabase.auth.getSession()
@@ -14,6 +16,7 @@ export async function establishAdminSession() {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}` },
     })
+    if (response.ok) markAdminMode()
     return response.ok
   } catch {
     // Native builds and local previews have no server functions; the in-app
@@ -23,6 +26,7 @@ export async function establishAdminSession() {
 }
 
 export async function clearAdminSession() {
+  clearAdminMode()
   try {
     await fetch('/api/admin/session', { method: 'DELETE' })
   } catch {

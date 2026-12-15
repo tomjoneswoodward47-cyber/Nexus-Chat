@@ -64,8 +64,8 @@ test('the session cookie is HttpOnly, path-scoped and parseable', async () => {
   assert.equal(readAdminSessionCookie(''), null)
 })
 
-test('middleware only guards admin routes', () => {
-  assert.deepEqual(config.matcher, ['/admin', '/admin/:path*'])
+test('middleware guards the admin routes and the member application', () => {
+  assert.deepEqual(config.matcher, ['/admin', '/admin/:path*', '/app', '/app/:path*'])
 })
 
 test('unauthenticated admin requests are redirected to the admin sign-in page', async () => {
@@ -99,6 +99,24 @@ test('a valid admin session is allowed through', async () => {
   }
 })
 
+test('the member application is closed to an admin session but open otherwise', async () => {
+  process.env.ADMIN_SESSION_SECRET = SECRET
+
+  // Without the admin cookie the member application is reachable.
+  for (const pathname of ['/app', '/app/', '/app/feeds', '/app/settings/profile']) {
+    assert.equal(await middleware(request(pathname)), undefined, `${pathname} should be open without a session`)
+  }
+
+  // With a valid admin session every /app route is permanently redirected to the
+  // admin workspace, so an authenticated admin can never cross into the app.
+  const token = await createAdminSessionToken(USER_ID, SECRET)
+  for (const pathname of ['/app', '/app/feeds', '/app/settings/profile', '/app/chat/abc']) {
+    const response = await middleware(request(pathname, cookieHeader(token)))
+    assert.equal(response.status, 307, `${pathname} must be closed to an admin session`)
+    assert.equal(response.headers.get('location'), `${ORIGIN}/admin/dashboard`)
+  }
+})
+
 test('the admin sign-in page stays reachable without a session', async () => {
   process.env.ADMIN_SESSION_SECRET = SECRET
   assert.equal(await middleware(request('/admin/login')), undefined)
@@ -123,15 +141,23 @@ test('the admin session endpoint and route guards exist in the app', () => {
   assert.match(endpoint, /ADMIN_SESSION_SECRET/)
 
   const app = fs.readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8')
-  for (const path of ['/admin/login', '/admin/dashboard', '/admin/users', '/admin/diagnostics']) {
-    assert.ok(app.includes(`path="${path}"`), `${path} route is missing`)
+  assert.match(app, /path="\/admin\/login"/)
+  // Every admin page lives inside one nested subtree guarded once by AdminGuard
+  // and rendered by the dedicated AdminLayout.
+  const adminStart = app.indexOf('path="/admin"')
+  const adminBlock = app.slice(adminStart, app.indexOf('</Route>', app.indexOf('<Route index', adminStart)))
+  assert.ok(adminStart >= 0 && adminBlock.length > 0, 'the admin subtree is missing')
+  assert.match(adminBlock, /<AdminGuard>/)
+  assert.match(adminBlock, /AdminLayout/)
+  for (const child of ['dashboard', 'schemas', 'deployment', 'maintenance', 'users', 'members', 'feed', 'verification', 'diagnostics']) {
+    assert.ok(adminBlock.includes(`path="${child}"`), `admin child route ${child} is missing`)
   }
-  for (const path of ['/admin/dashboard', '/admin/users', '/admin/diagnostics']) {
-    const start = app.indexOf(`path="${path}"`)
-    const end = app.indexOf('<Route', start + 1)
-    assert.ok(start >= 0 && end > start, `${path} route definition is incomplete`)
-    assert.match(app.slice(start, end), /<AdminGuard>/, `${path} must be protected by AdminGuard`)
-  }
+
+  // The member shell never advertises an admin route.
+  const memberStart = app.indexOf('path="/app"')
+  const memberBlock = app.slice(memberStart, app.indexOf('</Route>', app.indexOf('path="feeds"', memberStart)))
+  assert.doesNotMatch(memberBlock, /\/admin/)
+  assert.match(memberBlock, /ChatLayout/)
 
   const guard = fs.readFileSync(new URL('../src/components/AdminGuard.jsx', import.meta.url), 'utf8')
   assert.match(guard, /Navigate to="\/admin\/login"/)

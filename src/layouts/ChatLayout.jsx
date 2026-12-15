@@ -60,12 +60,12 @@ export default function ChatLayout() {
   const activeTab = useMemo(() => getActiveTabFromPath(location.pathname), [location.pathname])
 
   const handleTabChange = useCallback((tab) => {
+    // Member routes only — the admin workspace is never reachable from here.
     const routes = {
       chats: '/app',
       feeds: '/app/feeds',
       contacts: '/app/contacts',
       settings: '/app/settings',
-      admin: '/admin',
     }
     navigate(routes[tab] || '/app')
   }, [navigate])

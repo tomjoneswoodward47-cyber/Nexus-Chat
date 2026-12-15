@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
-import { ArrowLeft, CheckCircle2, LoaderCircle, RefreshCw, XCircle } from 'lucide-react'
+import { CheckCircle2, LoaderCircle, RefreshCw, XCircle } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { appwriteData, isAppwriteAuthEnabled } from '../lib/appwrite'
+import { AdminActionButton, AdminPageHeader } from '../components/admin/AdminUI'
 
 const BROWSER_CHECKS = [
   { service: 'Supabase', key: 'VITE_SUPABASE_URL', configured: Boolean(import.meta.env.VITE_SUPABASE_URL) },
@@ -104,27 +104,24 @@ export default function AdminDiagnostics() {
   useEffect(() => { run() }, [run])
 
   return (
-    <div className="min-h-screen bg-background">
-      <main className="mx-auto max-w-3xl px-4 py-8 space-y-5">
-        <Link to="/admin" className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="w-4 h-4" /> Admin dashboard</Link>
-        <div className="flex items-center justify-between gap-4">
-          <div>
-            <h1 className="text-2xl font-bold text-foreground">Configuration diagnostics</h1>
-            <p className="text-sm text-muted-foreground">Shows whether each setting exists. Secret values are never shown.</p>
-          </div>
-          <button onClick={run} disabled={loading} className="inline-flex items-center gap-2 rounded-xl border border-border px-3 py-2 text-sm text-foreground hover:bg-muted disabled:opacity-50">
-            {loading ? <LoaderCircle className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />} Re-check
-          </button>
-        </div>
-        <Panel title="Website build" where="Vercel → Environment Variables (needed at build time)" result={{ checks: BROWSER_CHECKS }} />
-        <Panel title="Vercel server" where={isAppwriteAuthEnabled()
-          ? 'Vercel → Environment Variables (used by the Appwrite identity gateway)'
-          : 'Vercel → Environment Variables (used for sign-up email codes)'} result={vercel} />
-        <Panel title={isAppwriteAuthEnabled() ? 'Database schema' : 'Supabase Edge Functions'}
-          where={isAppwriteAuthEnabled()
-            ? 'Tables accessible to the authenticated database gateway'
-            : 'Supabase → Edge Functions → Secrets (used for emails and support)'} result={functions} />
-      </main>
+    <div className="space-y-8">
+      <AdminPageHeader
+        title="Configuration diagnostics"
+        description="Shows whether each setting exists. Secret values are never shown."
+        actions={
+          <AdminActionButton tone="outline" onClick={run} busy={loading} icon={loading ? LoaderCircle : RefreshCw}>
+            Re-check
+          </AdminActionButton>
+        }
+      />
+      <Panel title="Website build" where="Vercel → Environment Variables (needed at build time)" result={{ checks: BROWSER_CHECKS }} />
+      <Panel title="Vercel server" where={isAppwriteAuthEnabled()
+        ? 'Vercel → Environment Variables (used by the Appwrite identity gateway)'
+        : 'Vercel → Environment Variables (used for sign-up email codes)'} result={vercel} />
+      <Panel title={isAppwriteAuthEnabled() ? 'Database schema' : 'Supabase Edge Functions'}
+        where={isAppwriteAuthEnabled()
+          ? 'Tables accessible to the authenticated database gateway'
+          : 'Supabase → Edge Functions → Secrets (used for emails and support)'} result={functions} />
     </div>
   )
 }

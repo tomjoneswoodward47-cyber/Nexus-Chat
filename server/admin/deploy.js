@@ -65,6 +65,7 @@ async function githubRequest(config, pathname, { method = 'GET', query, body, fe
   if (!response.ok) {
     const error = new Error(payload?.message || `GitHub API ${method} ${pathname} failed (HTTP ${response.status}).`)
     error.status = response.status
+    error.service = 'github'
     throw error
   }
   return payload
@@ -145,6 +146,92 @@ export function describeGithubError(error) {
   return { status: 502, error: 'GitHub did not accept the deployment request. Try again shortly.' }
 }
 
+function describeVercelError(error) {
+  const status = Number(error?.status) || 0
+  if (status === 401 || status === 403) {
+    return { status: 403, error: 'The Vercel token was rejected or lacks access. Check VERCEL_TOKEN and VERCEL_PROJECT_ID.' }
+  }
+  if (status === 404) return { status: 404, error: 'The Vercel project or deployment was not found.' }
+  return { status: 502, error: error?.message || 'Vercel did not accept the request. Try again shortly.' }
+}
+
+// ---- Vercel API (deployment history + rollback) ---------------------------
+
+const DEFAULT_VERCEL_API = 'https://api.vercel.com'
+
+export function resolveVercelConfig(env = process.env) {
+  return {
+    token: String(env.VERCEL_TOKEN || '').trim(),
+    projectId: String(env.VERCEL_PROJECT_ID || '').trim(),
+    teamId: String(env.VERCEL_ORG_ID || env.VERCEL_TEAM_ID || '').trim(),
+  }
+}
+
+function vercelEndpoint(config, pathname, query) {
+  const url = new URL(pathname, DEFAULT_VERCEL_API)
+  if (config.teamId) url.searchParams.set('teamId', config.teamId)
+  for (const [key, value] of Object.entries(query || {})) {
+    if (value !== undefined && value !== '') url.searchParams.set(key, String(value))
+  }
+  return url
+}
+
+async function vercelRequest(config, pathname, { method = 'GET', query, body, fetchImpl = fetch } = {}) {
+  const response = await fetchImpl(vercelEndpoint(config, pathname, query), {
+    method,
+    headers: { Authorization: `Bearer ${config.token}`, 'Content-Type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  })
+  const text = await response.text()
+  let payload = {}
+  try {
+    payload = text ? JSON.parse(text) : {}
+  } catch {
+    payload = {}
+  }
+  if (!response.ok) {
+    const error = new Error(payload?.error?.message || `Vercel API ${method} ${pathname} failed (HTTP ${response.status}).`)
+    error.status = response.status
+    error.service = 'vercel'
+    throw error
+  }
+  return payload
+}
+
+// GET /v7/deployments — the project's production deployments, newest first.
+export async function fetchVercelDeployments(config, { fetchImpl = fetch, limit = 20 } = {}) {
+  const payload = await vercelRequest(config, '/v7/deployments', {
+    query: { projectId: config.projectId, target: 'production', limit },
+    fetchImpl,
+  })
+  return Array.isArray(payload.deployments) ? payload.deployments : []
+}
+
+// POST /v1/projects/{id}/rollback/{deploymentId} — promote a ready deployment.
+export async function requestVercelRollback(config, deploymentId, { fetchImpl = fetch } = {}) {
+  await vercelRequest(config, `/v1/projects/${encodeURIComponent(config.projectId)}/rollback/${encodeURIComponent(deploymentId)}`, {
+    method: 'POST',
+    body: {},
+    fetchImpl,
+  })
+  return { rolledBackTo: deploymentId }
+}
+
+export function summarizeDeployment(deployment) {
+  if (!deployment) return null
+  const sha = String(deployment?.meta?.githubCommitSha || deployment?.gitSource?.sha || deployment?.sha || '')
+  const createdMs = Number(deployment?.createdAt ?? deployment?.created)
+  return {
+    id: String(deployment?.uid || deployment?.id || ''),
+    state: String(deployment?.state || deployment?.readyState || 'UNKNOWN').toUpperCase(),
+    url: deployment?.url ? `https://${deployment.url}` : (deployment?.inspectorUrl || ''),
+    commitSha: sha,
+    commitMessage: deployment?.meta?.githubCommitMessage || deployment?.meta?.gitCommitMessage || '',
+    createdAt: Number.isFinite(createdMs) ? new Date(createdMs).toISOString() : (deployment?.createdAt || null),
+    target: deployment?.target || 'production',
+  }
+}
+
 export function createDeployHandler({
   createSupabaseClient = createClient,
   env = process.env,
@@ -162,11 +249,6 @@ export function createDeployHandler({
 
     const token = String(req.headers.authorization || '').match(/^Bearer\s+(\S+)$/i)?.[1]
     if (!token) return send(res, 401, { error: 'Sign in required.' })
-
-    const config = resolveDeployConfig(env)
-    if (!config.token || !config.repo) {
-      return send(res, 503, { error: 'Automatic deployment is not configured. Set GITHUB_DEPLOY_TOKEN and GITHUB_DEPLOY_REPO on the server.' })
-    }
 
     const admin = createSupabaseClient(url, serviceKey, { auth: { persistSession: false } })
     const { data, error } = await admin.auth.getUser(token)
@@ -189,7 +271,47 @@ export function createDeployHandler({
     const action = String(body.action || 'status')
 
     try {
+      // Reports which server-side deployment credentials are present. Values are
+      // never returned, only their presence, so the operator can see what the
+      // deploy tooling will use.
+      if (action === 'config') {
+        const github = resolveDeployConfig(env)
+        const vercel = resolveVercelConfig(env)
+        return send(res, 200, {
+          ok: true,
+          config: {
+            github: { token: Boolean(github.token), repo: github.repo, workflow: github.workflow, ref: github.ref },
+            vercel: { token: Boolean(vercel.token), projectId: vercel.projectId, team: Boolean(vercel.teamId) },
+          },
+        })
+      }
+
+      if (action === 'history') {
+        const vercel = resolveVercelConfig(env)
+        if (!vercel.token || !vercel.projectId) {
+          return send(res, 503, { error: 'Deployment history is not configured. Set VERCEL_TOKEN and VERCEL_PROJECT_ID on the server.' })
+        }
+        const deployments = await fetchVercelDeployments(vercel, { fetchImpl })
+        return send(res, 200, { ok: true, deployments: deployments.map(summarizeDeployment) })
+      }
+
+      if (action === 'rollback') {
+        const vercel = resolveVercelConfig(env)
+        if (!vercel.token || !vercel.projectId) {
+          return send(res, 503, { error: 'Rollback is not configured. Set VERCEL_TOKEN and VERCEL_PROJECT_ID on the server.' })
+        }
+        const deploymentId = String(body.deploymentId || '').trim()
+        if (!deploymentId) return send(res, 400, { error: 'A deployment id is required to roll back.' })
+        const result = await requestVercelRollback(vercel, deploymentId, { fetchImpl })
+        return send(res, 200, { ok: true, rolledBackTo: result.rolledBackTo })
+      }
+
+      const config = resolveDeployConfig(env)
+
       if (action === 'trigger') {
+        if (!config.token || !config.repo) {
+          return send(res, 503, { error: 'Automatic deployment is not configured. Set GITHUB_DEPLOY_TOKEN and GITHUB_DEPLOY_REPO on the server.' })
+        }
         await dispatchWorkflow(config, { fetchImpl })
         // The dispatch endpoint returns no run id, so report the newest run for
         // the workflow. The button keeps polling `status` until it appears.
@@ -199,6 +321,9 @@ export function createDeployHandler({
       }
 
       if (action === 'status') {
+        if (!config.token || !config.repo) {
+          return send(res, 503, { error: 'Automatic deployment is not configured. Set GITHUB_DEPLOY_TOKEN and GITHUB_DEPLOY_REPO on the server.' })
+        }
         const runId = body.runId ? String(body.runId).replace(/[^0-9]/g, '') : ''
         const run = runId ? await fetchRun(config, runId, { fetchImpl }) : await fetchLatestRun(config, { fetchImpl })
         const steps = run?.id ? await fetchRunSteps(config, run.id, { fetchImpl }) : []
@@ -207,8 +332,8 @@ export function createDeployHandler({
 
       return send(res, 400, { error: 'Unknown deployment action.' })
     } catch (runError) {
-      logger.error('Deployment dispatch failed', { message: runError?.message })
-      const described = describeGithubError(runError)
+      logger.error('Deployment request failed', { message: runError?.message })
+      const described = runError?.service === 'vercel' ? describeVercelError(runError) : describeGithubError(runError)
       return send(res, described.status, { ok: false, error: described.error })
     }
   }

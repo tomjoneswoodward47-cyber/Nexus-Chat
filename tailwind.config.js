@@ -68,6 +68,15 @@ const config = {
         'font-secondary': 'var(--font-color-secondary, #4b5563)',
         'font-accent': 'var(--font-color-accent, #3b82f6)',
         'font-muted': 'var(--font-color-muted, #9ca3af)',
+        // `--primary` / `--destructive` are *surfaces* (buttons, chat bubbles,
+        // nav pills) whose foreground is white — as text they are far too dark
+        // to read, most severely in the dark theme (2.0:1 and 1.8:1). Mapping
+        // only DEFAULT here keeps `text-primary-foreground` and every `/opacity`
+        // modifier intact while making all existing `text-primary` /
+        // `text-destructive` call sites inherit the readable variant declared
+        // in src/index.css.
+        primary: { DEFAULT: 'hsl(var(--primary-text))' },
+        destructive: { DEFAULT: 'hsl(var(--destructive-text))' },
       },
     },
   },

@@ -129,9 +129,9 @@ export default function AdminDeployPanel() {
   const progress = STATE_PROGRESS[stateOf(deployment)] || 0
 
   return (
-    <section className="mt-8 rounded-[24px] border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900" aria-labelledby="admin-deploy-heading">
+    <section className="mt-8 rounded-[24px] border border-border bg-card p-6 shadow-sm" aria-labelledby="admin-deploy-heading">
       <h2 id="admin-deploy-heading" className="text-xl font-semibold">Production deployment</h2>
-      <p className="mt-2 max-w-2xl text-sm text-slate-500 dark:text-slate-400">
+      <p className="mt-2 max-w-2xl text-sm text-muted-foreground">
         Starts a production deployment of the main branch through the Vercel API — the same path a push to main takes —
         and reports the build as it progresses from queued to READY. The live URL appears here once the build succeeds.
       </p>
@@ -160,7 +160,7 @@ export default function AdminDeployPanel() {
       </div>
 
       {appwrite && (
-        <p className="mt-3 text-sm text-slate-500 dark:text-slate-400">
+        <p className="mt-3 text-sm text-muted-foreground">
           Automatic deployment is unavailable while the Appwrite identity provider is enabled.
         </p>
       )}
@@ -169,7 +169,7 @@ export default function AdminDeployPanel() {
         <p
           role="status"
           aria-live="polite"
-          className={`mt-4 flex items-start gap-2 text-sm ${status === 'success' ? 'text-primary' : status === 'error' ? 'text-destructive' : 'text-slate-600 dark:text-slate-300'}`}
+          className={`mt-4 flex items-start gap-2 text-sm ${status === 'success' ? 'text-primary' : status === 'error' ? 'text-destructive' : 'text-font-secondary'}`}
         >
           {status === 'success' ? <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" /> : status === 'error' ? <XCircle className="mt-0.5 h-4 w-4 shrink-0" /> : <LoaderCircle className="mt-0.5 h-4 w-4 shrink-0 animate-spin" />}
           {message}
@@ -178,10 +178,10 @@ export default function AdminDeployPanel() {
 
       {busy && progress > 0 && (
         <div className="mt-4" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress} aria-label="Deployment progress">
-          <div className="h-2 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
+          <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
             <div className="h-full rounded-full bg-primary transition-all duration-500" style={{ width: `${progress}%` }} />
           </div>
-          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{deployLabel(deployment)}</p>
+          <p className="mt-1 text-xs text-muted-foreground">{deployLabel(deployment)}</p>
         </div>
       )}
 

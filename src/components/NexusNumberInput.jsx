@@ -26,7 +26,7 @@ export default function NexusNumberInput({ value, onChange, className, placehold
 
   return (
     <div className="flex items-center gap-2">
-      <span className="select-none text-slate-500">{PREFIX}-</span>
+      <span className="select-none text-muted-foreground">{PREFIX}-</span>
       <input
         type="tel"
         inputMode="numeric"

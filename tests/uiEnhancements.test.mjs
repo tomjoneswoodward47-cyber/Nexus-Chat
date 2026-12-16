@@ -224,3 +224,133 @@ test('the admin bottom navigation is mobile-only, labelled and touch-sized', () 
   assert.doesNotMatch(layout, /menuOpen/)
   assert.doesNotMatch(layout, /hamburger/i)
 })
+
+// ---- Design-token compliance (backgrounds, contrast, effects) -------------
+
+// Relative luminance of the two alpha-free colour notations the token sheet
+// uses: `#rrggbb` (the font colours) and the `H S% L%` triple that Tailwind
+// wraps in `hsl(var(--token))`.
+function hslToRgb(hue, saturation, lightness) {
+  const chroma = (1 - Math.abs(2 * lightness - 1)) * saturation
+  const sector = (((hue % 360) + 360) % 360) / 60
+  const second = chroma * (1 - Math.abs((sector % 2) - 1))
+  const [r, g, b] = sector < 1 ? [chroma, second, 0]
+    : sector < 2 ? [second, chroma, 0]
+      : sector < 3 ? [0, chroma, second]
+        : sector < 4 ? [0, second, chroma]
+          : sector < 5 ? [second, 0, chroma]
+            : [chroma, 0, second]
+  const match = lightness - chroma / 2
+  return [r, g, b].map((value) => Math.round((value + match) * 255))
+}
+
+function toRgb(value) {
+  const hex = /^#([0-9a-f]{6})$/i.exec(value)
+  if (hex) {
+    const n = Number.parseInt(hex[1], 16)
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255]
+  }
+  const triple = /^([\d.]+)\s+([\d.]+)%\s+([\d.]+)%$/.exec(value)
+  assert.ok(triple, `unrecognised token value: ${value}`)
+  return hslToRgb(Number(triple[1]), Number(triple[2]) / 100, Number(triple[3]) / 100)
+}
+
+function luminance([r, g, b]) {
+  const channel = (value) => {
+    const c = value / 255
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
+  }
+  return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b)
+}
+
+function contrastRatio(a, b) {
+  const [hi, lo] = [luminance(a), luminance(b)].sort((left, right) => right - left)
+  return (hi + 0.05) / (lo + 0.05)
+}
+
+// Splits the token sheet into its light and dark halves so a token can be read
+// from the theme that actually owns it.
+function themeBlocks() {
+  const css = read('src/index.css')
+  const darkIndex = css.indexOf('\n  .dark {')
+  assert.ok(darkIndex > 0, 'the dark theme block must exist')
+  return { light: css.slice(0, darkIndex), dark: css.slice(darkIndex), css }
+}
+
+function token(block, name) {
+  const match = new RegExp(`--${name}:\\s*([^;]+);`).exec(block)
+  assert.ok(match, `--${name} is not declared`)
+  return match[1].trim()
+}
+
+test('brand text clears the WCAG AA contrast floor on every themed background', () => {
+  const { light, dark } = themeBlocks()
+
+  for (const [theme, block] of [['light', light], ['dark', dark]]) {
+    for (const surface of ['background', 'card']) {
+      const background = toRgb(token(block, surface))
+      for (const name of ['primary-text', 'destructive-text', 'font-color-muted']) {
+        const ratio = contrastRatio(toRgb(token(block, name)), background)
+        assert.ok(
+          ratio >= 4.5,
+          `${theme}: --${name} is ${ratio.toFixed(2)}:1 on --${surface}, below the 4.5:1 AA floor`,
+        )
+      }
+    }
+  }
+
+  // The complaint that started this: these were 2.0:1 and 1.8:1 in dark mode
+  // because the *surface* colour was being reused as text.
+  assert.notEqual(token(light, 'primary-text'), token(light, 'primary'))
+  assert.notEqual(token(dark, 'primary-text'), token(dark, 'primary'))
+})
+
+test('brand text keeps its own token while surfaces keep the brand colour', () => {
+  const config = read('tailwind.config.js')
+  const textColor = config.slice(config.indexOf('textColor: {'), config.indexOf('plugins:'))
+  // Only DEFAULT is remapped, so the foreground pair and every opacity
+  // modifier survive and `.bg-primary` still paints the brand surface.
+  assert.match(textColor, /primary: \{ DEFAULT: 'hsl\(var\(--primary-text\)\)' \}/)
+  assert.match(textColor, /destructive: \{ DEFAULT: 'hsl\(var\(--destructive-text\)\)' \}/)
+  assert.match(config, /primary: \{\s*DEFAULT: "hsl\(var\(--primary\)\)"/)
+  assert.match(config, /destructive: \{[\s\S]{0,120}DEFAULT: "hsl\(var\(--destructive\)\)"/)
+})
+
+test('every interactive control exposes a visible focus indicator', () => {
+  const { css } = themeBlocks()
+  // Scoped with `:where()` and declared in the base layer so a component's own
+  // `focus-visible:*` utilities still win.
+  assert.ok(css.includes(':where(a, button, summary, [role="button"]):focus-visible'), 'the global focus indicator is missing')
+  assert.match(css, /:where\(a, button, summary, \[role="button"\]\):focus-visible \{\s*outline: 2px solid hsl\(var\(--ring\)\);/)
+})
+
+test('the glass and panel surfaces paint with semantic tokens, not fixed greys', () => {
+  // A fixed grey cannot follow the theme: the notification stack used to stay
+  // near-black on the light theme, and the admin panels shipped their own
+  // `bg-white dark:bg-slate-900` palette instead of `--card`.
+  const surfaces = [
+    'src/components/chat/NotificationStack.jsx',
+    'src/components/AdminMaintenancePanel.jsx',
+    'src/components/AdminDeployPanel.jsx',
+    'src/components/chat/settings/AppearanceSettings.jsx',
+    'src/components/NexusNumberInput.jsx',
+  ]
+  for (const file of surfaces) {
+    assert.doesNotMatch(read(file), /\b(bg|text|border|ring)-(slate|gray|grey|zinc|neutral|stone)-\d{2,3}\b/, `${file} still hardcodes a grey`)
+  }
+
+  // These three must be entirely token-based. (The wallpaper grid keeps its
+  // black scrim and white caption, which is an image overlay rather than a
+  // themed surface, so it only has to clear the grey check above.)
+  for (const file of surfaces.slice(0, 3).concat(surfaces[4])) {
+    assert.doesNotMatch(read(file), /\b(bg|text|border)-(white|black)\b/, `${file} still hardcodes a fixed surface`)
+  }
+
+  // The toast keeps its frosted-glass treatment, now driven by the popover pair.
+  const stack = read('src/components/chat/NotificationStack.jsx')
+  assert.match(stack, /bg-popover\/95/)
+  assert.match(stack, /border-border/)
+  assert.match(stack, /text-popover-foreground/)
+  assert.match(stack, /backdrop-blur-xl/)
+})
+

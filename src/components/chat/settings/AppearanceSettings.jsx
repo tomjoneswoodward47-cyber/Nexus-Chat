@@ -11,12 +11,12 @@ export default function AppearanceSettings() {
     <div className="space-y-6">
       <div>
         <div className="flex items-center gap-2 mb-4">
-          <Image className="w-5 h-5 text-gray-500" />
-          <h3 className="text-lg font-semibold text-gray-900 dark:text-white">
+          <Image className="w-5 h-5 text-muted-foreground" />
+          <h3 className="text-lg font-semibold text-foreground">
             Change Chat Wallpaper
           </h3>
         </div>
-        <p className="text-sm text-gray-500 dark:text-gray-400 mb-4">
+        <p className="text-sm text-muted-foreground mb-4">
           Choose from open-source wallpapers. All patterns are CC0 licensed.
         </p>
 
@@ -27,10 +27,10 @@ export default function AppearanceSettings() {
               <button
                 key={wallpaper.id}
                 onClick={() => setChatWallpaper(wallpaper.id)}
-                className={`relative rounded-xl overflow-hidden border-2 transition-all aspect-square ${
+                className={`relative rounded-xl overflow-hidden border-2 transition-all duration-200 aspect-square ${
                   isSelected
-                    ? 'border-blue-600 ring-2 ring-blue-200 dark:ring-blue-800'
-                    : 'border-gray-200 dark:border-gray-700 hover:border-gray-300'
+                    ? 'border-primary ring-2 ring-primary/30'
+                    : 'border-border hover:border-muted-foreground'
                 }`}
               >
                 <div
@@ -46,8 +46,8 @@ export default function AppearanceSettings() {
                   }
                 />
                 {isSelected && (
-                  <div className="absolute top-2 right-2 bg-blue-600 rounded-full p-1">
-                    <Check className="w-3 h-3 text-white" />
+                  <div className="absolute top-2 right-2 bg-primary rounded-full p-1">
+                    <Check className="w-3 h-3 text-primary-foreground" />
                   </div>
                 )}
                 <div className="absolute bottom-0 left-0 right-0 bg-black/50 px-2 py-1">
@@ -60,7 +60,7 @@ export default function AppearanceSettings() {
       </div>
 
       <SettingsRow label="Selected Wallpaper">
-        <span className="text-sm text-gray-500 dark:text-gray-400">
+        <span className="text-sm text-muted-foreground">
           {WALLPAPERS.find(w => w.id === chatWallpaper)?.name || 'Default'}
         </span>
       </SettingsRow>

@@ -37,11 +37,19 @@
 
     --radius: 0.75rem;
 
-    /* Font colors */
+    /* Font colors (#9ca3af muted failed WCAG AA on --background at 2.4:1) */
     --font-color-primary: #1f2937;
     --font-color-secondary: #4b5563;
-    --font-color-accent: #0084ff;
-    --font-color-muted: #9ca3af;
+    --font-color-accent: #0062cc;
+    --font-color-muted: #5f6b7a;
+
+    /* Readable text variants of the brand colours. `--primary` and
+       `--destructive` double as *surfaces* (buttons, chat bubbles, nav pills)
+       that carry white foreground text, so they are far too dark to also be
+       AA-legible as text on the page background. `text-primary` /
+       `text-destructive` resolve to these instead — see tailwind.config.js. */
+    --primary-text: 211 100% 40%; /* 5.3:1 on --background, 5.6:1 on --card */
+    --destructive-text: 0 74% 45%; /* 5.3:1 on --background, 5.6:1 on --card */
 
     /* Chat layout metrics (kept in sync by useViewportInsets) */
     --chat-gap: 8px;
@@ -97,11 +105,16 @@
 
     --radius: 0.5rem;
 
-    /* Font colors */
+    /* Font colors (#6b7280 muted failed WCAG AA on --background at 3.4:1) */
     --font-color-primary: #f9fafb;
     --font-color-secondary: #d1d5db;
-    --font-color-accent: #2481cc;
-    --font-color-muted: #6b7280;
+    --font-color-accent: #4da3f0;
+    --font-color-muted: #9aa6b4;
+
+    /* Without these, `text-primary` (#2b5278) and `text-destructive` (#7f1d1d)
+       landed at 2.0:1 and 1.8:1 on --background — effectively unreadable. */
+    --primary-text: 208 85% 63%; /* 7.0:1 on --background, 6.0:1 on --card */
+    --destructive-text: 0 91% 71%; /* 6.6:1 on --background, 5.7:1 on --card */
   }
 }
 
@@ -120,6 +133,16 @@
   textarea,
   [role="button"] {
     touch-action: manipulation;
+  }
+  /* One visible focus indicator for every interactive control, so keyboard
+     users can always see where they are (WCAG 2.4.7). The `:where()` keeps the
+     selector at class-level specificity and the base layer emits before the
+     utilities layer, so a component's own `focus-visible:*` utilities — e.g.
+     `.chat-button`'s ring — still take precedence. Form fields are excluded
+     because every auth/search field already declares its own focus treatment. */
+  :where(a, button, summary, [role="button"]):focus-visible {
+    outline: 2px solid hsl(var(--ring));
+    outline-offset: 2px;
   }
   html,
   body {

@@ -11,9 +11,9 @@ async function adminAuthHeader() {
 
 function SummaryRow({ label, value }) {
   return (
-    <div className="flex items-center justify-between gap-4 border-t border-slate-200 py-1.5 text-sm first:border-t-0 dark:border-slate-800">
-      <span className="text-slate-500 dark:text-slate-400">{label}</span>
-      <span className="font-medium text-slate-900 dark:text-slate-100">{value}</span>
+    <div className="flex items-center justify-between gap-4 border-t border-border py-1.5 text-sm first:border-t-0">
+      <span className="text-muted-foreground">{label}</span>
+      <span className="font-medium text-foreground">{value}</span>
     </div>
   )
 }
@@ -23,7 +23,7 @@ function ReportSummary({ report }) {
   const verification = report.verification
   const disabledChecks = (validation?.checks || []).filter((check) => !check.ok)
   return (
-    <div className="mt-4 rounded-2xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-800 dark:bg-slate-950">
+    <div className="mt-4 rounded-2xl border border-border bg-muted p-4">
       <SummaryRow label="Transaction" value={report.committed ? 'Committed atomically' : 'Rolled back'} />
       <SummaryRow label="Validation" value={validation?.ok ? 'Passed' : `Failed${disabledChecks.length ? ` (${disabledChecks.map((c) => c.name).join(', ')})` : ''}`} />
       <SummaryRow label="Policies dropped" value={report.dropped?.length ?? 0} />
@@ -68,9 +68,9 @@ export default function AdminMaintenancePanel() {
   }
 
   return (
-    <section className="mt-8 rounded-[24px] border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+    <section className="mt-8 rounded-[24px] border border-border bg-card p-6 shadow-sm">
       <h2 className="text-xl font-semibold">Database maintenance</h2>
-      <p className="mt-2 max-w-2xl text-sm text-slate-500 dark:text-slate-400">
+      <p className="mt-2 max-w-2xl text-sm text-muted-foreground">
         Runs the RLS policy refresh script. It validates the expected schemas, then drops and recreates every Row Level
         Security policy inside one atomic transaction: either the whole refresh commits, or nothing changes. Concurrent
         sessions keep seeing the complete policy set and never a missing or half-applied policy.
@@ -85,7 +85,7 @@ export default function AdminMaintenancePanel() {
         Run Script
       </button>
       {appwrite && (
-        <p className="mt-3 text-sm text-slate-500 dark:text-slate-400">
+        <p className="mt-3 text-sm text-muted-foreground">
           This script runs against the Supabase project and is unavailable while the Appwrite identity provider is enabled.
         </p>
       )}

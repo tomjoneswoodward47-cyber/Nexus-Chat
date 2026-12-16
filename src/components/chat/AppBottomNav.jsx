@@ -1,4 +1,5 @@
 import { useNavigate, useLocation } from 'react-router-dom'
+import Icon from '../Icon'
 import { getActiveTabFromPath, useFilteredTabs } from './appBottomNavState'
 
 export default function AppBottomNav({ tabs: tabsProp, activeTab: activeTabProp, onTabChange }) {
@@ -20,7 +21,6 @@ export default function AppBottomNav({ tabs: tabsProp, activeTab: activeTabProp,
     >
       <div className="flex justify-around">
         {tabs.map((tab) => {
-          const Icon = tab.icon
           const isActive = activeTab === tab.id
           return (
             <button
@@ -31,7 +31,7 @@ export default function AppBottomNav({ tabs: tabsProp, activeTab: activeTabProp,
               }`}
               aria-current={isActive ? 'page' : undefined}
             >
-              <Icon className="w-6 h-6" />
+              <Icon name={tab.icon} size="lg" />
               <span className="text-xs mt-1">{tab.label}</span>
             </button>
           )

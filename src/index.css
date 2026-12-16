@@ -504,6 +504,94 @@
   50% { transform: translate3d(26px, -44px, 0) scale(1.3); opacity: 0.6; }
 }
 
+/* Pseudo-3D orb: concentric rotating rings around a soft gradient sphere. It is
+   built purely from CSS gradients and borders — no canvas, no WebGL and zero
+   image payload — and animates only `transform`/`opacity`, so it stays on the
+   compositor and never repaints. `--nx-motion-scale` lets the component slow
+   the whole element down without touching the DOM. */
+.nx-ambient__orb {
+  position: absolute;
+  left: -8%;
+  bottom: -14%;
+  width: min(58vw, 450px);
+  aspect-ratio: 1;
+  opacity: 0.5;
+  will-change: transform;
+  animation: nx-orb-float calc(26s * var(--nx-motion-scale, 1)) ease-in-out infinite;
+}
+
+.nx-orb__ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  will-change: transform;
+}
+
+.nx-orb__ring--a {
+  border: 1px solid rgba(255, 255, 255, 0.55);
+  box-shadow: 0 0 60px rgba(56, 189, 248, 0.35) inset;
+  animation: nx-orb-tilt calc(38s * var(--nx-motion-scale, 1)) linear infinite;
+}
+
+.nx-orb__ring--b {
+  inset: 13%;
+  border: 1px solid rgba(255, 255, 255, 0.4);
+  animation: nx-orb-tilt calc(24s * var(--nx-motion-scale, 1)) linear infinite reverse;
+}
+
+.nx-orb__core {
+  position: absolute;
+  inset: 27%;
+  border-radius: 9999px;
+  background:
+    radial-gradient(circle at 32% 28%, rgba(255, 255, 255, 0.9) 0%, rgba(255, 255, 255, 0) 46%),
+    linear-gradient(150deg, rgba(56, 189, 248, 0.85) 0%, rgba(168, 85, 247, 0.85) 55%, rgba(236, 72, 153, 0.8) 100%);
+  box-shadow:
+    0 24px 60px rgba(56, 189, 248, 0.35),
+    0 0 90px rgba(168, 85, 247, 0.28) inset;
+  will-change: transform;
+  animation: nx-orb-breathe calc(14s * var(--nx-motion-scale, 1)) ease-in-out infinite;
+}
+
+.dark .nx-ambient__orb { opacity: 0.62; }
+.dark .nx-orb__ring--a { border-color: rgba(148, 197, 255, 0.5); }
+.dark .nx-orb__ring--b { border-color: rgba(196, 181, 253, 0.42); }
+
+@keyframes nx-orb-float {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  50% { transform: translate3d(0, -26px, 0); }
+}
+
+@keyframes nx-orb-tilt {
+  from { transform: rotate(0deg) scaleY(0.62); }
+  to { transform: rotate(360deg) scaleY(0.62); }
+}
+
+@keyframes nx-orb-breathe {
+  0%, 100% { transform: scale(1); opacity: 0.9; }
+  50% { transform: scale(1.08); opacity: 1; }
+}
+
+/* Per-surface tuning: the admin workspace keeps the same layer but quieter so
+   tables, forms and charts stay the visual focus. */
+.nx-ambient[data-ambient-variant='admin'] { opacity: 0.75; }
+.nx-ambient[data-ambient-variant='admin'] .nx-ambient__logo {
+  width: min(36vw, 320px);
+  opacity: 0.07;
+}
+
+/* Static fallback (low-powered devices, data-saver, reduced motion): the scene
+   stays on screen for visual continuity but every layer is frozen, so it costs
+   nothing per frame. */
+.nx-ambient--static .nx-ambient__grid,
+.nx-ambient--static .nx-ambient__logo,
+.nx-ambient--static .nx-ambient__orb,
+.nx-ambient--static .nx-orb__ring,
+.nx-ambient--static .nx-orb__core,
+.nx-ambient--static .nx-particle {
+  animation: none;
+}
+
 /* ---------------------------------------------------------------------------
    OTP loading dots
    Three brand-coloured dots bouncing in sequence — a rhythmic "sending /

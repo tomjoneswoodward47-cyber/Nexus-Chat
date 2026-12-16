@@ -1,20 +1,18 @@
 import { useMemo } from 'react'
-import {
-  ChatBubbleLeftRightIcon,
-  RssIcon,
-  UserGroupIcon,
-  Cog6ToothIcon,
-} from '@heroicons/react/24/solid'
 import { useAuth } from '../../lib/authContextState'
 
 // Member navigation only. The admin workspace owns its navigation outright
 // (src/components/admin/AdminNav.jsx) so the two never advertise each other's
 // routes; there is deliberately no admin entry here.
+//
+// `icon` is a name resolved through the central icon registry
+// (src/components/Icon.jsx), so the member nav and the admin nav draw from the
+// same sizing/colour/accessibility conventions.
 export const BASE_TABS = [
-  { id: 'chats', label: 'Chats', icon: ChatBubbleLeftRightIcon, path: '/app', roles: ['user', 'admin'] },
-  { id: 'feeds', label: 'Feeds', icon: RssIcon, path: '/app/feeds', roles: ['user', 'admin'] },
-  { id: 'contacts', label: 'Contacts', icon: UserGroupIcon, path: '/app/contacts', roles: ['user', 'admin'] },
-  { id: 'settings', label: 'Settings', icon: Cog6ToothIcon, path: '/app/settings', roles: ['user', 'admin'] },
+  { id: 'chats', label: 'Chats', icon: 'chats', path: '/app', roles: ['user', 'admin'] },
+  { id: 'feeds', label: 'Feeds', icon: 'feeds', path: '/app/feeds', roles: ['user', 'admin'] },
+  { id: 'contacts', label: 'Contacts', icon: 'contacts', path: '/app/contacts', roles: ['user', 'admin'] },
+  { id: 'settings', label: 'Settings', icon: 'settings', path: '/app/settings', roles: ['user', 'admin'] },
 ]
 
 export function useFilteredTabs() {

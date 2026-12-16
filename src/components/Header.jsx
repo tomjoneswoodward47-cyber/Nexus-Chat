@@ -1,9 +1,9 @@
-import { SunIcon, MoonIcon } from '@heroicons/react/24/solid'
 import { Link, useNavigate } from 'react-router-dom'
 import { useEffect, useState } from 'react'
 import { useTheme } from '../hooks/useTheme'
 import { useAuth } from '../lib/authContextState'
 import Avatar from './chat/Avatar'
+import { IconButton } from './ui/Widgets'
 
 function randomChoice(arr) {
   return arr[Math.floor(Math.random() * arr.length)]
@@ -55,13 +55,14 @@ export default function Header({ showSignIn = true, children }) {
       {children}
 
       <div className="flex shrink-0 flex-nowrap items-center justify-end gap-2 sm:gap-3">
-        <button
+        <IconButton
+          name={theme === 'dark' ? 'theme-light' : 'theme-dark'}
+          label="Toggle theme"
+          size="md"
+          tone="bare"
           onClick={toggleTheme}
-          className="flex h-10 w-10 items-center justify-center rounded-full border border-border bg-muted text-foreground hover:bg-muted/80 transition animate-in fade-in duration-200"
-          aria-label="Toggle theme"
-        >
-          {theme === 'dark' ? <SunIcon className="h-4 w-4" /> : <MoonIcon className="h-4 w-4" />}
-        </button>
+          className="h-10 w-10 rounded-full border border-border bg-muted text-foreground hover:bg-muted/80 transition animate-in fade-in duration-200"
+        />
         {user ? (
           <div className="relative">
             <button

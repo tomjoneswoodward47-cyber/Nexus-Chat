@@ -1,11 +1,12 @@
 import { useLocation, useNavigate } from 'react-router-dom'
-import { UserPlusIcon, LockClosedIcon, KeyIcon, SparklesIcon } from '@heroicons/react/24/solid'
+import Icon from './Icon'
 
+// `icon` is a name resolved through the central registry (src/components/Icon.jsx).
 const AUTH_TABS = [
-  { id: 'landing', label: 'Home', icon: SparklesIcon, path: '/' },
-  { id: 'register', label: 'Register', icon: UserPlusIcon, path: '/register' },
-  { id: 'login', label: 'Login', icon: LockClosedIcon, path: '/login' },
-  { id: 'forgot', label: 'Help', icon: KeyIcon, path: '/forgot-password' },
+  { id: 'landing', label: 'Home', icon: 'home', path: '/' },
+  { id: 'register', label: 'Register', icon: 'register', path: '/register' },
+  { id: 'login', label: 'Login', icon: 'login', path: '/login' },
+  { id: 'forgot', label: 'Help', icon: 'help', path: '/forgot-password' },
 ]
 
 export default function AuthBottomNav() {
@@ -28,7 +29,6 @@ export default function AuthBottomNav() {
     <div className="fixed inset-x-0 bottom-0 z-40 md:hidden border-t border-border bg-card shadow-[0_-4px_12px_rgba(0,0,0,0.05)]">
       <div className="flex justify-around">
         {AUTH_TABS.map(tab => {
-          const Icon = tab.icon
           const isActive = activeTab === tab.id
           return (
             <button
@@ -38,8 +38,9 @@ export default function AuthBottomNav() {
                 isActive ? 'text-primary' : 'text-muted-foreground hover:text-foreground'
               }`}
               title={tab.label}
+              aria-current={isActive ? 'page' : undefined}
             >
-              <Icon className="w-6 h-6" />
+              <Icon name={tab.icon} size="lg" />
               <span className="text-xs mt-1">{tab.label}</span>
             </button>
           )

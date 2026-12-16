@@ -1,33 +1,25 @@
 import { Link, useLocation } from 'react-router-dom'
-import {
-  ArrowDownTrayIcon,
-  ArrowRightOnRectangleIcon,
-  ChatBubbleLeftRightIcon,
-  Cog6ToothIcon,
-  HomeIcon,
-  LockClosedIcon,
-  RssIcon,
-  UserPlusIcon,
-} from '@heroicons/react/24/solid'
+import Icon from './Icon'
 import { useAuth } from '../lib/authContextState'
 
 // Public entry points for visitors who are not signed in: branding home, the
-// download surface itself, and the two account entry points.
+// download surface itself, and the two account entry points. `icon` is a name
+// resolved through the central registry (src/components/Icon.jsx).
 const AUTH_TABS = [
-  { id: 'home', label: 'Home', icon: HomeIcon, path: '/' },
-  { id: 'download', label: 'Download', icon: ArrowDownTrayIcon, path: '/download' },
-  { id: 'register', label: 'Register', icon: UserPlusIcon, path: '/register' },
-  { id: 'login', label: 'Sign in', icon: LockClosedIcon, path: '/login' },
+  { id: 'home', label: 'Home', icon: 'home', path: '/' },
+  { id: 'download', label: 'Download', icon: 'download', path: '/download' },
+  { id: 'register', label: 'Register', icon: 'register', path: '/register' },
+  { id: 'login', label: 'Sign in', icon: 'login', path: '/login' },
 ]
 
 // Signed-in entry points: account navigation, download management, and the
 // authenticated actions that live behind the app shell. The admin workspace is
 // intentionally absent — it owns its own navigation (src/components/admin/AdminNav.jsx).
 const ACCOUNT_TABS = [
-  { id: 'chats', label: 'Chats', icon: ChatBubbleLeftRightIcon, path: '/app', roles: ['user', 'admin'] },
-  { id: 'feeds', label: 'Feeds', icon: RssIcon, path: '/app/feeds', roles: ['user', 'admin'] },
-  { id: 'download', label: 'Download', icon: ArrowDownTrayIcon, path: '/download', roles: ['user', 'admin'] },
-  { id: 'settings', label: 'Account', icon: Cog6ToothIcon, path: '/app/settings/profile', roles: ['user', 'admin'] },
+  { id: 'chats', label: 'Chats', icon: 'chats', path: '/app', roles: ['user', 'admin'] },
+  { id: 'feeds', label: 'Feeds', icon: 'feeds', path: '/app/feeds', roles: ['user', 'admin'] },
+  { id: 'download', label: 'Download', icon: 'download', path: '/download', roles: ['user', 'admin'] },
+  { id: 'settings', label: 'Account', icon: 'settings', path: '/app/settings/profile', roles: ['user', 'admin'] },
 ]
 
 function isTabActive(pathname, tab) {
@@ -39,7 +31,6 @@ function isTabActive(pathname, tab) {
 }
 
 function TabLink({ tab, active }) {
-  const Icon = tab.icon
   return (
     <Link
       to={tab.path}
@@ -59,7 +50,7 @@ function TabLink({ tab, active }) {
           active ? 'bg-primary/10' : 'bg-transparent'
         }`}
       >
-        <Icon className="h-5 w-5" />
+        <Icon name={tab.icon} size="md" />
       </span>
       <span className="max-w-full truncate">{tab.label}</span>
     </Link>
@@ -97,7 +88,7 @@ export default function DownloadBottomNav() {
             aria-label="Log out"
           >
             <span className="flex h-8 w-12 items-center justify-center rounded-full">
-              <ArrowRightOnRectangleIcon className="h-5 w-5" />
+              <Icon name="sign-out" size="md" />
             </span>
             <span className="max-w-full truncate">Log out</span>
           </button>

@@ -23,6 +23,7 @@ import {
 import Avatar from '../components/chat/Avatar'
 import FeedTimestamp from '../components/FeedTimestamp'
 import ReportDialog from '../components/ReportDialog'
+import { SegmentedControl } from '../components/ui/Widgets'
 import { useAuth } from '../lib/authContextState'
 import { encryptMessage } from '../lib/crypto/e2ee'
 import { useNow } from '../lib/useNow'
@@ -66,6 +67,17 @@ import { useMediaUrl } from '../hooks/useMediaUrl'
 
 const MEDIA_ACCEPT = 'image/jpeg,image/png,image/gif,image/webp,video/mp4,video/quicktime,video/x-msvideo,.jpg,.jpeg,.png,.gif,.webp,.mp4,.mov,.avi'
 const MAX_MEDIA = 10
+
+// Compact labels for the timeframe filter control, derived from the single
+// source of truth in src/lib/feedTimeframe.js. The control has to stay on one
+// line on a phone, so "Past 24 hours" would not do; the "Active:" chip beside
+// it always prints the full label, and any timeframe added later falls back to
+// its own label rather than disappearing.
+const TIMEFRAME_SHORT_LABELS = { all: 'All', day: '24h', week: 'Week', month: 'Month', year: 'Year' }
+const FEED_TIMEFRAME_SHORTCUTS = FEED_TIMEFRAMES.map((option) => ({
+  id: option.id,
+  label: TIMEFRAME_SHORT_LABELS[option.id] || option.label,
+}))
 
 // While the sample feed is on screen there are no real database events, so the
 // page grows fresh sample posts on a timer. Growth is silent: new posts are
@@ -868,19 +880,15 @@ export default function FeedsPage() {
 
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-4 py-2">
           <div className="flex flex-wrap items-center gap-2">
-            <label className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
-              <span>Timeframe</span>
-              <select
-                value={timeframe}
-                onChange={(e) => setTimeframe(e.target.value)}
-                aria-label="Filter posts by timeframe"
-                className="rounded-lg border border-border bg-muted px-2 py-1.5 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
-              >
-                {FEED_TIMEFRAMES.map((option) => (
-                  <option key={option.id} value={option.id}>{option.label}</option>
-                ))}
-              </select>
-            </label>
+            {/* Single-select timeframe filter. Short labels keep the row on one
+                line on desktop and wrap cleanly on a narrow phone; the active
+                window is spelled out in full by the chip beside it. */}
+            <SegmentedControl
+              label="Filter posts by timeframe"
+              value={timeframe}
+              onChange={setTimeframe}
+              options={FEED_TIMEFRAME_SHORTCUTS}
+            />
             {/* Persistent, always-visible chip naming the window currently
                 applied, so the active filter is clear at a glance and remains
                 shown after navigating away and back. */}

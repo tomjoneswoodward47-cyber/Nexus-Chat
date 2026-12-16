@@ -1,5 +1,6 @@
 import { useMemo } from 'react'
 import { useNavigate, useLocation } from 'react-router-dom'
+import Icon from '../Icon'
 import { getActiveTabFromPath, useFilteredTabs } from './appBottomNavState'
 
 export default function AppTopNav({ className = '' }) {
@@ -17,7 +18,6 @@ export default function AppTopNav({ className = '' }) {
       className={`hidden md:flex items-center gap-1 ${className}`}
     >
       {visibleTabs.map((tab) => {
-        const Icon = tab.icon
         const isActive = activeTab === tab.id
         return (
           <button
@@ -31,7 +31,7 @@ export default function AppTopNav({ className = '' }) {
             aria-current={isActive ? 'page' : undefined}
             title={tab.label}
           >
-            <Icon className="w-4 h-4" />
+            <Icon name={tab.icon} size="sm" />
             <span>{tab.label}</span>
           </button>
         )

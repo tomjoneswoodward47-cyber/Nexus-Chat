@@ -1,24 +1,27 @@
-import { Suspense, useState } from 'react'
+import { Suspense } from 'react'
 import { Outlet, useNavigate } from 'react-router-dom'
-import { LogOut, Menu, Moon, ShieldCheck, Sun, X } from 'lucide-react'
+import { ShieldCheck } from 'lucide-react'
+import Icon from '../components/Icon'
 import AdminNav from '../components/admin/AdminNav'
+import AdminMobileNav from '../components/admin/AdminMobileNav'
+import AmbientBackground from '../components/AmbientBackground'
 import ChatButton from '../components/chat/ChatButton'
+import { IconButton } from '../components/ui/Widgets'
 import { useAuth } from '../lib/authContextState'
 import { useTheme } from '../hooks/useTheme'
 
 // The dedicated admin workspace shell. It renders its own navigation and its
 // own header chrome and never mounts the member Header / AppTopNav / BottomNav,
 // so an admin session is visually and structurally isolated from /app.
+//
+// Navigation is responsive by width: a persistent sidebar from `lg` up, and a
+// bottom tab bar (AdminMobileNav) below it. The same section list drives both.
 export default function AdminLayout() {
   const { user, logout } = useAuth()
   const { theme, toggleTheme } = useTheme()
   const navigate = useNavigate()
-  const [menuOpen, setMenuOpen] = useState(false)
-
-  const closeMenu = () => setMenuOpen(false)
 
   const handleSignOut = async () => {
-    closeMenu()
     await logout()
     navigate('/admin/login', { replace: true })
   }
@@ -27,7 +30,9 @@ export default function AdminLayout() {
   const secondary = user?.email || user?.nexusIdDisplay || ''
 
   return (
-    <div className="min-h-screen bg-background text-foreground lg:flex">
+    <div className="relative min-h-screen text-foreground lg:flex">
+      <AmbientBackground variant="admin" density="sparse" seed={7} />
+
       {/* Desktop sidebar */}
       <aside className="sticky top-0 hidden h-screen w-72 shrink-0 flex-col border-r border-border bg-card/80 px-4 py-5 backdrop-blur lg:flex">
         <div className="flex items-center gap-3 px-1">
@@ -43,7 +48,7 @@ export default function AdminLayout() {
         </div>
 
         <div className="mt-6 flex-1 overflow-y-auto">
-          <AdminNav variant="sidebar" />
+          <AdminNav />
         </div>
 
         <div className="mt-4 space-y-3 border-t border-border pt-4">
@@ -57,22 +62,24 @@ export default function AdminLayout() {
               onClick={handleSignOut}
               className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl border border-border px-3 py-2 text-sm font-medium text-foreground hover:bg-muted"
             >
-              <LogOut className="h-4 w-4" /> Sign out
+              <Icon name="logout" size="sm" />
+              Sign out
             </ChatButton>
-            <ChatButton
-              type="button"
+            <IconButton
+              name={theme === 'dark' ? 'theme-light' : 'theme-dark'}
+              label="Toggle theme"
+              size="md"
+              tone="outline"
+              className="rounded-xl"
               onClick={toggleTheme}
-              aria-label="Toggle theme"
-              className="flex h-9 w-9 items-center justify-center rounded-xl border border-border text-foreground hover:bg-muted"
-            >
-              {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-            </ChatButton>
+            />
           </div>
         </div>
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        {/* Mobile header */}
+        {/* Mobile header — branding and the account controls. Section
+            navigation lives in the bottom tab bar, not here. */}
         <header className="sticky top-0 z-40 flex items-center justify-between gap-3 border-b border-border bg-card/90 px-4 py-3 backdrop-blur lg:hidden">
           <div className="flex min-w-0 items-center gap-2">
             <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-sky-500 via-cyan-400 to-blue-600 p-0.5">
@@ -82,41 +89,27 @@ export default function AdminLayout() {
             </span>
             <span className="truncate text-sm font-bold">Nexus Admin</span>
           </div>
-          <ChatButton
-            type="button"
-            onClick={() => setMenuOpen((open) => !open)}
-            aria-label={menuOpen ? 'Close admin navigation' : 'Open admin navigation'}
-            aria-expanded={menuOpen}
-            className="flex h-9 w-9 items-center justify-center rounded-xl border border-border text-foreground hover:bg-muted"
-          >
-            {menuOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
-          </ChatButton>
+          <div className="flex items-center gap-2">
+            <IconButton
+              name={theme === 'dark' ? 'theme-light' : 'theme-dark'}
+              label="Toggle theme"
+              size="md"
+              tone="outline"
+              className="rounded-xl"
+              onClick={toggleTheme}
+            />
+            <IconButton
+              name="sign-out"
+              label="Sign out"
+              size="md"
+              tone="outline"
+              className="rounded-xl"
+              onClick={handleSignOut}
+            />
+          </div>
         </header>
 
-        {menuOpen && (
-          <div className="border-b border-border bg-card px-4 py-3 lg:hidden">
-            <AdminNav variant="sidebar" onNavigate={closeMenu} />
-            <div className="mt-3 flex items-center gap-2 border-t border-border pt-3">
-              <ChatButton
-                type="button"
-                onClick={handleSignOut}
-                className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl border border-border px-3 py-2 text-sm font-medium text-foreground hover:bg-muted"
-              >
-                <LogOut className="h-4 w-4" /> Sign out
-              </ChatButton>
-              <ChatButton
-                type="button"
-                onClick={toggleTheme}
-                aria-label="Toggle theme"
-                className="flex h-9 w-9 items-center justify-center rounded-xl border border-border text-foreground hover:bg-muted"
-              >
-                {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-              </ChatButton>
-            </div>
-          </div>
-        )}
-
-        <main className="min-w-0 flex-1 px-4 py-6 sm:px-6 lg:px-8">
+        <main className="min-w-0 flex-1 px-4 py-6 pb-[calc(env(safe-area-inset-bottom)+5.5rem)] sm:px-6 lg:px-8 lg:pb-6">
           <div className="mx-auto w-full max-w-6xl">
             <Suspense
               fallback={
@@ -134,6 +127,8 @@ export default function AdminLayout() {
           </div>
         </main>
       </div>
+
+      <AdminMobileNav />
     </div>
   )
 }

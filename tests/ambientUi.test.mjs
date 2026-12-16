@@ -9,6 +9,7 @@ const read = (relative) => readFileSync(join(here, '..', relative), 'utf8')
 
 const css = read('src/index.css')
 const authShell = read('src/components/AuthShell.jsx')
+const ambientLayer = read('src/components/AmbientBackground.jsx')
 const verifyEmail = read('src/pages/VerifyEmail.jsx')
 
 // Pull the body of a declaration block so we can assert what it animates.
@@ -41,7 +42,15 @@ test('the ambient layer cannot shift layout or capture input', () => {
 })
 
 test('background animations are compositor-only (transform / opacity)', () => {
-  for (const name of ['nx-grid-drift', 'nx-logo-float', 'nx-particle-drift', 'nx-dot-bounce']) {
+  for (const name of [
+    'nx-grid-drift',
+    'nx-logo-float',
+    'nx-particle-drift',
+    'nx-orb-float',
+    'nx-orb-tilt',
+    'nx-orb-breathe',
+    'nx-dot-bounce',
+  ]) {
     const body = block(css, `@keyframes ${name}`)
     // No layout-thrashing properties — only transform/opacity may animate.
     assert.doesNotMatch(body, /(^|[^-])\b(top|left|right|bottom|width|height|margin|padding)\s*:/)
@@ -49,15 +58,49 @@ test('background animations are compositor-only (transform / opacity)', () => {
   assert.match(css, /\.nx-particle[\s\S]*?will-change:\s*transform/)
 })
 
-test('AuthShell renders the ambient layer with the app logo, hidden from AT', () => {
-  assert.match(authShell, /className="nx-ambient"/)
-  assert.match(authShell, /aria-hidden="true"/)
-  assert.match(authShell, /nx-ambient__grid/)
-  assert.match(authShell, /nx-ambient__logo/)
-  assert.match(authShell, /\/logo-192\.png/)
-  assert.match(authShell, /className="nx-particle"/)
+test('the pseudo-3D orb is CSS-only, configurable and freezable', () => {
+  for (const selector of ['.nx-ambient__orb {', '.nx-orb__ring {', '.nx-orb__ring--a {', '.nx-orb__ring--b {', '.nx-orb__core {']) {
+    assert.match(css, new RegExp(selector.replace(/[.-]/g, (match) => `\\${match}`)))
+  }
+  // Built from gradients and borders: no canvas, no image, no per-frame paint.
+  const core = block(css, '.nx-orb__core {')
+  assert.match(core, /radial-gradient\(/)
+  assert.match(core, /linear-gradient\(/)
+
+  // Animation speed is configurable through one custom property.
+  assert.match(css, /var\(--nx-motion-scale, 1\)/)
+  assert.match(ambientLayer, /'--nx-motion-scale'/)
+
+  // Static fallback freezes every animated layer on low-powered devices.
+  assert.match(block(css, '.nx-ambient--static .nx-ambient__grid'), /animation:\s*none/)
+  assert.match(css, /\.nx-ambient--static \.nx-orb__core/)
+  assert.match(css, /\.nx-ambient--static \.nx-particle/)
+  assert.match(ambientLayer, /nx-ambient--static/)
+})
+
+test('AuthShell delegates the ambient layer to the shared component', () => {
+  assert.match(authShell, /<AmbientBackground/)
+  // The layer is shared now, so AuthShell must not hand-roll its own copy.
+  assert.doesNotMatch(authShell, /nx-particle/)
+  assert.doesNotMatch(authShell, /className="nx-ambient"/)
   // The old solid page colour would hide the gradient, so it must be gone.
   assert.doesNotMatch(authShell, /min-h-screen bg-background/)
+})
+
+test('AmbientBackground renders the grid, watermark, orb and particles, hidden from AT', () => {
+  assert.match(ambientLayer, /nx-ambient/)
+  assert.match(ambientLayer, /aria-hidden="true"/)
+  assert.match(ambientLayer, /nx-ambient__grid/)
+  assert.match(ambientLayer, /nx-ambient__logo/)
+  assert.match(ambientLayer, /\/logo-192\.png/)
+  assert.match(ambientLayer, /className="nx-particle"/)
+  assert.match(ambientLayer, /nx-ambient__orb/)
+  assert.match(ambientLayer, /nx-orb__ring--a/)
+  assert.match(ambientLayer, /nx-orb__ring--b/)
+  assert.match(ambientLayer, /nx-orb__core/)
+  // Density / speed / style stay configurable per mount.
+  assert.match(ambientLayer, /density/)
+  assert.match(ambientLayer, /speed = 'normal'/)
 })
 
 test('OTP section shows three staggered dots only while sending or verifying', () => {

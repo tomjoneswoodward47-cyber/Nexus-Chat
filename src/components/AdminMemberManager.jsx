@@ -1,8 +1,18 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../lib/authContextState'
 import { appwriteData, isAppwriteAuthEnabled } from '../lib/appwrite'
 import { clearVerificationBadgeCache } from './chat/verificationBadgeState'
+import { SegmentedControl } from './ui/Widgets'
+
+// Client-side narrowing of the loaded page of members. The search box filters
+// server-side (the directory can be far larger than one page), so this only
+// has to answer "which of the members I already have are admins / premium".
+const ROLE_FILTERS = [
+  { id: 'all', label: 'All' },
+  { id: 'admins', label: 'Admins' },
+  { id: 'premium', label: 'Premium' },
+]
 
 export default function AdminMemberManager() {
   const { user } = useAuth()
@@ -10,6 +20,7 @@ export default function AdminMemberManager() {
   const [admins, setAdmins] = useState(new Set())
   const [premium, setPremium] = useState(new Set())
   const [query, setQuery] = useState('')
+  const [roleFilter, setRoleFilter] = useState('all')
   const [editing, setEditing] = useState(null)
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState('')
@@ -87,6 +98,14 @@ export default function AdminMemberManager() {
     clearVerificationBadgeCache(memberId)
   }
 
+  // The visible slice of the already-loaded page. Kept out of the render body
+  // so a keystroke in the search box does not re-filter every member row.
+  const visibleMembers = useMemo(() => {
+    if (roleFilter === 'admins') return members.filter((member) => admins.has(member.id))
+    if (roleFilter === 'premium') return members.filter((member) => premium.has(member.id))
+    return members
+  }, [members, admins, premium, roleFilter])
+
   return (
     <section className="mt-8 rounded-[24px] border border-border bg-card p-6 text-card-foreground shadow-sm">
       <div className="flex flex-wrap items-end justify-between gap-3">
@@ -94,12 +113,20 @@ export default function AdminMemberManager() {
           <h2 className="text-xl font-semibold">Manage members</h2>
           <p className="mt-1 text-sm text-muted-foreground">Edit profiles, give or remove admin access, and grant the blue Premium Member badge. Badges are never assigned automatically.</p>
         </div>
-        <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search name, email or ID"
-          className="w-64 rounded-xl border border-input bg-background px-3 py-2 text-sm" />
+        <div className="flex flex-wrap items-center gap-2">
+          <SegmentedControl
+            label="Filter members by role"
+            value={roleFilter}
+            onChange={setRoleFilter}
+            options={ROLE_FILTERS}
+          />
+          <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search name, email or ID"
+            className="w-64 rounded-xl border border-input bg-background px-3 py-2 text-sm" />
+        </div>
       </div>
       {msg && <p className="mt-3 text-sm text-muted-foreground">{msg}</p>}
       <div className="mt-4 space-y-3">
-        {members.map((m) => {
+        {visibleMembers.map((m) => {
           const isAdmin = admins.has(m.id)
           const isPremium = premium.has(m.id)
           const isSelf = m.id === user?.id
@@ -141,7 +168,11 @@ export default function AdminMemberManager() {
             </div>
           )
         })}
-        {!members.length && <p className="text-sm text-muted-foreground">No members found.</p>}
+        {!visibleMembers.length && (
+          <p className="text-sm text-muted-foreground">
+            {roleFilter === 'all' ? 'No members found.' : 'No members match this filter.'}
+          </p>
+        )}
       </div>
     </section>
   )

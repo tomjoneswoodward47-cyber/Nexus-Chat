@@ -83,9 +83,9 @@ Set these in **Vercel → Project → Settings → Environment Variables** for P
 - `SUPABASE_URL`
 - `SUPABASE_SERVICE_ROLE_KEY`
 - `ADMIN_SESSION_SECRET` (encrypted server variable — see §6)
-- `SUPABASE_DB_URL` (server-only; required by the admin RLS policy refresh endpoint `/api/admin/maintenance` — see §1)
+- `SUPABASE_DB_URL` (encrypted, server-only; required by the Admin schema and maintenance APIs — see §1)
 
-Do not add `SUPABASE_SERVICE_ROLE_KEY`, `ADMIN_SESSION_SECRET`, `SUPABASE_DB_URL`, or `RESEND_API_KEY` to frontend `VITE_` variables. The database connection string is server-only: the local migration CLI uses it, and the admin RLS policy refresh endpoint (`/api/admin/maintenance`) requires it as a Vercel server variable too. It must never reach the browser bundle. Redeploy after environment changes.
+Do not add `SUPABASE_SERVICE_ROLE_KEY`, `ADMIN_SESSION_SECRET`, `SUPABASE_DB_URL`, or `RESEND_API_KEY` to frontend `VITE_` variables. The database connection string is server-only: the local migration CLI uses it, and the Admin schema and maintenance endpoints require it as a Vercel server variable too. To update only this setting without changing other Production variables, run `npm run vercel:env:sync -- --target production --confirm-production --only SUPABASE_DB_URL`. It is uploaded encrypted and must never reach the browser bundle. Redeploy after environment changes.
 
 ### Browser-visible `VITE_SUPABASE_*` variables
 

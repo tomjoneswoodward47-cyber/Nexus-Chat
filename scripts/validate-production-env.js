@@ -171,11 +171,10 @@ async function main() {
   if (isPlaceholder(getEnvValue('ADMIN_SESSION_SECRET'))) {
     console.warn('[env:validate] ADMIN_SESSION_SECRET is not set: /admin* requests will be blocked in production until it is.')
   }
-  // Required only by the admin RLS policy refresh endpoint
-  // (/api/admin/maintenance). Missing it disables that admin action but does
-  // not affect the app, so this is a warning rather than a hard failure.
+  // Required by the Admin schema and maintenance APIs. Missing it disables
+  // those database actions but does not affect the rest of the app.
   if (isPlaceholder(getEnvValue('SUPABASE_DB_URL'))) {
-    console.warn('[env:validate] SUPABASE_DB_URL is not set: the admin RLS policy refresh (/api/admin/maintenance) is disabled.')
+    console.warn('[env:validate] SUPABASE_DB_URL is not set: Admin database schema and maintenance actions are disabled.')
   }
   // Voice calls relay over TURN when NAT traversal via STUN alone fails.
   const hasTurnUrl = !isPlaceholder(getEnvValue('VITE_TURN_URL'))

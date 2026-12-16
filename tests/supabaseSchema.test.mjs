@@ -3,7 +3,11 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import test from 'node:test'
-import { inspectSupabaseSchema, verifySupabaseApiCredentials } from '../scripts/lib/supabase-schema.js'
+import {
+  inspectAdminMemberConversationsRpc,
+  inspectSupabaseSchema,
+  verifySupabaseApiCredentials,
+} from '../scripts/lib/supabase-schema.js'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -139,6 +143,10 @@ test('admin conversation helpers stay admin-guarded in the schema and every data
       normalized,
       /revoke all on function public\.admin_member_conversations\(uuid\), public\.admin_chat_messages\(uuid\) from public, anon;/,
     )
+    assert.match(
+      normalized,
+      /revoke all on function private\.admin_member_conversations\(uuid\), private\.admin_chat_messages\(uuid\) from public, anon;/,
+    )
     // Applying the helpers must also refresh PostgREST's schema cache. Without
     // this, a live database keeps serving its pre-migration cache and the RPC
     // answers PGRST202 ("Could not find the function … in the schema cache")
@@ -160,6 +168,50 @@ test('admin conversation helpers stay admin-guarded in the schema and every data
   )
   // Owned-chat lookups are indexed so the admin list stays fast on large data.
   assert.match(schema, /create index if not exists idx_chats_owner_created on public\.chats\(owner_id, created_at desc\)/)
+})
+
+test('admin conversation RPC verification checks its exact signature and authenticated grant', () => {
+  assert.deepEqual(
+    inspectAdminMemberConversationsRpc([{
+      argument_count: 1,
+      argument_name: '_user_id',
+      argument_type: 'uuid',
+      authenticated_can_execute: true,
+    }]),
+    { found: true, authenticatedCanExecute: true },
+  )
+  assert.deepEqual(
+    inspectAdminMemberConversationsRpc([{
+      argument_count: 1,
+      argument_name: '_user_id',
+      argument_type: 'uuid',
+      authenticated_can_execute: false,
+    }]),
+    { found: true, authenticatedCanExecute: false },
+  )
+  assert.deepEqual(
+    inspectAdminMemberConversationsRpc([{
+      argument_count: 1,
+      argument_name: '_user_id',
+      argument_type: 'text',
+      authenticated_can_execute: true,
+    }]),
+    { found: false, authenticatedCanExecute: false },
+  )
+})
+
+test('live Admin RPC check skips without a database URL instead of probing with anon', () => {
+  const liveVerifier = fs.readFileSync(path.join(root, 'scripts', 'live-verify.mjs'), 'utf8')
+  const schemaVerifier = fs.readFileSync(path.join(root, 'scripts', 'lib', 'supabase-schema.js'), 'utf8')
+  assert.match(liveVerifier, /const SUPABASE_DB_URL = firstOf\('SUPABASE_DB_URL'\)/)
+  assert.match(
+    liveVerifier,
+    /if \(!SUPABASE_DB_URL\) \{\s*record\('SKIP', 'Admin conversations RPC available'/,
+  )
+  assert.match(liveVerifier, /verifyAdminMemberConversationsRpc\(\{ databaseUrl: SUPABASE_DB_URL \}\)/)
+  assert.doesNotMatch(liveVerifier, /client\.rpc\('admin_member_conversations'/)
+  assert.match(schemaVerifier, /'public\.admin_member_conversations\(uuid\)'/)
+  assert.match(schemaVerifier, /'public\.admin_chat_messages\(uuid\)'/)
 })
 
 test('schema dry-run rejects non-PostgreSQL URLs', () => {

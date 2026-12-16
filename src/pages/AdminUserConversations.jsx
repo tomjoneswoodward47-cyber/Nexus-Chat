@@ -12,6 +12,8 @@ import {
   formatDateTime,
   formatRelative,
 } from '../components/admin/AdminUI'
+import { AdminPageSkeleton } from '../components/LoadingExperience'
+import { useLoadingPresentation } from '../hooks/useLoadingPresentation'
 
 // Media/reaction rows carry no readable body, so the history shows a label.
 const TYPE_LABELS = {
@@ -122,6 +124,7 @@ export default function AdminUserConversations() {
   const [conversations, setConversations] = useState(/** @type {AdminMemberConversation[]} */ ([]))
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const loadingPresentation = useLoadingPresentation(loading)
   const [expanded, setExpanded] = useState(() => new Set())
   const [histories, setHistories] = useState(/** @type {Record<string, AdminChatHistory>} */ ({}))
 
@@ -152,6 +155,10 @@ export default function AdminUserConversations() {
   }, [userId])
 
   useEffect(() => { load() }, [load])
+
+  if (loadingPresentation.visible) {
+    return <AdminPageSkeleton exiting={loadingPresentation.exiting} />
+  }
 
   // The full history is fetched the first time an entry is expanded and then
   // kept, so re-opening a conversation is instant and never re-queries.

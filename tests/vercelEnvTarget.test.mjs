@@ -1,6 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { getTargetMatch, validatePreviewSupabaseTarget } from '../scripts/sync-vercel-env.js'
+import {
+  getTargetMatch,
+  selectSyncValues,
+  validatePreviewSupabaseTarget,
+  vercelVariableType,
+} from '../scripts/sync-vercel-env.js'
 
 test('Preview lookup never selects a Production-only variable', () => {
   const envs = [
@@ -32,4 +37,21 @@ test('Preview sync requires browser and server URLs to match the staging DB proj
     { ...values, VITE_SUPABASE_URL: 'https://productionref.supabase.co' },
     'postgres://postgres:test-only@db.stagingref.supabase.co:5432/postgres',
   ), /do not all identify/)
+})
+
+test('targeted environment sync selects only the requested variable', () => {
+  const values = {
+    SUPABASE_DB_URL: 'postgres://secret',
+    SUPABASE_URL: 'https://project.supabase.co',
+  }
+
+  assert.deepEqual(selectSyncValues(values, 'SUPABASE_DB_URL'), {
+    SUPABASE_DB_URL: 'postgres://secret',
+  })
+  assert.throws(() => selectSyncValues(values, 'UNKNOWN_SECRET'), /missing from the generated Vercel environment/)
+})
+
+test('the database connection string is encrypted as a Vercel variable', () => {
+  assert.equal(vercelVariableType('SUPABASE_DB_URL'), 'encrypted')
+  assert.equal(vercelVariableType('SUPABASE_URL'), 'plain')
 })

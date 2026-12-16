@@ -7,6 +7,7 @@ import AdminMobileNav from '../components/admin/AdminMobileNav'
 import AmbientBackground from '../components/AmbientBackground'
 import ChatButton from '../components/chat/ChatButton'
 import { IconButton } from '../components/ui/Widgets'
+import { AdminPageSkeleton } from '../components/LoadingExperience'
 import { useAuth } from '../lib/authContextState'
 
 // The dedicated admin workspace shell. It renders its own navigation and its
@@ -99,15 +100,7 @@ export default function AdminLayout() {
         <main className="min-w-0 flex-1 px-4 py-6 pb-[calc(env(safe-area-inset-bottom)+5.5rem)] sm:px-6 lg:px-8 lg:pb-6">
           <div className="mx-auto w-full max-w-6xl">
             <Suspense
-              fallback={
-                <div className="flex items-center justify-center py-24" aria-busy="true">
-                  <span
-                    role="status"
-                    aria-label="Loading section"
-                    className="inline-block h-8 w-8 animate-spin rounded-full border-2 border-primary/25 border-t-primary"
-                  />
-                </div>
-              }
+              fallback={<AdminPageSkeleton />}
             >
               <Outlet />
             </Suspense>

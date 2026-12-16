@@ -20,6 +20,8 @@ const REQUIRED_TABLES = [
 const REQUIRED_FUNCTIONS = [
   'public.consume_auth_email_code_limit(text,integer,integer)',
   'public.lookup_member_by_nexus_id(text)',
+  'public.admin_member_conversations(uuid)',
+  'public.admin_chat_messages(uuid)',
 ]
 const REQUIRED_AUTH_TRIGGERS = ['on_auth_user_created', 'on_auth_user_updated']
 const MIGRATION_TABLE = 'public.nexus_schema_migrations'
@@ -133,6 +135,39 @@ function createPool(databaseUrl) {
   }
   if (!isLocal) config.ssl = { rejectUnauthorized: sslmode === 'verify-full' }
   return new Pool(config)
+}
+
+export function inspectAdminMemberConversationsRpc(rows) {
+  const definition = rows.find((row) =>
+    Number(row.argument_count) === 1
+      && row.argument_name === '_user_id'
+      && row.argument_type === 'uuid',
+  )
+
+  return {
+    found: Boolean(definition),
+    authenticatedCanExecute: definition?.authenticated_can_execute === true,
+  }
+}
+
+export async function verifyAdminMemberConversationsRpc({ databaseUrl }) {
+  const pool = createPool(databaseUrl)
+  try {
+    const { rows } = await pool.query(`
+      select
+        p.pronargs::int as argument_count,
+        p.proargnames[1] as argument_name,
+        pg_catalog.format_type(p.proargtypes[0], null) as argument_type,
+        has_function_privilege('authenticated', p.oid, 'execute') as authenticated_can_execute
+      from pg_catalog.pg_proc as p
+      join pg_catalog.pg_namespace as n on n.oid = p.pronamespace
+      where n.nspname = 'public'
+        and p.proname = 'admin_member_conversations'
+    `)
+    return inspectAdminMemberConversationsRpc(rows)
+  } finally {
+    await pool.end()
+  }
 }
 
 async function collectSchemaChecks(client) {

@@ -10,6 +10,7 @@
 //
 // Optional overrides:
 //   LIVE_VERIFY_BASE_URL   deployed app origin (default https://nexus-chat-world.com)
+//   SUPABASE_DB_URL         read-only catalog access for the authenticated-only Admin RPC check
 //
 // Exit code is 1 when any check fails, so it can gate a release; a check whose
 // credentials are absent is reported as SKIP and does not fail the run.
@@ -78,6 +79,7 @@ const firstOf = (...keys) => keys.map((key) => String(ENV[key] || '').trim()).fi
 
 const SUPABASE_URL = firstOf('SUPABASE_URL', 'VITE_SUPABASE_URL').replace(/\/+$/, '')
 const SUPABASE_ANON_KEY = firstOf('SUPABASE_ANON_KEY', 'VITE_SUPABASE_ANON_KEY', 'VITE_SUPABASE_PUBLISHABLE_KEY')
+const SUPABASE_DB_URL = firstOf('SUPABASE_DB_URL')
 const SERVICE_ROLE_KEY = firstOf('SUPABASE_SERVICE_ROLE_KEY')
 const RESEND_API_KEY = firstOf('RESEND_API_KEY')
 const RESEND_FROM = firstOf('RESEND_FROM')
@@ -182,35 +184,29 @@ async function checkSupabaseReachable() {
   }
 }
 
-// The conversation helpers are intentionally admin-only. Calling the public RPC
-// without a user token must either resolve and reject access, or report a schema
-// cache miss; it must never return conversation data.
+// The conversation helper is authenticated-only, so an anonymous PostgREST
+// request cannot tell a missing schema-cache entry from a permission denial.
+// Inspect the exact database signature and authenticated EXECUTE grant instead.
 async function checkAdminMemberConversationsRpc() {
-  if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
-    record('SKIP', 'Admin conversations RPC available', 'Supabase URL or anon/publishable key is not set')
+  if (!SUPABASE_DB_URL) {
+    record('SKIP', 'Admin conversations RPC available', 'SUPABASE_DB_URL is not set; the anonymous REST probe cannot verify this authenticated-only function')
     return
   }
 
   try {
-    const { createClient } = await import('@supabase/supabase-js')
-    const client = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
-      auth: { persistSession: false, autoRefreshToken: false },
-    })
-    const { error } = await client.rpc('admin_member_conversations', {
-      _user_id: '00000000-0000-4000-8000-000000000000',
-    })
-
-    if (!error) {
-      record('FAIL', 'Admin conversations RPC available', 'an unauthenticated request unexpectedly succeeded')
-    } else if (error.code === 'PGRST202' || error.code === 'PGRST203' || /schema cache|could not find the function/i.test(error.message || '')) {
-      record('FAIL', 'Admin conversations RPC available', 'function is missing from the PostgREST schema cache')
-    } else if (error.code === '42501' || /admins only|permission denied/i.test(error.message || '')) {
-      record('PASS', 'Admin conversations RPC available', 'function resolved and denied unauthenticated access')
+    const { verifyAdminMemberConversationsRpc } = await import('./lib/supabase-schema.js')
+    const result = await verifyAdminMemberConversationsRpc({ databaseUrl: SUPABASE_DB_URL })
+    if (!result.found) {
+      record('FAIL', 'Admin conversations RPC available', 'public.admin_member_conversations(_user_id uuid) is missing from the database catalog')
+    } else if (!result.authenticatedCanExecute) {
+      record('FAIL', 'Admin conversations RPC available', 'the function exists, but EXECUTE is not granted to authenticated')
     } else {
-      record('FAIL', 'Admin conversations RPC available', `unexpected response: ${error.message || error.code || 'unknown error'}`)
+      record('PASS', 'Admin conversations RPC available', 'the expected public signature exists and is executable by authenticated')
     }
   } catch (error) {
-    record('FAIL', 'Admin conversations RPC available', error.message || 'the RPC probe failed')
+    const detail = String(error?.message || 'Database catalog query failed')
+      .replace(/postgres(?:ql)?:\/\/[^\s"'<>]+/gi, '[database connection]')
+    record('FAIL', 'Admin conversations RPC available', detail)
   }
 }
 

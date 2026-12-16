@@ -11,6 +11,8 @@ import { SyncSpinner } from '../SyncIndicator'
 import { createChat, getChats, searchUserByNexusId, formatNexusId, addContact, isContactSaved } from '../../lib/persistence'
 import { applyNexusIdFormat } from '../../lib/nexusIdFormat'
 import { splitByArchive } from '../../lib/chatArchive'
+import { ConversationListSkeleton } from '../LoadingExperience'
+import { useLoadingPresentation } from '../../hooks/useLoadingPresentation'
 
 // eslint-disable-next-line react/prop-types
 export default function ChatSidebar({ activeTab, onTabChange }) {
@@ -33,6 +35,7 @@ export default function ChatSidebar({ activeTab, onTabChange }) {
   const { chatId } = useParams()
   const { keys: syncKeys } = useSyncStatus()
   const chatsSyncing = syncKeys.includes('chats')
+  const initialChatsLoading = useLoadingPresentation(chatsLoading && chats.length === 0)
   const searchInputRef = useRef(null)
   // One shared clock keeps every row's relative timestamp ticking.
   const now = useNow()
@@ -330,7 +333,9 @@ export default function ChatSidebar({ activeTab, onTabChange }) {
             )}
 
             {/* Show filtered chats */}
-            {listError && chats.length === 0 ? (
+            {initialChatsLoading.visible && chats.length === 0 ? (
+              <ConversationListSkeleton exiting={initialChatsLoading.exiting} />
+            ) : listError && chats.length === 0 ? (
               <div className="flex flex-col items-center justify-center py-12 px-4 text-center">
                 <div className="w-16 h-16 bg-destructive/10 rounded-full flex items-center justify-center mb-4">
                   <ExclamationTriangleIcon className="w-8 h-8 text-destructive" />
@@ -344,11 +349,6 @@ export default function ChatSidebar({ activeTab, onTabChange }) {
                 >
                   Try again
                 </button>
-              </div>
-            ) : chatsLoading && chats.length === 0 ? (
-              <div className="flex flex-col items-center justify-center py-12 px-4">
-                <SyncSpinner label="Loading chats" />
-                <p className="text-sm text-muted-foreground mt-2">Loading conversations…</p>
               </div>
             ) : filteredChats.length > 0 ? (
               filteredChats.map(chat => (

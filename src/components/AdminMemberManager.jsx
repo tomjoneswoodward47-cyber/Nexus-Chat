@@ -5,6 +5,8 @@ import { useAuth } from '../lib/authContextState'
 import { appwriteData, isAppwriteAuthEnabled } from '../lib/appwrite'
 import { clearVerificationBadgeCache } from './chat/verificationBadgeState'
 import { SegmentedControl } from './ui/Widgets'
+import { SkeletonBlock } from './LoadingExperience'
+import { useLoadingPresentation } from '../hooks/useLoadingPresentation'
 
 // Client-side narrowing of the loaded page of members. The search box filters
 // server-side (the directory can be far larger than one page), so this only
@@ -24,33 +26,41 @@ export default function AdminMemberManager() {
   const [roleFilter, setRoleFilter] = useState('all')
   const [editing, setEditing] = useState(null)
   const [busy, setBusy] = useState(false)
+  const [loading, setLoading] = useState(true)
   const [msg, setMsg] = useState('')
+  const loadingPresentation = useLoadingPresentation(loading)
 
   const load = useCallback(async () => {
-    if (isAppwriteAuthEnabled()) {
-      try {
+    setLoading(true)
+    try {
+      if (isAppwriteAuthEnabled()) {
         const { members: rows, admins: roles, premium: premiums } = await appwriteData('admin.members.list', { query })
         setMembers(rows || [])
         setAdmins(new Set((roles || []).map((role) => role.user_id)))
         setPremium(new Set((premiums || []).map((row) => row.user_id)))
         setMsg('')
-      } catch (error) {
-        setMsg(error.message || 'Could not load members.')
+        return
       }
-      return
+      if (!supabase) throw new Error('The database is not configured.')
+      let q = supabase.from('members').select('id, member_id, first_name, last_name, full_name, email, email_verified, bio, created_at').order('created_at', { ascending: false }).limit(100)
+      const term = query.trim()
+      if (term) q = q.or(`full_name.ilike.%${term.replace(/[%,()]/g, '')}%,email.ilike.%${term.replace(/[%,()]/g, '')}%,member_id.ilike.%${term.replace(/[%,()]/g, '')}%`)
+      const [{ data, error }, roles, premiums] = await Promise.all([
+        q,
+        supabase.rpc('admin_list_admins'),
+        supabase.from('premium_members').select('user_id'),
+      ])
+      if (error) throw error
+      if (roles.error) throw roles.error
+      if (premiums.error) throw premiums.error
+      setMembers(data || [])
+      setAdmins(new Set((roles.data || []).map((r) => r.user_id)))
+      setPremium(new Set((premiums.data || []).map((r) => r.user_id)))
+    } catch (error) {
+      setMsg(error.message || 'Could not load members.')
+    } finally {
+      setLoading(false)
     }
-    let q = supabase.from('members').select('id, member_id, first_name, last_name, full_name, email, email_verified, bio, created_at').order('created_at', { ascending: false }).limit(100)
-    const term = query.trim()
-    if (term) q = q.or(`full_name.ilike.%${term.replace(/[%,()]/g, '')}%,email.ilike.%${term.replace(/[%,()]/g, '')}%,member_id.ilike.%${term.replace(/[%,()]/g, '')}%`)
-    const [{ data, error }, roles, premiums] = await Promise.all([
-      q,
-      supabase.rpc('admin_list_admins'),
-      supabase.from('premium_members').select('user_id'),
-    ])
-    if (error) { setMsg(error.message); return }
-    setMembers(data || [])
-    setAdmins(new Set((roles.data || []).map((r) => r.user_id)))
-    setPremium(new Set((premiums.data || []).map((r) => r.user_id)))
   }, [query])
 
   useEffect(() => { load() }, [load])
@@ -126,7 +136,26 @@ export default function AdminMemberManager() {
         </div>
       </div>
       {msg && <p className="mt-3 text-sm text-muted-foreground">{msg}</p>}
-      <div className="mt-4 space-y-3">
+      {loadingPresentation.visible && (
+        <div
+          role="status"
+          aria-label="Loading members"
+          aria-busy="true"
+          className={`mt-4 space-y-3 ${loadingPresentation.exiting ? 'motion-safe:animate-[loading-splash-exit_180ms_ease-in_forwards]' : ''}`}
+        >
+          {Array.from({ length: 5 }, (_, index) => (
+            <div key={index} className="flex items-center gap-3 rounded-2xl border border-border bg-muted/40 p-4">
+              <div className="min-w-0 flex-1 space-y-2">
+                <SkeletonBlock className="h-4 w-2/5" />
+                <SkeletonBlock className="h-3 w-3/5" />
+              </div>
+              <SkeletonBlock className="h-8 w-24" />
+              <SkeletonBlock className="hidden h-8 w-20 sm:block" />
+            </div>
+          ))}
+        </div>
+      )}
+      <div className={`mt-4 space-y-3 ${loadingPresentation.visible ? 'hidden' : ''}`}>
         {visibleMembers.map((m) => {
           const isAdmin = admins.has(m.id)
           const isPremium = premium.has(m.id)

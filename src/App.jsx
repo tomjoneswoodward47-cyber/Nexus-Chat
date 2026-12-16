@@ -15,6 +15,7 @@ import ForgotPassword from "./pages/ForgotPassword.jsx";
 import ResetPassword from "./pages/ResetPassword.jsx";
 import PageNotFound from "./lib/PageNotFound.jsx";
 import ScrollToTop from "./components/ScrollToTop.jsx";
+import { LoadingSplash } from "./components/LoadingExperience.jsx";
 
 // Signed-in surfaces are split out of the entry bundle. They are large (the
 // settings tree, chat thread, media pickers) and none of them is needed to paint
@@ -45,15 +46,7 @@ const WorkflowCliHandoff = lazy(() => import("./pages/WorkflowCliHandoff.jsx"));
 
 // Minimal, dependency-free fallback so a route split never flashes an empty shell.
 function RouteFallback() {
-  return (
-    <div className="chat-shell flex items-center justify-center bg-background" aria-busy="true">
-      <span
-        role="status"
-        aria-label="Loading"
-        className="inline-block h-8 w-8 animate-spin rounded-full border-2 border-primary/25 border-t-primary"
-      />
-    </div>
-  );
+  return <LoadingSplash label="Loading your page" />;
 }
 
 function App() {

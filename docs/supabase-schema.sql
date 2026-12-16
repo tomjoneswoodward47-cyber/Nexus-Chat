@@ -2532,6 +2532,8 @@ begin
 end $$;
 
 grant usage on schema private to authenticated;
+revoke all on function private.admin_member_conversations(uuid), private.admin_chat_messages(uuid)
+  from public, anon;
 grant execute on function private.admin_member_conversations(uuid), private.admin_chat_messages(uuid)
   to authenticated;
 

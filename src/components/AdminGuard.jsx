@@ -5,6 +5,8 @@ import { supabase } from '../lib/supabase'
 import { isAppwriteAuthEnabled } from '../lib/appwrite'
 import { establishAdminSession } from '../lib/adminSession'
 import { markAdminMode } from '../lib/adminMode'
+import { LoadingSplash } from './LoadingExperience'
+import { useLoadingPresentation } from '../hooks/useLoadingPresentation'
 
 // Admin access and AAL2 are re-confirmed on every visit; the cached role is only
 // a first filter. The signed server cookie is refreshed for the middleware gate.
@@ -12,6 +14,11 @@ export default function AdminGuard({ children }) {
   const { user, loading } = useAuth()
   const location = useLocation()
   const [verified, setVerified] = useState(null)
+  const pending = loading || verified !== true
+  const presentation = useLoadingPresentation(pending)
+  const splash = presentation.visible
+    ? <LoadingSplash label="Verifying administrator access" exiting={presentation.exiting} />
+    : null
 
   useEffect(() => {
     let active = true
@@ -42,22 +49,21 @@ export default function AdminGuard({ children }) {
   }, [user?.id, user?.role])
 
   if (!loading && !user) {
+    if (presentation.visible) return splash
     return <Navigate to="/admin/login" replace state={{ from: `${location.pathname}${location.search}` }} />
   }
-  if (!loading && user && user.role !== 'admin') return <Navigate to="/app" replace />
+  if (!loading && user && user.role !== 'admin') {
+    if (presentation.visible) return splash
+    return <Navigate to="/app" replace />
+  }
   if (verified === false && !loading) {
+    if (presentation.visible) return splash
     return user?.role === 'admin'
       ? <Navigate to="/admin/login" replace state={{ from: `${location.pathname}${location.search}` }} />
       : <Navigate to="/app" replace />
   }
 
-  if (loading || verified !== true) {
-    return (
-      <div className="flex items-center justify-center min-h-screen">
-        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" />
-      </div>
-    )
-  }
+  if (pending) return splash || <LoadingSplash label="Verifying administrator access" />
 
-  return children
+  return <>{children}{splash}</>
 }

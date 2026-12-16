@@ -24,6 +24,8 @@ import {
   formatRelative,
   formatDateTime,
 } from '../components/admin/AdminUI'
+import { AdminPageSkeleton } from '../components/LoadingExperience'
+import { useLoadingPresentation } from '../hooks/useLoadingPresentation'
 
 const QUICK_ACTIONS = [
   { to: '/admin/schemas', label: 'Run a DB script', icon: Database },
@@ -50,6 +52,7 @@ export default function AdminDashboard() {
   const [health, setHealth] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const loadingPresentation = useLoadingPresentation(loading)
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -109,6 +112,10 @@ export default function AdminDashboard() {
     probe()
     return () => { active = false }
   }, [])
+
+  if (loadingPresentation.visible) {
+    return <AdminPageSkeleton exiting={loadingPresentation.exiting} />
+  }
 
   const signedIn = user?.fullName || user?.nexusIdDisplay || user?.email || 'Administrator'
 

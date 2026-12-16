@@ -212,6 +212,34 @@
   from {
     transform: rotate(0deg);
   }
+
+  @keyframes loading-splash-enter {
+    from {
+      opacity: 0;
+      transform: scale(0.985);
+    }
+    to {
+      opacity: 1;
+      transform: scale(1);
+    }
+  }
+
+  @keyframes loading-splash-exit {
+    to {
+      opacity: 0;
+      transform: scale(1.015);
+    }
+  }
+
+  @keyframes loading-progress {
+    0% {
+      transform: translateX(-120%);
+    }
+    55%,
+    100% {
+      transform: translateX(250%);
+    }
+  }
   to {
     transform: rotate(360deg);
   }

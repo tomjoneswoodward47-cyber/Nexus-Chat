@@ -10,6 +10,8 @@ const dryRun = process.argv.includes('--dry-run')
 const args = process.argv.slice(2)
 const targetIndex = args.indexOf('--target')
 const target = targetIndex >= 0 ? args[targetIndex + 1] : ''
+const onlyIndex = args.indexOf('--only')
+const onlyKey = onlyIndex >= 0 ? args[onlyIndex + 1] : ''
 const confirmProduction = args.includes('--confirm-production')
 const localEnvPath = path.join(rootDir, '.env.local')
 
@@ -36,6 +38,7 @@ const REQUIRED_ENV_KEYS = [
   'SUPABASE_URL',
   'SUPABASE_ANON_KEY',
   'SUPABASE_SERVICE_ROLE_KEY',
+  'SUPABASE_DB_URL',
   'RESEND_API_KEY',
   'RESEND_FROM',
   'ADMIN_SESSION_SECRET',
@@ -272,12 +275,12 @@ function projectRefFromDatabaseUrl(value) {
   }
 }
 
-export function validatePreviewSupabaseTarget(values, databaseUrl) {
+export function validatePreviewSupabaseTarget(values, databaseUrl, targetName = 'Preview') {
   const apiRef = projectRefFromApiUrl(values.SUPABASE_URL)
   const viteRef = projectRefFromApiUrl(values.VITE_SUPABASE_URL)
   const databaseRef = projectRefFromDatabaseUrl(databaseUrl)
   if (!apiRef || !viteRef || !databaseRef || apiRef !== viteRef || apiRef !== databaseRef) {
-    throw new Error('Preview Supabase URLs do not all identify the configured staging database; no Vercel changes were made.')
+    throw new Error(`${targetName} Supabase URLs do not all identify the configured database; no Vercel changes were made.`)
   }
   const serviceKey = String(values.SUPABASE_SERVICE_ROLE_KEY || '')
   const jwtPayload = serviceKey.split('.')[1]
@@ -285,7 +288,7 @@ export function validatePreviewSupabaseTarget(values, databaseUrl) {
     try {
       const claims = JSON.parse(Buffer.from(jwtPayload, 'base64url').toString('utf8'))
       if (claims.ref && claims.ref !== apiRef) {
-        throw new Error('The Preview service-role key belongs to a different Supabase project; no Vercel changes were made.')
+        throw new Error(`The ${targetName} service-role key belongs to a different Supabase project; no Vercel changes were made.`)
       }
     } catch (error) {
       if (error.message.includes('different Supabase project')) throw error
@@ -293,12 +296,24 @@ export function validatePreviewSupabaseTarget(values, databaseUrl) {
   }
 }
 
+export function selectSyncValues(values, key = '') {
+  if (!key) return values
+  if (!Object.hasOwn(values, key)) {
+    throw new Error(`Cannot sync ${key}; it is missing from the generated Vercel environment.`)
+  }
+  return { [key]: values[key] }
+}
+
+export function vercelVariableType(key) {
+  return PUBLIC_KEYS.has(key) ? 'plain' : 'encrypted'
+}
+
 async function upsertTargetVariables(values, projectId, envs, targetName) {
   const projectPath = `/v10/projects/${encodeURIComponent(projectId)}/env`
   for (const key of Object.keys(values)) {
     const variable = {
       value: values[key],
-      type: PUBLIC_KEYS.has(key) ? 'plain' : 'encrypted',
+      type: vercelVariableType(key),
       target: [targetName],
     }
     const existing = getTargetMatch(envs, key, targetName)
@@ -352,12 +367,19 @@ async function main() {
   if (target === 'production' && !confirmProduction) {
     throw new Error('Production sync requires the explicit --confirm-production flag.')
   }
+  if (onlyIndex >= 0 && !onlyKey) {
+    throw new Error('Pass an environment variable name after --only.')
+  }
   const values = loadValues()
-  for (const key of Object.keys(values)) console.log(`[vercel-env] ${key}: ready`)
+  const syncValues = selectSyncValues(values, onlyKey)
+  for (const key of Object.keys(syncValues)) console.log(`[vercel-env] ${key}: ready`)
   if (target === 'preview') {
-    const databaseUrl = resolveSetting('SUPABASE_STAGING_DB_URL') || resolveSetting('SUPABASE_DB_URL')
+    const databaseUrl = resolveSetting('SUPABASE_STAGING_DB_URL') || values.SUPABASE_DB_URL
     validatePreviewSupabaseTarget(values, databaseUrl)
     console.log('[vercel-env] Preview Supabase values match the configured staging database.')
+  } else if (target === 'production') {
+    validatePreviewSupabaseTarget(values, values.SUPABASE_DB_URL, 'Production')
+    console.log('[vercel-env] Production Supabase values match the configured database.')
   }
 
   if (dryRun) {
@@ -384,8 +406,8 @@ async function main() {
   const response = await request(`/v9/projects/${projectId}/env?limit=100`)
   const envs = Array.isArray(response.envs) ? response.envs : []
 
-  await upsertTargetVariables(values, projectConfig.projectId, envs, target)
-  await removeLegacyPublicSecrets(projectConfig.projectId, envs, target)
+  await upsertTargetVariables(syncValues, projectConfig.projectId, envs, target)
+  if (!onlyKey) await removeLegacyPublicSecrets(projectConfig.projectId, envs, target)
   console.log(`[vercel-env] ${target[0].toUpperCase()}${target.slice(1)} environment sync complete.`)
 }
 

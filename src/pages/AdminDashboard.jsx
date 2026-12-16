@@ -41,13 +41,12 @@ async function countOf(table, apply) {
 }
 
 // The admin landing surface: real-time operational metrics, a system health
-// summary, the latest activity, and quick actions into every workflow. It never
-// renders member chrome — AdminLayout owns the shell.
+// summary, the newest registrations, and quick actions into every workflow. It
+// never renders member chrome — AdminLayout owns the shell.
 export default function AdminDashboard() {
   const { user } = useAuth()
   const [metrics, setMetrics] = useState(null)
   const [members, setMembers] = useState([])
-  const [messages, setMessages] = useState([])
   const [health, setHealth] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -62,24 +61,20 @@ export default function AdminDashboard() {
     }
     try {
       if (isAppwriteAuthEnabled()) {
-        const { members: recentMembers, messages: recentMessages, counts } = await appwriteData('admin.dashboard')
+        const { members: recentMembers, counts } = await appwriteData('admin.dashboard')
         setMembers(recentMembers || [])
-        setMessages(recentMessages || [])
         setMetrics(counts || null)
       } else {
-        const [memberCount, messageCount, pendingIds, openReports, recentMembers, recentMessages] = await Promise.all([
+        const [memberCount, messageCount, pendingIds, openReports, recentMembers] = await Promise.all([
           countOf('members'),
           countOf('messages'),
           countOf('identity_verifications', (q) => q.eq('status', 'pending')),
           countOf('content_reports', (q) => q.eq('status', 'open')),
           supabase.from('members').select('id, member_id, full_name, created_at').order('created_at', { ascending: false }).limit(6),
-          supabase.from('messages').select('id, chat_id, type, content, created_at').order('created_at', { ascending: false }).limit(6),
         ])
         if (recentMembers.error) throw recentMembers.error
-        if (recentMessages.error) throw recentMessages.error
         setMetrics({ members: memberCount, messages: messageCount, pendingVerifications: pendingIds, openReports })
         setMembers(recentMembers.data || [])
-        setMessages(recentMessages.data || [])
       }
     } catch (loadError) {
       setError(loadError?.message || 'Failed to load the dashboard.')
@@ -167,50 +162,27 @@ export default function AdminDashboard() {
         })}
       </AdminCard>
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-        <AdminCard title="Latest members" description="Newest registrations.">
-          {loading ? (
-            <p className="text-sm text-muted-foreground">Loading…</p>
-          ) : members.length === 0 ? (
-            <AdminEmptyState>No members yet.</AdminEmptyState>
-          ) : (
-            <ul className="divide-y divide-border">
-              {members.map((member) => (
-                <li key={member.$id || member.id} className="flex items-center justify-between gap-3 py-2.5">
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-semibold text-foreground">{member.full_name || member.member_id || 'Member'}</p>
-                    <p className="truncate text-xs text-muted-foreground">#{member.member_id || '—'}</p>
-                  </div>
-                  <span className="shrink-0 text-xs text-muted-foreground" title={formatDateTime(member.created_at || member.$createdAt)}>
-                    {formatRelative(member.created_at || member.$createdAt)}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </AdminCard>
-
-        <AdminCard title="Recent activity" description="Latest chat messages across the platform.">
-          {loading ? (
-            <p className="text-sm text-muted-foreground">Loading…</p>
-          ) : messages.length === 0 ? (
-            <AdminEmptyState>No activity yet.</AdminEmptyState>
-          ) : (
-            <ul className="divide-y divide-border">
-              {messages.map((message) => (
-                <li key={message.$id || message.id} className="flex items-start justify-between gap-3 py-2.5">
-                  <p className="min-w-0 truncate text-sm text-foreground">
-                    {message.type === 'text' ? message.content : `(${message.type || 'media'}) ${message.content || ''}`}
-                  </p>
-                  <span className="shrink-0 text-xs text-muted-foreground" title={formatDateTime(message.created_at || message.$createdAt)}>
-                    {formatRelative(message.created_at || message.$createdAt)}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </AdminCard>
-      </div>
+      <AdminCard title="Latest members" description="Newest registrations.">
+        {loading ? (
+          <p className="text-sm text-muted-foreground">Loading…</p>
+        ) : members.length === 0 ? (
+          <AdminEmptyState>No members yet.</AdminEmptyState>
+        ) : (
+          <ul className="divide-y divide-border">
+            {members.map((member) => (
+              <li key={member.$id || member.id} className="flex items-center justify-between gap-3 py-2.5">
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-semibold text-foreground">{member.full_name || member.member_id || 'Member'}</p>
+                  <p className="truncate text-xs text-muted-foreground">#{member.member_id || '—'}</p>
+                </div>
+                <span className="shrink-0 text-xs text-muted-foreground" title={formatDateTime(member.created_at || member.$createdAt)}>
+                  {formatRelative(member.created_at || member.$createdAt)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </AdminCard>
     </div>
   )
 }

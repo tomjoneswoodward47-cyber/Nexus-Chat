@@ -1,14 +1,17 @@
 import { Link, useNavigate } from 'react-router-dom'
 import { useEffect, useState } from 'react'
 import { useAuth } from '../lib/authContextState'
+import { useTheme } from '../lib/themeContextState'
+import { IconButton } from './ui/Widgets'
 import Avatar from './chat/Avatar'
 
 function randomChoice(arr) {
   return arr[Math.floor(Math.random() * arr.length)]
 }
 
-export default function Header({ showSignIn = true, children }) {
+export default function Header({ showSignIn = true, showThemeToggle = false, children }) {
   const { user, logout } = useAuth()
+  const { isDark, toggleTheme } = useTheme()
   const navigate = useNavigate()
   const [logoStyle, setLogoStyle] = useState('brand-float')
   const [logoFailed, setLogoFailed] = useState(false)
@@ -52,6 +55,22 @@ export default function Header({ showSignIn = true, children }) {
       {children}
 
       <div className="flex shrink-0 flex-nowrap items-center justify-end gap-2 sm:gap-3">
+        {showThemeToggle && (
+          <IconButton
+            name={isDark ? 'theme-light' : 'theme-dark'}
+            label={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
+            size="md"
+            tone="bare"
+            onClick={toggleTheme}
+            aria-pressed={isDark}
+            data-theme-toggle={isDark ? 'dark' : 'light'}
+            className={`h-10 w-10 rounded-full border transition ${
+              isDark
+                ? 'border-primary/40 bg-primary/15 text-primary'
+                : 'border-border bg-muted text-foreground hover:bg-muted/80'
+            }`}
+          />
+        )}
         {user ? (
           <div className="relative">
             <button

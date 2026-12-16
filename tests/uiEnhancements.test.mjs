@@ -267,12 +267,35 @@ function contrastRatio(a, b) {
   return (hi + 0.05) / (lo + 0.05)
 }
 
-// The app is permanently light: src/index.css declares a single `:root` token
-// sheet and no `.dark` override, so the whole sheet *is* the light theme.
+// Pull the body of a declaration block, tolerating nested braces, so the
+// light (`:root`) and dark (`.dark`) token sheets can be asserted separately.
+function cssBlock(css, selector) {
+  const start = css.indexOf(selector)
+  assert.notEqual(start, -1, `expected to find ${selector} in index.css`)
+  const open = css.indexOf('{', start)
+  let depth = 0
+  let end = -1
+  for (let index = open; index < css.length; index += 1) {
+    if (css[index] === '{') depth += 1
+    else if (css[index] === '}') {
+      depth -= 1
+      if (depth === 0) {
+        end = index
+        break
+      }
+    }
+  }
+  assert.notEqual(end, -1, `unbalanced declaration block for ${selector}`)
+  return css.slice(open + 1, end)
+}
+
+// The design system ships a bright default (`:root`) and an opt-in dark
+// counterpart (`.dark`) that only the member app (/app) applies to <html>.
 function themeBlocks() {
   const css = read('src/index.css')
-  assert.doesNotMatch(css, /\n\s*\.dark\s*\{/, 'the dark theme block must be gone')
-  return { light: css, css }
+  const light = cssBlock(css, ':root {')
+  const dark = cssBlock(css, '.dark {')
+  return { light, dark, css }
 }
 
 function token(block, name) {
@@ -323,20 +346,95 @@ test('every per-block card tint keeps its card text above the AA floor', () => {
   }
 })
 
-test('the app is permanently light: no theme toggle or dark mode remains', () => {
-  const css = read('src/index.css')
-  assert.doesNotMatch(css, /\.dark\b/, 'index.css must not declare a dark theme')
-  assert.doesNotMatch(css, /color-scheme:\s*dark/)
+test('the dark sheet keeps body, muted and brand text above the AA floor', () => {
+  const { dark } = themeBlocks()
 
-  // No source file toggles a `dark` class, reads a stored theme, or renders a
-  // theme toggle glyph.
-  for (const file of ['src/components/Header.jsx', 'src/layouts/AdminLayout.jsx', 'src/components/chat/EmojiPicker.jsx']) {
-    assert.doesNotMatch(read(file), /toggleTheme|theme-light|theme-dark|nexus-theme/, `${file} still carries theme-toggle wiring`)
+  for (const surface of ['background', 'card']) {
+    const background = toRgb(token(dark, surface))
+    for (const name of ['foreground', 'muted-foreground', 'font-color-muted', 'primary-text', 'destructive-text']) {
+      const ratio = contrastRatio(toRgb(token(dark, name)), background)
+      assert.ok(
+        ratio >= 4.5,
+        `--${name} is ${ratio.toFixed(2)}:1 on --${surface} in dark mode, below the 4.5:1 AA floor`,
+      )
+    }
   }
-  assert.ok(!fs.existsSync(path.join(root, 'src/hooks/useTheme.js')), 'the theme hook must be removed')
 
-  // Tailwind must not generate any `dark:` variant at all.
-  assert.doesNotMatch(read('tailwind.config.js'), /darkMode/, 'dark-mode variant must be disabled')
+  // Brand foregrounds that sit on the saturated surfaces as white text.
+  for (const surface of ['primary', 'accent', 'destructive']) {
+    const ratio = contrastRatio(toRgb(token(dark, `${surface}-foreground`)), toRgb(token(dark, surface)))
+    assert.ok(
+      ratio >= 4.5,
+      `--${surface}-foreground is ${ratio.toFixed(2)}:1 on --${surface} in dark mode, below the 4.5:1 AA floor`,
+    )
+  }
+})
+
+test('every dark card tint keeps its card text above the AA floor', () => {
+  const { dark } = themeBlocks()
+  const texts = [
+    ['foreground', toRgb(token(dark, 'foreground'))],
+    ['muted-foreground', toRgb(token(dark, 'muted-foreground'))],
+  ]
+  // The same seven-tint cycle drives the dark card surfaces, so each one must
+  // still carry both text tokens at WCAG AA after the theme flips.
+  for (const tint of ['orange', 'yellow', 'red', 'blue', 'green', 'violet', 'purple']) {
+    const surface = toRgb(token(dark, `tint-${tint}`))
+    for (const [label, text] of texts) {
+      const ratio = contrastRatio(text, surface)
+      assert.ok(
+        ratio >= 4.5,
+        `dark --tint-${tint} is ${ratio.toFixed(2)}:1 against --${label}, below the 4.5:1 AA floor`,
+      )
+    }
+  }
+})
+
+test('dark mode is opt-in and scoped to the member app shell', () => {
+  const css = read('src/index.css')
+  // The token sheet declares a dark counterpart with its own colour scheme...
+  assert.match(css, /\.dark\s*\{/, 'the dark token sheet is missing')
+  assert.match(css, /color-scheme:\s*dark/)
+
+  // ...but <html> only carries the class while the /app shell is mounted, so
+  // the admin workspace, auth screens and public pages stay bright.
+  const chatLayout = read('src/layouts/ChatLayout.jsx')
+  assert.match(chatLayout, /classList\.toggle\('dark'/, 'the /app shell must scope the dark class')
+  assert.match(chatLayout, /showThemeToggle/, 'the /app header must render the toggle')
+  assert.doesNotMatch(read('src/layouts/AdminLayout.jsx'), /toggleTheme|\.dark\b/, 'the admin shell stays light')
+
+  // The toggle lives in the shared Header and flips the stored preference.
+  const header = read('src/components/Header.jsx')
+  assert.match(header, /useTheme/)
+  assert.match(header, /toggleTheme/)
+  assert.match(header, /theme-light/)
+  assert.match(header, /theme-dark/)
+  assert.match(header, /aria-pressed/)
+
+  // Tailwind must generate the class-driven dark variant.
+  assert.match(read('tailwind.config.js'), /darkMode:\s*\[\s*'class'\s*\]/, 'dark mode must be class-driven')
+
+  // The old hook stays gone; the provider modules own the state instead.
+  assert.ok(!fs.existsSync(path.join(root, 'src/hooks/useTheme.js')), 'the removed hook must not return')
+  assert.ok(fs.existsSync(path.join(root, 'src/lib/themeContextState.jsx')), 'the theme state module is missing')
+  assert.ok(fs.existsSync(path.join(root, 'src/lib/ThemeContext.jsx')), 'the theme provider is missing')
+})
+
+test('the theme preference persists across reloads and tabs without a flash', () => {
+  const state = read('src/lib/themeContextState.jsx')
+  assert.match(state, /nexus-theme/, 'the storage key must be stable')
+  assert.match(state, /localStorage/)
+
+  const provider = read('src/lib/ThemeContext.jsx')
+  assert.match(provider, /writeStoredTheme/, 'a change must be persisted')
+  assert.match(provider, /addEventListener\('storage'/, 'the preference must sync across tabs')
+
+  // Reload in dark mode must not flash light: the class is applied by an inline
+  // bootstrap before React mounts.
+  const html = read('index.html')
+  assert.match(html, /localStorage\.getItem\('nexus-theme'\)/)
+  assert.match(html, /classList\.add\('dark'\)/)
+  assert.match(html, /colorScheme = 'dark'/)
 })
 
 test('brand text keeps its own token while surfaces keep the brand colour', () => {

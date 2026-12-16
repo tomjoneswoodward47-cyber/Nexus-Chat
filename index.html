@@ -71,6 +71,22 @@
       .app-splash__spinner { animation: none; }
     }
   </style>
+  <!-- Theme bootstrap: put the stored preference on <html> before first paint so
+       reloading the member app (/app) in dark mode never flashes the light
+       theme. The provider in src/lib/ThemeContext.jsx owns the class afterwards,
+       and only the member app (/app) opts out of the bright default. -->
+  <script>
+    (function () {
+      try {
+        if (localStorage.getItem('nexus-theme') === 'dark' && location.pathname.indexOf('/app') === 0) {
+          document.documentElement.classList.add('dark');
+          document.documentElement.style.colorScheme = 'dark';
+        }
+      } catch (error) {
+        /* Private mode / storage disabled: fall back to the light default. */
+      }
+    })();
+  </script>
 </head>
 <body class="h-full">
   <noscript>Nexus Chat requires JavaScript to run.</noscript>

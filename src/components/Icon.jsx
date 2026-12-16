@@ -23,6 +23,8 @@ import {
   Rocket,
   Rss,
   ShieldCheck,
+  Sun,
+  Moon,
   Users,
   Wrench,
   X,
@@ -64,6 +66,10 @@ export const ICONS = {
   // Chrome and actions.
   'sign-out': ArrowRightOnRectangleIcon,
   logout: LogOut,
+  // Theme toggle. Each name is the theme the control switches *to*, so the
+  // glyph always previews the outcome of pressing it.
+  'theme-light': Sun,
+  'theme-dark': Moon,
   close: X,
   menu: Menu,
   more: MoreHorizontal,

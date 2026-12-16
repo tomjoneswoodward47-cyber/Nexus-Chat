@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../lib/authContextState'
 import { appwriteData, isAppwriteAuthEnabled } from '../lib/appwrite'
@@ -149,10 +150,17 @@ export default function AdminMemberManager() {
           return (
             <div key={m.id} className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-muted/40 p-4">
               <div className="min-w-0">
-                <p className="font-semibold">{m.full_name || m.member_id} {isAdmin && <span className="ml-1 rounded-full bg-primary/15 px-2 py-0.5 text-xs text-primary">Admin</span>} {isPremium && <span className="ml-1 rounded-full bg-badge-blue/15 px-2 py-0.5 text-xs text-badge-blue">Premium</span>}</p>
+                <p className="flex flex-wrap items-center gap-1 font-semibold">
+                  <Link to={`/admin/users/${m.id}/conversations`} className="truncate hover:underline focus-visible:underline">
+                    {m.full_name || m.member_id}
+                  </Link>
+                  {isAdmin && <span className="rounded-full bg-primary/15 px-2 py-0.5 text-xs text-primary">Admin</span>}
+                  {isPremium && <span className="rounded-full bg-badge-blue/15 px-2 py-0.5 text-xs text-badge-blue">Premium</span>}
+                </p>
                 <p className="truncate text-sm text-muted-foreground">{m.email} · #{m.member_id} · {m.email_verified ? 'email confirmed' : 'email not confirmed'}</p>
               </div>
               <div className="flex flex-wrap gap-2">
+                <Link to={`/admin/users/${m.id}/conversations`} className="rounded-xl border border-border px-3 py-1.5 text-sm hover:bg-muted">Conversations</Link>
                 <button className="rounded-xl border border-border px-3 py-1.5 text-sm" onClick={() => setEditing({ id: m.id, first_name: m.first_name || '', last_name: m.last_name || '', bio: m.bio || '' })}>Edit</button>
                 <button disabled={busy} className="rounded-xl border border-border px-3 py-1.5 text-sm disabled:opacity-50"
                   onClick={() => { if (window.confirm(isPremium ? 'Remove Premium Member status and the blue badge?' : 'Grant Premium Member status and the blue badge?')) run(() => setPremiumStatus(m.id, !isPremium), isPremium ? 'Premium Member status removed.' : 'Premium Member status granted.') }}>

@@ -494,17 +494,11 @@ export async function executeUserDataOperation(client, identity, body, admin, ac
     }
     case 'admin.dashboard': {
       await requireAdmin(client, supabaseUserId)
-      const [{ rows: members }, { rows: messages }] = await Promise.all([
-        client.query(
-          `select id, member_id, full_name, created_at from public.members
-            order by created_at desc limit 20`,
-        ),
-        client.query(
-          `select id, chat_id, type, content, created_at from public.messages
-            order by created_at desc limit 20`,
-        ),
-      ])
-      return { members, messages }
+      const { rows: members } = await client.query(
+        `select id, member_id, full_name, created_at from public.members
+          order by created_at desc limit 20`,
+      )
+      return { members }
     }
     case 'admin.members.list': {
       await requireAdmin(client, supabaseUserId)
@@ -523,6 +517,37 @@ export async function executeUserDataOperation(client, identity, body, admin, ac
         client.query(`select user_id from public.premium_members`),
       ])
       return { members, admins, premium }
+    }
+    case 'admin.conversations.list': {
+      await requireAdmin(client, supabaseUserId)
+      const memberId = requiredString(body.userId, 'Member ID', 64)
+      if (!validUuid(memberId)) throw new GatewayError('Member ID is invalid.')
+      const [{ rows: members }, { rows: conversations }] = await Promise.all([
+        client.query(
+          `select id, member_id, coalesce(nullif(full_name, ''), member_id) as full_name, email, created_at
+             from public.members where id = $1`,
+          [memberId],
+        ),
+        client.query(
+          `select chat_id, title, chat_type, created_at, recipient_ids, recipient_names,
+                  message_count, last_message_at, last_preview
+             from public.admin_member_conversations($1)`,
+          [memberId],
+        ),
+      ])
+      if (!members[0]) throw new GatewayError('The member could not be found.', 404)
+      return { member: members[0], conversations }
+    }
+    case 'admin.chat.messages': {
+      await requireAdmin(client, supabaseUserId)
+      const chatId = requiredString(body.chatId, 'Chat ID', 64)
+      if (!validUuid(chatId)) throw new GatewayError('Chat ID is invalid.')
+      const { rows: messages } = await client.query(
+        `select message_id, sender_id, sender_member_id, sender_name, message_type, content, created_at
+           from public.admin_chat_messages($1)`,
+        [chatId],
+      )
+      return { messages }
     }
     case 'admin.member.update': {
       const memberId = requiredString(body.memberId, 'Member ID', 64)

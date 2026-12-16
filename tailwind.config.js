@@ -1,8 +1,12 @@
 import tailwindcssAnimate from 'tailwindcss-animate'
 
 const config = {
-  // The app is permanently light — there is no dark theme and no theme toggle,
-  // so no dark-mode variant is generated.
+  // Dark mode is opt-in and class-driven: the `dark` class is put on <html>
+  // while a member-app (/app) surface is mounted, so the bright theme stays the
+  // default everywhere else (admin workspace, auth and legal pages). Appending
+  // the class by hand keeps the user's choice authoritative instead of letting
+  // the OS preference flip the app under them.
+  darkMode: ['class'],
   // Every source file has to be scanned. Tailwind tree-shakes the custom
   // classes declared in `@layer components` (src/index.css) against these
   // globs, so a directory missing here silently deletes real CSS in

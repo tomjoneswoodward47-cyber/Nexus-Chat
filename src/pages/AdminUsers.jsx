@@ -10,7 +10,7 @@ export default function AdminUsers() {
     <div className="space-y-8">
       <AdminPageHeader
         title="Active users"
-        description="Search every registered member, edit their profile, grant or revoke administrator access, and award the Premium Member badge. Every change is written to the admin audit log."
+        description="Search every registered member, edit their profile, grant or revoke administrator access, and award the Premium Member badge. Select a member to review the conversations they started. Every change is written to the admin audit log."
       />
       <AdminMemberManager />
     </div>

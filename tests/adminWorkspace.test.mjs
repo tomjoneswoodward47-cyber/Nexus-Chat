@@ -41,6 +41,39 @@ test('the admin navigation owns its own complete route list', () => {
   }
 })
 
+// ---- Conversations per member (requirement 2) ------------------------------
+
+test('the dashboard no longer renders or fetches the Recent activity feed', () => {
+  const dashboard = fs.readFileSync(path.join(root, 'src/pages/AdminDashboard.jsx'), 'utf8')
+  assert.doesNotMatch(dashboard, /Recent activity/, 'the Recent activity card must be gone')
+  assert.doesNotMatch(dashboard, /from\('messages'\)/, 'the dashboard must not query messages')
+
+  const gateway = fs.readFileSync(path.join(root, 'server/appwriteGateway.js'), 'utf8')
+  const dashboardCase = gateway.slice(
+    gateway.indexOf("case 'admin.dashboard'"),
+    gateway.indexOf("case 'admin.members.list'"),
+  )
+  assert.ok(dashboardCase.length > 0, 'the admin.dashboard case must still exist')
+  assert.match(dashboardCase, /public\.members/, 'admin.dashboard still serves the newest members')
+  assert.doesNotMatch(dashboardCase, /public\.messages/, 'admin.dashboard must not read messages')
+})
+
+test('the per-member conversation view is reachable from the user list and admin-only', () => {
+  const page = fs.readFileSync(path.join(root, 'src/pages/AdminUserConversations.jsx'), 'utf8')
+  for (const text of ['admin_member_conversations', 'admin_chat_messages', 'recipient_ids', 'Show conversation']) {
+    assert.match(page, new RegExp(text), `the conversation view must include ${text}`)
+  }
+
+  // The entry point lives in the user management list.
+  const manager = fs.readFileSync(path.join(root, 'src/components/AdminMemberManager.jsx'), 'utf8')
+  assert.match(manager, /\/admin\/users\/\$\{m\.id\}\/conversations/, 'a member row must link to its conversations')
+
+  // The route is mounted inside the guarded admin subtree, so AdminGuard owns
+  // the access control for the page itself.
+  const app = fs.readFileSync(path.join(root, 'src/App.jsx'), 'utf8')
+  assert.match(app, /path="users\/:userId\/conversations"/)
+})
+
 test('the dedicated admin layout is not the member shell', () => {
   const layout = fs.readFileSync(path.join(root, 'src/layouts/AdminLayout.jsx'), 'utf8')
   assert.match(layout, /<Outlet \/>/)

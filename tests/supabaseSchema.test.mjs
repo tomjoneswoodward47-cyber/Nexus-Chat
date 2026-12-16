@@ -118,6 +118,41 @@ test('attachment sizes are persisted so the list can render a compact preview', 
   assert.match(schema, /file_size bigint/i)
 })
 
+test('admin conversation helpers stay admin-guarded in the schema and every database', () => {
+  const schema = fs.readFileSync(path.join(root, 'docs', 'supabase-schema.sql'), 'utf8')
+  const migration = fs.readFileSync(
+    path.join(root, 'supabase', 'migrations', '20261217090000_admin_member_conversations.sql'),
+    'utf8',
+  )
+
+  for (const sql of [schema, migration]) {
+    const normalized = sql.replace(/\s+/g, ' ')
+    for (const fn of ['private.admin_member_conversations', 'private.admin_chat_messages']) {
+      assert.ok(normalized.includes(`function ${fn}(`), `${fn} must be defined`)
+    }
+    // Every helper refuses a non-admin caller before it reads another member's data.
+    assert.match(
+      normalized,
+      /if not public\.has_role\(auth\.uid\(\), 'admin'\) then raise exception 'Admins only'; end if;/,
+    )
+    assert.match(
+      normalized,
+      /revoke all on function public\.admin_member_conversations\(uuid\), public\.admin_chat_messages\(uuid\) from public, anon;/,
+    )
+  }
+
+  // The wrappers are the only entries the browser can reach, and they are granted
+  // to authenticated only (never anon).
+  assert.match(schema, /create or replace function public\.admin_member_conversations\(_user_id uuid\)/)
+  assert.match(schema, /create or replace function public\.admin_chat_messages\(_chat_id uuid\)/)
+  assert.match(
+    schema.replace(/\s+/g, ' '),
+    /grant execute on function public\.admin_member_conversations\(uuid\), public\.admin_chat_messages\(uuid\) to authenticated;/,
+  )
+  // Owned-chat lookups are indexed so the admin list stays fast on large data.
+  assert.match(schema, /create index if not exists idx_chats_owner_created on public\.chats\(owner_id, created_at desc\)/)
+})
+
 test('schema dry-run rejects non-PostgreSQL URLs', () => {
   assert.throws(
     () => inspectSupabaseSchema({ databaseUrl: 'https://example.invalid/database', root }),

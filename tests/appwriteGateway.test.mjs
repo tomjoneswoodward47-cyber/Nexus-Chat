@@ -266,6 +266,8 @@ test('Appwrite provider blocks every privileged admin action until provider MFA 
     'admin.role.set',
     'admin.premium.set',
     'admin.diagnostics',
+    'admin.conversations.list',
+    'admin.chat.messages',
     'verification.admin.queue',
     'verification.admin.review',
     'verification.admin.notify',

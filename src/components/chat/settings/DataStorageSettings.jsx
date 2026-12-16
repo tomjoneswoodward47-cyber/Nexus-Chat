@@ -111,7 +111,7 @@ export default function DataStorageSettings() {
       </div>
 
       {breakdown.length > 0 && (
-        <div className="rounded-2xl border border-border bg-card overflow-hidden">
+        <div className="nx-card rounded-2xl border border-border bg-card overflow-hidden">
           <p className="px-4 pt-4 pb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">Usage by type</p>
           {breakdown.map(([type, bytes]) => {
             const meta = TYPE_META[type] || TYPE_META.file
@@ -127,7 +127,7 @@ export default function DataStorageSettings() {
         </div>
       )}
 
-      <div className="rounded-2xl border border-border bg-card overflow-hidden">
+      <div className="nx-card rounded-2xl border border-border bg-card overflow-hidden">
         <div className="flex items-center gap-3 px-4 pt-4 pb-2">
           <p className="flex-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
             Files ({files.length})

@@ -51,7 +51,7 @@ function Row({ item }) {
 function Panel({ title, where, result }) {
   const missing = (result?.checks || []).filter((c) => !c.configured)
   return (
-    <section className="rounded-2xl border border-border bg-card p-5">
+    <section className="nx-card rounded-2xl border border-border bg-card p-5">
       <h2 className="font-semibold text-foreground">{title}</h2>
       <p className="text-sm text-muted-foreground mb-3">{where}</p>
       {result?.error && <p className="text-sm text-destructive mb-2">{result.error}</p>}

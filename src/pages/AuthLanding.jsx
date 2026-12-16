@@ -62,7 +62,7 @@ export default function AuthLanding() {
               {features.map((feature) => {
                 const Icon = feature.icon
                 return (
-                  <div key={feature.title} className="float-card rounded-2xl border border-border bg-card p-4 shadow-sm backdrop-blur">
+                  <div key={feature.title} className="nx-card float-card rounded-2xl border border-border bg-card p-4 shadow-sm backdrop-blur">
                     <Icon className="mb-3 h-6 w-6 text-primary" />
                     <h3 className="font-semibold">{feature.title}</h3>
                     <p className="mt-1 text-sm text-muted-foreground">{feature.description}</p>
@@ -72,7 +72,7 @@ export default function AuthLanding() {
             </div>
           </section>
 
-          <section className="rounded-[28px] border border-border bg-card p-6 shadow-2xl backdrop-blur-xl sm:p-7 lg:p-8">
+          <section className="nx-card rounded-[28px] border border-border bg-card p-6 shadow-2xl backdrop-blur-xl sm:p-7 lg:p-8">
             <div className="rounded-2xl border border-primary/20 bg-primary/10 p-4">
               <p className="text-sm font-medium text-primary">Free to use</p>
               <h3 className="mt-2 text-xl font-semibold">Get Nexus for Android, PC, tablets, Mac and iPhone</h3>

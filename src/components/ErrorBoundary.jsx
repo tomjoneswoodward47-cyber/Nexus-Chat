@@ -42,7 +42,7 @@ export default class ErrorBoundary extends Component {
 
     return (
       <div role="alert" className="flex-1 min-h-0 overflow-y-auto chat-page-x flex items-center justify-center py-8">
-        <div className="w-full max-w-sm space-y-3 rounded-xl border border-border bg-card p-6 text-center chat-enter">
+        <div className="nx-card w-full max-w-sm space-y-3 rounded-xl border border-border bg-card p-6 text-center chat-enter">
           <p className="text-sm font-semibold text-foreground">This screen hit a problem</p>
           <p className="break-words text-xs text-muted-foreground">
             {error?.message || 'An unexpected error occurred.'}

@@ -43,7 +43,7 @@ export default function WorkflowCliHandoff() {
   return (
     <main className="relative min-h-screen bg-background/70 px-4 py-10 text-foreground">
       <AmbientBackground seed={71} />
-      <section className="mx-auto max-w-xl rounded-2xl border border-border bg-card p-6 shadow-sm">
+      <section className="nx-card mx-auto max-w-xl rounded-2xl border border-border bg-card p-6 shadow-sm">
         <Link to="/app/settings" className="text-sm text-primary hover:underline">Back to settings</Link>
         <h1 className="mt-5 text-2xl font-semibold">Authorize the credential CLI</h1>
         <p className="mt-3 text-sm text-muted-foreground">

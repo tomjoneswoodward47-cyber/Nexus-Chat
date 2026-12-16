@@ -209,7 +209,7 @@ export default function VerifyEmail() {
           )}
         </div>
       ) : (
-        <div className="mx-auto w-full max-w-md rounded-2xl border border-border bg-card p-6 text-center text-card-foreground shadow-sm">
+        <div className="nx-card mx-auto w-full max-w-md rounded-2xl border border-border bg-card p-6 text-center text-card-foreground shadow-sm">
           <p className="text-sm text-muted-foreground">Your verification email is not available in this browser session.</p>
           <Link to="/register" className="mt-4 inline-block font-medium text-primary hover:underline">
             Return to registration

@@ -193,7 +193,7 @@ export default function DownloadPage() {
           </p>
         </section>
 
-        <section className="mt-8 rounded-[28px] border border-border bg-card p-6 shadow-xl backdrop-blur sm:p-7">
+        <section className="nx-card mt-8 rounded-[28px] border border-border bg-card p-6 shadow-xl backdrop-blur sm:p-7">
           <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-center gap-4">
               <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-primary/10">
@@ -272,7 +272,7 @@ export default function DownloadPage() {
               return (
                 <div
                   key={card.key}
-                  className="float-card flex flex-col rounded-2xl border border-border bg-card p-5 shadow-sm"
+                  className="nx-card float-card flex flex-col rounded-2xl border border-border bg-card p-5 shadow-sm"
                 >
                   <div className="flex items-center gap-3">
                     <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary/10">

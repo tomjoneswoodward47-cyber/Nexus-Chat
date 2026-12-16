@@ -107,7 +107,7 @@ export default function AdminMemberManager() {
   }, [members, admins, premium, roleFilter])
 
   return (
-    <section className="mt-8 rounded-[24px] border border-border bg-card p-6 text-card-foreground shadow-sm">
+    <section className="nx-card mt-8 rounded-[24px] border border-border bg-card p-6 text-card-foreground shadow-sm">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h2 className="text-xl font-semibold">Manage members</h2>

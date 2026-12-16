@@ -984,7 +984,7 @@ export default function FeedsPage() {
             const myReaction = feed.reactedBy?.[String(user?.id)]
             const hidden = feed.status !== 'active'
             return (
-              <article key={feed.id} id={`post-${feed.id}`} data-testid="feed-post" className={`rounded-xl border bg-card shadow-sm ${hidden ? 'opacity-80' : 'border-border'}`}>
+              <article key={feed.id} id={`post-${feed.id}`} data-testid="feed-post" className={`nx-card rounded-xl border bg-card shadow-sm ${hidden ? 'opacity-80' : 'border-border'}`}>
                 <div className="flex items-center justify-between p-4">
                   <div className="flex items-center gap-3">
                     <Avatar src={feed.userAvatar} alt={feed.userName} size="md" />

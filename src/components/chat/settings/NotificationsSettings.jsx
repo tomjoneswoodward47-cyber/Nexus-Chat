@@ -150,7 +150,7 @@ export default function NotificationsSettings() {
   return (
     <div className="space-y-8">
       {supportsSmsSettings && (
-        <section className="rounded-2xl border border-border bg-card p-5" aria-labelledby="sms-notifications-title">
+        <section className="nx-card rounded-2xl border border-border bg-card p-5" aria-labelledby="sms-notifications-title">
           <div className="flex items-start gap-3">
             <MessageSquareText className="mt-0.5 h-5 w-5 text-primary" />
             <div className="min-w-0 flex-1">

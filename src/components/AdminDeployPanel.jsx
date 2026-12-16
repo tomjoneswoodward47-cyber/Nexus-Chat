@@ -129,7 +129,7 @@ export default function AdminDeployPanel() {
   const progress = STATE_PROGRESS[stateOf(deployment)] || 0
 
   return (
-    <section className="mt-8 rounded-[24px] border border-border bg-card p-6 shadow-sm" aria-labelledby="admin-deploy-heading">
+    <section className="nx-card mt-8 rounded-[24px] border border-border bg-card p-6 shadow-sm" aria-labelledby="admin-deploy-heading">
       <h2 id="admin-deploy-heading" className="text-xl font-semibold">Production deployment</h2>
       <p className="mt-2 max-w-2xl text-sm text-muted-foreground">
         Starts a production deployment of the main branch through the Vercel API — the same path a push to main takes —

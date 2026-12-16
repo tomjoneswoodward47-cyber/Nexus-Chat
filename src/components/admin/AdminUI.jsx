@@ -34,7 +34,7 @@ export function AdminPageHeader({ eyebrow = 'Admin workspace', title, descriptio
 
 export function AdminCard({ title, description, actions, children, className = '', bodyClassName = '' }) {
   return (
-    <section className={`rounded-2xl border border-border bg-card text-card-foreground shadow-sm ${className}`}>
+    <section className={`nx-card rounded-2xl border border-border bg-card text-card-foreground shadow-sm ${className}`}>
       {(title || actions) && (
         <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border px-5 py-4">
           <div className="min-w-0">
@@ -59,7 +59,7 @@ const STAT_TONES = {
 
 export function AdminStatCard({ label, value, hint, icon: Icon, tone = 'neutral' }) {
   return (
-    <div className="rounded-2xl border border-border bg-card p-4 shadow-sm">
+    <div className="nx-card rounded-2xl border border-border bg-card p-4 shadow-sm">
       <div className="flex items-center justify-between gap-3">
         <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">{label}</p>
         {Icon && <Icon className={`h-5 w-5 ${STAT_TONES[tone] || STAT_TONES.neutral}`} aria-hidden="true" />}

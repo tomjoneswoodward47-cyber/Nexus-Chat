@@ -114,7 +114,7 @@ export default function AccountSettings() {
   return (
     <div className="space-y-6">
       {canExport && (
-        <div className="rounded-2xl border border-border bg-card p-5">
+        <div className="nx-card rounded-2xl border border-border bg-card p-5">
           <div className="flex items-start gap-3">
             <div className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
               <Download className="w-5 h-5" />
@@ -140,7 +140,7 @@ export default function AccountSettings() {
       )}
 
       {canManageBlocks && (
-        <div className="rounded-2xl border border-border bg-card p-5">
+        <div className="nx-card rounded-2xl border border-border bg-card p-5">
           <div className="flex items-start gap-3">
             <div className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl bg-muted text-muted-foreground">
               <UserX className="w-5 h-5" />

@@ -90,7 +90,7 @@ function SettingsMenu() {
         <ChevronRight className="w-5 h-5 text-muted-foreground flex-shrink-0" />
       </button>
 
-      <div className="rounded-2xl border border-border bg-card overflow-hidden">
+      <div className="nx-card rounded-2xl border border-border bg-card overflow-hidden">
         {sections.map((section) => (
           <button
             key={section.id}
@@ -116,7 +116,7 @@ function SettingsMenu() {
         ))}
       </div>
 
-      <div className="mt-6 rounded-2xl border border-border bg-card overflow-hidden">
+      <div className="nx-card mt-6 rounded-2xl border border-border bg-card overflow-hidden">
         {[
           { id: 'privacy', label: 'Privacy policy' },
           { id: 'terms', label: 'Terms of service' },

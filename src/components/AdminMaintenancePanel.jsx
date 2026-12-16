@@ -68,7 +68,7 @@ export default function AdminMaintenancePanel() {
   }
 
   return (
-    <section className="mt-8 rounded-[24px] border border-border bg-card p-6 shadow-sm">
+    <section className="nx-card mt-8 rounded-[24px] border border-border bg-card p-6 shadow-sm">
       <h2 className="text-xl font-semibold">Database maintenance</h2>
       <p className="mt-2 max-w-2xl text-sm text-muted-foreground">
         Runs the RLS policy refresh script. It validates the expected schemas, then drops and recreates every Row Level

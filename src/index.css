@@ -67,6 +67,19 @@
     --bright-violet: 270 91% 55%;
     --bright-purple: 292 84% 55%;
 
+    /* Per-block card surfaces: light, saturated washes of the same bright
+       ramp. Card blocks cycle through these so a group of cards reads as a
+       set of distinct colours instead of identical white panels. They are
+       light enough that the dark --foreground (≈13:1) and --muted-foreground
+       (≈6.8:1) text both stay well above the WCAG AA floor. */
+    --tint-orange: 28 100% 90%;
+    --tint-yellow: 48 100% 86%;
+    --tint-red: 0 100% 93%;
+    --tint-blue: 207 100% 92%;
+    --tint-green: 150 70% 89%;
+    --tint-violet: 270 90% 93%;
+    --tint-purple: 292 85% 93%;
+
     /* Chat layout metrics (kept in sync by useViewportInsets) */
     --chat-gap: 8px;
     --vv-height: 100dvh;
@@ -202,6 +215,37 @@
 }
 .nx-fx-lift:active {
   transform: translateY(0) scale(0.98);
+}
+
+/* Per-block card tints. A card block takes a bright surface that cycles with
+   its position among its sibling card blocks, so a row/grid of cards reads as
+   orange → yellow → red → blue → green → violet → purple instead of a set of
+   identical white panels. `:nth-child(An+B of .nx-card)` counts only card
+   siblings, so headings, toolbars and filters interleaved in the same parent
+   never shift the rhythm. A card with no card siblings falls back to the first
+   tint, so no card block is ever left plain white. */
+.nx-card {
+  --nx-card-tint: var(--tint-orange);
+  background-color: hsl(var(--nx-card-tint));
+}
+
+.nx-card:nth-child(7n + 2 of .nx-card) {
+  --nx-card-tint: var(--tint-yellow);
+}
+.nx-card:nth-child(7n + 3 of .nx-card) {
+  --nx-card-tint: var(--tint-red);
+}
+.nx-card:nth-child(7n + 4 of .nx-card) {
+  --nx-card-tint: var(--tint-blue);
+}
+.nx-card:nth-child(7n + 5 of .nx-card) {
+  --nx-card-tint: var(--tint-green);
+}
+.nx-card:nth-child(7n + 6 of .nx-card) {
+  --nx-card-tint: var(--tint-violet);
+}
+.nx-card:nth-child(7n + 7 of .nx-card) {
+  --nx-card-tint: var(--tint-purple);
 }
 
 .brand-spin {

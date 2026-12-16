@@ -236,7 +236,7 @@ export default function VerificationSettings() {
   const tierLabel = record?.tier === 'instant' ? 'instant' : 'manual review'
 
   const SelfieCard = (
-    <div className="rounded-2xl border border-border bg-card p-4 space-y-3">
+    <div className="nx-card rounded-2xl border border-border bg-card p-4 space-y-3">
       <p className="flex items-center gap-2 font-semibold text-foreground"><Camera className="w-4 h-4" /> Take a clear selfie</p>
       <ul className="list-disc space-y-0.5 pl-5 text-xs text-muted-foreground">
         <li>Face a lamp or window so your face is lit from the front, not behind you.</li>
@@ -303,7 +303,7 @@ export default function VerificationSettings() {
           {SelfieCard}
 
           <div>
-            <div className="rounded-2xl border border-border bg-card p-4 space-y-3">
+            <div className="nx-card rounded-2xl border border-border bg-card p-4 space-y-3">
               <p className="font-semibold text-foreground">Identity details</p>
               <div className="grid gap-3 sm:grid-cols-2">
                 <label className="text-sm">
@@ -337,7 +337,7 @@ export default function VerificationSettings() {
             </div>
           </div>
 
-          <div className="rounded-2xl border border-border bg-card p-4 space-y-3">
+          <div className="nx-card rounded-2xl border border-border bg-card p-4 space-y-3">
             <p className="flex items-center gap-2 font-semibold text-foreground"><IdCard className="w-4 h-4" /> Upload your government ID</p>
             <input type="file" accept={ACCEPTED_IMAGE_TYPES} onChange={(e) => setIdDoc(e.target.files?.[0] || null)} className="text-sm" />
             <p className="text-xs text-muted-foreground">A clear photo of the photo page of your passport, national ID or driving licence.</p>

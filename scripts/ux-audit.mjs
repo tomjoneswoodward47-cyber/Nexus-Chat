@@ -5,9 +5,10 @@
  *   1. Header layout  — the Sign in / profile control must stay pinned to the
  *      top-right of a single-row header on every common mobile width, and the
  *      "Nexus Chat" slogan must scale without clipping or colliding.
- *   2. Sync loading   — the shared animated indicator must appear while the chat
- *      page loads, while the contacts list syncs, and while a realtime update
- *      triggers a refetch, then disappear once the sync settles.
+ *   2. Sync loading   — the shared animated indicator must appear while the
+ *      contacts list syncs, then disappear once it settles. Message and
+ *      realtime syncs are tracked but deliberately silent (SILENT_SYNC_KEYS in
+ *      src/lib/syncStatus.js), so the indicator must not surface for them.
  *   3. Read receipts  — an own message moves Sent → Delivered → Read as peer
  *      receipts arrive, an incoming message is acknowledged automatically, and
  *      turning receipts off suppresses both sending and display.
@@ -432,7 +433,7 @@ async function auditHeader(browser, target) {
   return { failures, samples }
 }
 
-/** Sync indicator: chat load, contacts sync, and a realtime-triggered refetch. */
+/** Sync indicator: visible for the contacts sync, silent for message/realtime syncs. */
 async function auditSync(browser, target) {
   const failures = []
   const samples = []
@@ -440,38 +441,32 @@ async function auditSync(browser, target) {
   const { context, page } = await newPage(browser, target, backend, { signedIn: true })
 
   try {
-    // --- chat page content load -------------------------------------------
+    // --- chat page content load (silent) ----------------------------------
+    // Message and realtime syncs are tracked for coordination and timing but
+    // are deliberately silent in the UI (SILENT_SYNC_KEYS in
+    // src/lib/syncStatus.js), so the shared indicator must NOT surface for
+    // them — it only shows for visible syncs such as the contacts list.
     backend.delays.messages = SYNC_DELAY_MS
     await page.goto(`${BASE_URL}/app/chat/${CHAT_ID}`, { waitUntil: 'domcontentloaded' })
     const duringLoad = await page
-      .waitForSelector('[data-sync-pill="true"]', { timeout: 8000 })
+      .waitForSelector('[data-sync-pill="true"]', { timeout: SYNC_DELAY_MS + 600 })
       .then(() => page.evaluate(probeSync))
       .catch(() => null)
-    if (!duringLoad) failures.push({ check: 'sync/chat-load', detail: 'indicator never appeared while the chat loaded' })
-    else {
-      if (!duringLoad.bar) failures.push({ check: 'sync/chat-load', detail: 'progress bar missing' })
-      if (duringLoad.text !== 'Syncing messages…') failures.push({ check: 'sync/chat-load', detail: `label was ${JSON.stringify(duringLoad.text)}` })
-      samples.push({ label: 'chat-load', detail: duringLoad.text })
-    }
+    if (duringLoad) failures.push({ check: 'sync/chat-load', detail: `indicator surfaced during a silent message sync: ${JSON.stringify(duringLoad.text)}` })
+    else samples.push({ label: 'chat-load', detail: 'silent — no indicator (by design)' })
     await page.waitForSelector('textarea[aria-label="Message"]', { timeout: 20000 })
     backend.delays.messages = 0
-    const cleared = await waitFor(async () => !(await page.evaluate(probeSync)).pill, 8000)
-    if (!cleared) failures.push({ check: 'sync/chat-load', detail: 'indicator never cleared after the chat loaded' })
 
-    // --- realtime update triggers a refetch -------------------------------
+    // --- realtime update triggers a silent refetch ------------------------
     backend.delays.messages = SYNC_DELAY_MS
     await page.evaluate(() => window.dispatchEvent(new CustomEvent('nexus-chat:updated')))
     const duringRealtime = await page
-      .waitForSelector('[data-sync-pill="true"]', { timeout: 8000 })
+      .waitForSelector('[data-sync-pill="true"]', { timeout: SYNC_DELAY_MS + 600 })
       .then(() => page.evaluate(probeSync))
       .catch(() => null)
-    if (!duringRealtime) failures.push({ check: 'sync/realtime', detail: 'indicator never appeared during a realtime refetch' })
-    else {
-      if (duringRealtime.text !== 'Syncing messages…') failures.push({ check: 'sync/realtime', detail: `label was ${JSON.stringify(duringRealtime.text)}` })
-      samples.push({ label: 'realtime', detail: duringRealtime.text })
-    }
+    if (duringRealtime) failures.push({ check: 'sync/realtime', detail: `indicator surfaced during a silent realtime refetch: ${JSON.stringify(duringRealtime.text)}` })
+    else samples.push({ label: 'realtime', detail: 'silent — no indicator (by design)' })
     backend.delays.messages = 0
-    await waitFor(async () => !(await page.evaluate(probeSync)).pill, 8000)
 
     // --- contacts sync -----------------------------------------------------
     backend.delays.contacts = SYNC_DELAY_MS

@@ -87,7 +87,7 @@ export default function AdminSchemas() {
         </div>
 
         <div className="mt-5 rounded-xl border border-amber-500/30 bg-amber-500/10 p-4">
-          <p className="flex items-center gap-2 text-sm font-semibold text-amber-700">
+          <p className="flex items-center gap-2 text-sm font-semibold text-amber-900">
             <ShieldAlert className="h-4 w-4" /> Confirm before running
           </p>
           <label className="mt-3 flex items-start gap-2 text-sm text-foreground">
@@ -100,7 +100,7 @@ export default function AdminSchemas() {
             I understand this executes against the live production database.
           </label>
           <label htmlFor="admin-schema-confirm" className="mt-3 block text-sm text-foreground">
-            Type <span className="font-mono font-semibold text-amber-700">{CONFIRM_PHRASE}</span> to arm the run button.
+            Type <span className="font-mono font-semibold text-amber-900">{CONFIRM_PHRASE}</span> to arm the run button.
           </label>
           <input
             id="admin-schema-confirm"

@@ -53,9 +53,11 @@
        `--destructive` double as *surfaces* (buttons, chat bubbles, nav pills)
        that carry white foreground text, so they are far too dark to also be
        AA-legible as text on the page background. `text-primary` /
-       `text-destructive` resolve to these instead — see tailwind.config.js. */
-    --primary-text: 211 100% 37%; /* ≥6.3:1 on --background and --card */
-    --destructive-text: 0 74% 41%; /* ≥6.5:1 on --background and --card */
+       `text-destructive` resolve to these instead — see tailwind.config.js.
+       Darkened to stay AA on the deeper card tints too (the tint with the
+       lowest luminance leaves >=4.7:1), not just on --background/--card. */
+    --primary-text: 211 100% 31%; /* >=7:1 on --background/--card, >=4.7:1 on every tint */
+    --destructive-text: 0 74% 35%; /* >=7:1 on --background/--card, >=4.7:1 on every tint */
 
     /* Vibrant accent ramp for the bright design system (orange, yellow, red,
        blue, green, violet, purple). */
@@ -67,18 +69,23 @@
     --bright-violet: 270 91% 55%;
     --bright-purple: 292 84% 55%;
 
-    /* Per-block card surfaces: light, saturated washes of the same bright
+    /* Per-block card surfaces: saturated, mid-tone versions of the bright
        ramp. Card blocks cycle through these so a group of cards reads as a
-       set of distinct colours instead of identical white panels. They are
-       light enough that the dark --foreground (≈13:1) and --muted-foreground
-       (≈6.8:1) text both stay well above the WCAG AA floor. */
-    --tint-orange: 28 100% 90%;
-    --tint-yellow: 48 100% 86%;
-    --tint-red: 0 100% 93%;
-    --tint-blue: 207 100% 92%;
-    --tint-green: 150 70% 89%;
-    --tint-violet: 270 90% 93%;
-    --tint-purple: 292 85% 93%;
+       set of distinct, deeper colours instead of identical pale panels.
+       Every tint is deep enough to look substantial yet still keeps the dark
+       --foreground (>=10.6:1) and --muted-foreground (>=4.58:1) text above the
+       WCAG AA 4.5:1 floor, and stays clearly distinct from the cream
+       --background (>=1.34:1). Worst muted-foreground ratio in brackets:
+         orange #fbc39d (4.90)  yellow #fad780 (5.54)  red #f7baba (4.66)
+         blue   #aad1f9 (4.84)  green  #a4eac9 (5.56)  violet #d7bdf4 (4.58)
+         purple #eab9f4 (4.66) */
+    --tint-orange: 24 92% 80%;
+    --tint-yellow: 43 92% 74%;
+    --tint-red: 0 80% 85%;
+    --tint-blue: 210 86% 82%;
+    --tint-green: 152 62% 78%;
+    --tint-violet: 268 72% 85%;
+    --tint-purple: 290 72% 84%;
 
     /* Chat layout metrics (kept in sync by useViewportInsets) */
     --chat-gap: 8px;

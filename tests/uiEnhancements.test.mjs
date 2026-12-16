@@ -302,6 +302,27 @@ test('brand text clears the WCAG AA contrast floor on the bright surfaces', () =
   assert.notEqual(token(light, 'destructive-text'), token(light, 'destructive'))
 })
 
+test('every per-block card tint keeps its card text above the AA floor', () => {
+  const { light } = themeBlocks()
+  const texts = [
+    ['foreground', toRgb(token(light, 'foreground'))],
+    ['muted-foreground', toRgb(token(light, 'muted-foreground'))],
+  ]
+  // The card tints cycle across every `--tint-*` surface, so each one has to
+  // carry both the body and the muted text at WCAG AA whatever colour a card
+  // happens to land on.
+  for (const tint of ['orange', 'yellow', 'red', 'blue', 'green', 'violet', 'purple']) {
+    const surface = toRgb(token(light, `tint-${tint}`))
+    for (const [label, text] of texts) {
+      const ratio = contrastRatio(text, surface)
+      assert.ok(
+        ratio >= 4.5,
+        `--tint-${tint} is ${ratio.toFixed(2)}:1 against --${label}, below the 4.5:1 AA floor`,
+      )
+    }
+  }
+})
+
 test('the app is permanently light: no theme toggle or dark mode remains', () => {
   const css = read('src/index.css')
   assert.doesNotMatch(css, /\.dark\b/, 'index.css must not declare a dark theme')

@@ -121,7 +121,7 @@ export default function AdminMemberManager() {
             options={ROLE_FILTERS}
           />
           <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search name, email or ID"
-            className="w-64 rounded-xl border border-input bg-background px-3 py-2 text-sm" />
+            className="w-full rounded-xl border border-input bg-background px-3 py-2 text-sm sm:w-64" />
         </div>
       </div>
       {msg && <p className="mt-3 text-sm text-muted-foreground">{msg}</p>}
@@ -133,7 +133,7 @@ export default function AdminMemberManager() {
           if (editing?.id === m.id) {
             return (
               <div key={m.id} className="space-y-2 rounded-2xl border border-border bg-muted/40 p-4">
-                <div className="grid gap-2 sm:grid-cols-2">
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                   <input className="rounded-xl border border-input bg-background px-3 py-2 text-sm" value={editing.first_name} onChange={(e) => setEditing({ ...editing, first_name: e.target.value })} placeholder="First name" />
                   <input className="rounded-xl border border-input bg-background px-3 py-2 text-sm" value={editing.last_name} onChange={(e) => setEditing({ ...editing, last_name: e.target.value })} placeholder="Last name" />
                 </div>

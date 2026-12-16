@@ -126,7 +126,7 @@ export default function AdminDashboard() {
 
       {error && <AdminPill tone="danger">{error}</AdminPill>}
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <AdminStatCard label="Members" value={loading ? '—' : (metrics?.members ?? 0)} icon={Users} hint="Registered accounts" />
         <AdminStatCard label="Messages" value={loading ? '—' : (metrics?.messages ?? 0)} icon={MessageSquare} hint="Sent across all chats" />
         <AdminStatCard label="Pending ID checks" value={loading ? '—' : (metrics?.pendingVerifications ?? 0)} icon={ShieldCheck} tone={metrics?.pendingVerifications ? 'warning' : 'success'} hint="Waiting on manual review" />
@@ -149,7 +149,7 @@ export default function AdminDashboard() {
         )}
       </AdminCard>
 
-      <AdminCard title="Quick actions" description="Shortcuts into the core administrative workflows." bodyClassName="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <AdminCard title="Quick actions" description="Shortcuts into the core administrative workflows." bodyClassName="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {QUICK_ACTIONS.map((action) => {
           const Icon = action.icon
           return (
@@ -167,7 +167,7 @@ export default function AdminDashboard() {
         })}
       </AdminCard>
 
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <AdminCard title="Latest members" description="Newest registrations.">
           {loading ? (
             <p className="text-sm text-muted-foreground">Loading…</p>
@@ -217,10 +217,13 @@ export default function AdminDashboard() {
 
 function HealthRow({ ok, label, detail, value }) {
   return (
-    <li className="flex items-center gap-3">
+    // Mobile: the icon + label + pill share one line and the detail drops to a
+    // full-width second line. From `sm` up the row collapses back to the single
+    // line it has always had, with the label pinned to a 13rem column.
+    <li className="flex flex-wrap items-center gap-x-3 gap-y-1">
       {ok ? <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-500" /> : <XCircle className="h-4 w-4 shrink-0 text-destructive" />}
-      <span className="w-52 shrink-0 font-medium text-foreground">{label}</span>
-      <span className="min-w-0 flex-1 truncate text-muted-foreground">{detail}</span>
+      <span className="min-w-0 flex-1 truncate font-medium text-foreground sm:w-52 sm:flex-none">{label}</span>
+      <span className="order-last w-full min-w-0 truncate text-muted-foreground sm:order-none sm:w-auto sm:flex-1">{detail}</span>
       <AdminPill tone={ok ? 'success' : 'danger'}>
         {value}
       </AdminPill>

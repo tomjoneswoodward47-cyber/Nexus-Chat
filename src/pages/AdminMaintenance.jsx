@@ -70,7 +70,7 @@ export default function AdminMaintenance() {
         actions={<AdminActionButton tone="outline" onClick={loadHealth} busy={healthLoading} icon={healthLoading ? RefreshCw : RefreshCw}>Re-check health</AdminActionButton>}
       />
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <AdminStatCard label="Database size" value={health ? formatBytes(health.databaseSizeBytes) : '—'} icon={Database} tone="info" />
         <AdminStatCard label="Active connections" value={health?.connectionCount ?? '—'} icon={Activity} />
         <AdminStatCard label="Public tables" value={health?.tables?.length ?? '—'} icon={HeartPulse} tone="success" />
@@ -110,7 +110,7 @@ export default function AdminMaintenance() {
 
       <AdminMaintenancePanel />
 
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <AdminCard title="Backup operations" description="Dispatch the nightly logical backup and rehearse restores.">
           <div className="flex flex-wrap items-center gap-3">
             <AdminActionButton onClick={runBackup} busy={backupStatus === 'running'} icon={HardDriveDownload}>

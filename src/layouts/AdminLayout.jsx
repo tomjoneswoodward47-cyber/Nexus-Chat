@@ -28,7 +28,12 @@ export default function AdminLayout() {
   const secondary = user?.email || user?.nexusIdDisplay || ''
 
   return (
-    <div className="relative min-h-screen text-foreground lg:flex">
+    // `overflow-x-clip` contains any stray wide descendant at the shell edge
+    // so the admin surface can never introduce page-level horizontal scrolling.
+    // `clip` (not `hidden`) is deliberate: it does not create a scroll
+    // container, so the `sticky` sidebar and mobile header below keep sticking
+    // to the viewport.
+    <div className="relative min-h-screen overflow-x-clip text-foreground lg:flex">
       <AmbientBackground variant="admin" density="sparse" seed={7} />
 
       {/* Desktop sidebar */}

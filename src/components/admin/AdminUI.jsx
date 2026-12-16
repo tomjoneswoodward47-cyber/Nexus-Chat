@@ -1,13 +1,13 @@
 // Shared presentation primitives for the admin workspace. Every admin page is
 // built from these so the panel keeps one visual language: semantic tokens only
-// (so light/dark both work), a consistent card rhythm, and accessible status
-// affordances. No member component is imported here.
+// (so the bright light theme stays consistent), a consistent card rhythm, and
+// accessible status affordances. No member component is imported here.
 
 const PILL_TONES = {
   neutral: 'bg-muted text-muted-foreground',
   info: 'bg-primary/10 text-primary',
-  success: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400',
-  warning: 'bg-amber-500/10 text-amber-600 dark:text-amber-400',
+  success: 'bg-emerald-500/10 text-emerald-600',
+  warning: 'bg-amber-500/10 text-amber-600',
   danger: 'bg-destructive/10 text-destructive',
 }
 
@@ -52,8 +52,8 @@ export function AdminCard({ title, description, actions, children, className = '
 const STAT_TONES = {
   neutral: 'text-foreground',
   info: 'text-primary',
-  success: 'text-emerald-600 dark:text-emerald-400',
-  warning: 'text-amber-600 dark:text-amber-400',
+  success: 'text-emerald-600',
+  warning: 'text-amber-600',
   danger: 'text-destructive',
 }
 
@@ -77,8 +77,8 @@ export function AdminEmptyState({ children }) {
 export function AdminNotice({ tone = 'info', role = 'status', children }) {
   const tones = {
     info: 'border-primary/30 bg-primary/10 text-foreground',
-    success: 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
-    warning: 'border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300',
+    success: 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700',
+    warning: 'border-amber-500/30 bg-amber-500/10 text-amber-700',
     danger: 'border-destructive/30 bg-destructive/10 text-destructive',
   }
   return (

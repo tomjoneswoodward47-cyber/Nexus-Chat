@@ -1,6 +1,7 @@
 import { ArrowLeftIcon } from '@heroicons/react/24/solid'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import Header from '../components/Header'
+import AmbientBackground from '../components/AmbientBackground'
 
 // Both stores require the privacy policy and terms to be reachable without an
 // account, so this page renders standalone at /privacy and /terms and also
@@ -157,11 +158,12 @@ export default function LegalPage({ doc = 'privacy' }) {
   )
 
   if (inApp) {
-    return <div className="flex-1 overflow-y-auto bg-background">{body}</div>
+    return <div className="flex-1 overflow-y-auto bg-background/70">{body}</div>
   }
 
   return (
-    <div className="min-h-screen bg-background text-foreground">
+    <div className="relative min-h-screen bg-background/70 text-foreground">
+      <AmbientBackground seed={53} />
       <div className="mx-auto max-w-7xl px-4 py-4 sm:px-6 lg:px-8 lg:py-6">
         <Header />
       </div>

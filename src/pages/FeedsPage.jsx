@@ -739,7 +739,7 @@ export default function FeedsPage() {
     <div key={comment.id} data-testid="feed-comment" className={`flex items-start gap-3 ${depth ? 'mt-3 border-l border-border/70 pl-3' : 'border-b border-border/40 pb-4 last:border-0 last:pb-0'}`}>
       <Avatar src={comment.userAvatar} alt={comment.userName} size="sm" />
       <div className="min-w-0 flex-1">
-        <div className="rounded-2xl bg-muted/70 px-4 py-2.5 dark:bg-muted/40">
+        <div className="rounded-2xl bg-muted/70 px-4 py-2.5">
           <span className="mr-1.5 text-sm font-bold text-foreground">{comment.userName}</span>
           {editingComment.id === comment.id ? (
             <span className="mt-1 flex gap-2">
@@ -848,7 +848,7 @@ export default function FeedsPage() {
   )
 
   return (
-    <div className="flex h-full flex-1 flex-col bg-background text-foreground">
+    <div className="flex h-full flex-1 flex-col bg-background/70 text-foreground">
       <div className="sticky top-0 z-10 border-b border-border bg-card shadow-sm">
         <div className="flex items-center gap-4 p-4">
           <button onClick={() => navigate('/app')} className="rounded-full p-2 transition hover:bg-muted">
@@ -907,7 +907,7 @@ export default function FeedsPage() {
               aria-label="Previous page of posts"
               title="Previous page of posts"
               className={`flex items-center gap-1 rounded-full border px-3 py-1.5 text-xs font-medium transition ${pagePosition.atFirstPage
-                ? 'border-green-500 bg-green-500/15 text-green-600 disabled:opacity-100 dark:text-green-400'
+                ? 'border-green-500 bg-green-500/15 text-green-600 disabled:opacity-100'
                 : 'border-border hover:bg-muted disabled:opacity-40 disabled:hover:bg-transparent'}`}
             >
               <ChevronLeftIcon className="h-3.5 w-3.5" /> Back
@@ -918,7 +918,7 @@ export default function FeedsPage() {
               aria-label="Next page of posts"
               title="Next page of posts"
               className={`flex items-center gap-1 rounded-full border px-3 py-1.5 text-xs font-medium transition ${pagePosition.atLastPage
-                ? 'border-red-500 bg-red-500/15 text-red-600 disabled:opacity-100 dark:text-red-400'
+                ? 'border-red-500 bg-red-500/15 text-red-600 disabled:opacity-100'
                 : 'border-border hover:bg-muted disabled:opacity-40 disabled:hover:bg-transparent'}`}
             >
               Next <ChevronRightIcon className="h-3.5 w-3.5" />

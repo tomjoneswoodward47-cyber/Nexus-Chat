@@ -12,7 +12,7 @@ import {
 import { Apple } from 'lucide-react'
 import Header from '../components/Header'
 import DownloadBottomNav from '../components/DownloadBottomNav'
-import { useTheme } from '../hooks/useTheme'
+import AmbientBackground from '../components/AmbientBackground'
 import {
   ANDROID_APK_URL,
   APP_STORE_URL,
@@ -63,8 +63,6 @@ async function isDownloadReachable(url) {
 }
 
 export default function DownloadPage() {
-  useTheme()
-
   const [platform, setPlatform] = useState('desktop')
   const [deferredPrompt, setDeferredPrompt] = useState(null)
   const [installed, setInstalled] = useState(false)
@@ -174,7 +172,8 @@ export default function DownloadPage() {
   }
 
   return (
-    <div className="min-h-screen bg-background pb-24 text-foreground sm:pb-20">
+    <div className="relative min-h-screen bg-background/70 pb-24 text-foreground sm:pb-20">
+      <AmbientBackground seed={41} />
       <Header />
 
       <main className="mx-auto w-full max-w-5xl px-4 pb-16 pt-6 sm:px-6 lg:px-8">

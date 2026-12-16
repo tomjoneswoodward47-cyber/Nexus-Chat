@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
+import AmbientBackground from '../components/AmbientBackground'
 import { createWorkflowCliHandoff } from '../lib/workflowSessions'
 
 export default function WorkflowCliHandoff() {
@@ -40,7 +41,8 @@ export default function WorkflowCliHandoff() {
   }
 
   return (
-    <main className="min-h-screen bg-background px-4 py-10 text-foreground">
+    <main className="relative min-h-screen bg-background/70 px-4 py-10 text-foreground">
+      <AmbientBackground seed={71} />
       <section className="mx-auto max-w-xl rounded-2xl border border-border bg-card p-6 shadow-sm">
         <Link to="/app/settings" className="text-sm text-primary hover:underline">Back to settings</Link>
         <h1 className="mt-5 text-2xl font-semibold">Authorize the credential CLI</h1>

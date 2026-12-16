@@ -17,7 +17,7 @@ test('every admin section resolves to a glyph in the central icon registry', () 
   const body = registry.slice(registry.indexOf('export const ICONS'), registry.indexOf('export const ICON_SIZES'))
   const declared = new Set([...body.matchAll(/'?([a-z][a-z-]*)'?\s*:\s*[A-Za-z]/g)].map((match) => match[1]))
 
-  // The registry also covers the app chrome (theme, sign-out, menu, ...).
+  // The registry also covers the app chrome (sign-out, menu, refresh, ...).
   assert.ok(declared.size >= 20, `expected a full registry, found ${declared.size} names`)
 
   const names = [...nav.matchAll(/icon: '([^']+)'/g)].map((match) => match[1])
@@ -178,8 +178,7 @@ test('the widgets are adopted in both the member app and the admin panel', () =>
   assert.match(manager, /<SegmentedControl/)
   assert.match(manager, /label="Filter members by role"/)
 
-  // Shared chrome: the header theme toggle is the shared icon button.
-  assert.match(read('src/components/Header.jsx'), /<IconButton/)
+  // Shared chrome: the admin panel's account control is the shared icon button.
   assert.match(read('src/layouts/AdminLayout.jsx'), /<IconButton/)
 })
 
@@ -268,13 +267,12 @@ function contrastRatio(a, b) {
   return (hi + 0.05) / (lo + 0.05)
 }
 
-// Splits the token sheet into its light and dark halves so a token can be read
-// from the theme that actually owns it.
+// The app is permanently light: src/index.css declares a single `:root` token
+// sheet and no `.dark` override, so the whole sheet *is* the light theme.
 function themeBlocks() {
   const css = read('src/index.css')
-  const darkIndex = css.indexOf('\n  .dark {')
-  assert.ok(darkIndex > 0, 'the dark theme block must exist')
-  return { light: css.slice(0, darkIndex), dark: css.slice(darkIndex), css }
+  assert.doesNotMatch(css, /\n\s*\.dark\s*\{/, 'the dark theme block must be gone')
+  return { light: css, css }
 }
 
 function token(block, name) {
@@ -283,26 +281,41 @@ function token(block, name) {
   return match[1].trim()
 }
 
-test('brand text clears the WCAG AA contrast floor on every themed background', () => {
-  const { light, dark } = themeBlocks()
+test('brand text clears the WCAG AA contrast floor on the bright surfaces', () => {
+  const { light } = themeBlocks()
 
-  for (const [theme, block] of [['light', light], ['dark', dark]]) {
-    for (const surface of ['background', 'card']) {
-      const background = toRgb(token(block, surface))
-      for (const name of ['primary-text', 'destructive-text', 'font-color-muted']) {
-        const ratio = contrastRatio(toRgb(token(block, name)), background)
-        assert.ok(
-          ratio >= 4.5,
-          `${theme}: --${name} is ${ratio.toFixed(2)}:1 on --${surface}, below the 4.5:1 AA floor`,
-        )
-      }
+  for (const surface of ['background', 'card']) {
+    const background = toRgb(token(light, surface))
+    for (const name of ['primary-text', 'destructive-text', 'font-color-muted']) {
+      const ratio = contrastRatio(toRgb(token(light, name)), background)
+      assert.ok(
+        ratio >= 4.5,
+        `--${name} is ${ratio.toFixed(2)}:1 on --${surface}, below the 4.5:1 AA floor`,
+      )
     }
   }
 
-  // The complaint that started this: these were 2.0:1 and 1.8:1 in dark mode
-  // because the *surface* colour was being reused as text.
+  // The complaint that started this: these were 2.0:1 and 1.8:1 when the
+  // *surface* colour was reused as text. The readable text tokens must stay
+  // distinct from the brand surface colours.
   assert.notEqual(token(light, 'primary-text'), token(light, 'primary'))
-  assert.notEqual(token(dark, 'primary-text'), token(dark, 'primary'))
+  assert.notEqual(token(light, 'destructive-text'), token(light, 'destructive'))
+})
+
+test('the app is permanently light: no theme toggle or dark mode remains', () => {
+  const css = read('src/index.css')
+  assert.doesNotMatch(css, /\.dark\b/, 'index.css must not declare a dark theme')
+  assert.doesNotMatch(css, /color-scheme:\s*dark/)
+
+  // No source file toggles a `dark` class, reads a stored theme, or renders a
+  // theme toggle glyph.
+  for (const file of ['src/components/Header.jsx', 'src/layouts/AdminLayout.jsx', 'src/components/chat/EmojiPicker.jsx']) {
+    assert.doesNotMatch(read(file), /toggleTheme|theme-light|theme-dark|nexus-theme/, `${file} still carries theme-toggle wiring`)
+  }
+  assert.ok(!fs.existsSync(path.join(root, 'src/hooks/useTheme.js')), 'the theme hook must be removed')
+
+  // Tailwind must not generate any `dark:` variant at all.
+  assert.doesNotMatch(read('tailwind.config.js'), /darkMode/, 'dark-mode variant must be disabled')
 })
 
 test('brand text keeps its own token while surfaces keep the brand colour', () => {

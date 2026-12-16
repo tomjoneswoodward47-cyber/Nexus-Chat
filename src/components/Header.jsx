@@ -1,16 +1,13 @@
 import { Link, useNavigate } from 'react-router-dom'
 import { useEffect, useState } from 'react'
-import { useTheme } from '../hooks/useTheme'
 import { useAuth } from '../lib/authContextState'
 import Avatar from './chat/Avatar'
-import { IconButton } from './ui/Widgets'
 
 function randomChoice(arr) {
   return arr[Math.floor(Math.random() * arr.length)]
 }
 
 export default function Header({ showSignIn = true, children }) {
-  const { theme, toggleTheme } = useTheme()
   const { user, logout } = useAuth()
   const navigate = useNavigate()
   const [logoStyle, setLogoStyle] = useState('brand-float')
@@ -29,7 +26,7 @@ export default function Header({ showSignIn = true, children }) {
   return (
     <header className="sticky top-0 z-50 mx-auto flex w-full max-w-7xl flex-nowrap items-center justify-between gap-2 border-b border-border bg-card/80 text-foreground shadow-[0_18px_50px_rgba(15,23,42,0.10)] backdrop-blur-xl px-4 py-3 transition-all sm:gap-3 sm:px-6 sm:py-4 lg:px-8">
       <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
-        <div className="brand-badge flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-sky-500 via-cyan-400 to-blue-600 p-0.5 shadow-[0_18px_45px_rgba(59,130,246,0.30)] sm:h-[52px] sm:w-[52px] sm:rounded-[18px] sm:p-1">
+        <div className="brand-badge nx-fx-lift flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-sky-500 via-cyan-400 to-blue-600 p-0.5 shadow-[0_18px_45px_rgba(59,130,246,0.30)] sm:h-[52px] sm:w-[52px] sm:rounded-[18px] sm:p-1">
           <div className={`flex h-full w-full items-center justify-center overflow-hidden rounded-[9px] bg-slate-950 sm:rounded-[14px] ${logoStyle}`}>
             {logoFailed ? (
               <span aria-hidden="true" className="select-none text-sm font-black leading-none text-cyan-300 sm:text-lg">N</span>
@@ -55,14 +52,6 @@ export default function Header({ showSignIn = true, children }) {
       {children}
 
       <div className="flex shrink-0 flex-nowrap items-center justify-end gap-2 sm:gap-3">
-        <IconButton
-          name={theme === 'dark' ? 'theme-light' : 'theme-dark'}
-          label="Toggle theme"
-          size="md"
-          tone="bare"
-          onClick={toggleTheme}
-          className="h-10 w-10 rounded-full border border-border bg-muted text-foreground hover:bg-muted/80 transition animate-in fade-in duration-200"
-        />
         {user ? (
           <div className="relative">
             <button

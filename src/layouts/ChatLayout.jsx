@@ -3,6 +3,7 @@ import { Outlet, useLocation, useNavigate } from 'react-router-dom'
 import ChatSidebar from '../components/chat/ChatSidebar'
 import ChatButton from '../components/chat/ChatButton'
 import BottomNav from '../components/chat/BottomNav'
+import AmbientBackground from '../components/AmbientBackground'
 import { getActiveTabFromPath } from '../components/chat/appBottomNavState'
 import AppTopNav from '../components/chat/AppTopNav'
 import NotificationStack from '../components/chat/NotificationStack'
@@ -71,7 +72,11 @@ export default function ChatLayout() {
   }, [navigate])
 
   return (
-    <div className="chat-shell relative flex flex-col bg-background overflow-hidden">
+    <div className="chat-shell relative flex flex-col bg-background/70 overflow-hidden">
+      {/* Same shared ambient layer as the auth and admin shells: out-of-flow,
+          aria-hidden and pointer-events:none, so it animates the bright
+          background on every member page without touching layout or focus. */}
+      <AmbientBackground density="sparse" seed={13} />
       <Header showSignIn={false}>
         <AppTopNav variant="user" />
       </Header>

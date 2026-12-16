@@ -1,30 +1,16 @@
-import { useEffect, useState } from 'react'
+import { useEffect } from 'react'
 import data from '@emoji-mart/data'
 import EmojiMartPicker from '@emoji-mart/react'
 
-const THEME_STORAGE_KEY = 'nexus-theme'
-
-// The picker must follow the app theme, which is applied as a `dark` class on
-// <html> and mirrored in localStorage by the shared theme hook.
-function readTheme() {
-  if (typeof document === 'undefined') return 'light'
-  return document.documentElement.classList.contains('dark') ? 'dark' : 'light'
-}
-
 // emoji-mart ships the latest Unicode emoji set, so search, skin tones and
 // rendering stay consistent across platforms instead of relying on per-device
-// font glyphs.
+// font glyphs. The app is permanently light (no theme toggle), so the picker
+// is pinned to the light theme.
 export default function EmojiPicker({ onSelect, onClose }) {
-  const [theme, setTheme] = useState(readTheme)
-
   useEffect(() => {
-    const sync = () => setTheme(readTheme())
-    const onStorage = (event) => { if (event.key === THEME_STORAGE_KEY) sync() }
     const onKeyDown = (event) => { if (event.key === 'Escape') onClose?.() }
-    window.addEventListener('storage', onStorage)
     window.addEventListener('keydown', onKeyDown)
     return () => {
-      window.removeEventListener('storage', onStorage)
       window.removeEventListener('keydown', onKeyDown)
     }
   }, [onClose])
@@ -33,7 +19,7 @@ export default function EmojiPicker({ onSelect, onClose }) {
     <div className="chat-emoji-picker chat-enter" role="dialog" aria-label="Emoji picker">
       <EmojiMartPicker
         data={data}
-        theme={theme}
+        theme="light"
         locale="en"
         previewPosition="none"
         skinTonePosition="preview"

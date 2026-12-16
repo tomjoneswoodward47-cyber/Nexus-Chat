@@ -1,7 +1,8 @@
 import tailwindcssAnimate from 'tailwindcss-animate'
 
 const config = {
-  darkMode: ["class"],
+  // The app is permanently light — there is no dark theme and no theme toggle,
+  // so no dark-mode variant is generated.
   // Every source file has to be scanned. Tailwind tree-shakes the custom
   // classes declared in `@layer components` (src/index.css) against these
   // globs, so a directory missing here silently deletes real CSS in
@@ -61,6 +62,18 @@ const config = {
         badge: {
           blue: "hsl(var(--badge-blue))",
           gold: "hsl(var(--badge-gold))",
+        },
+        // The vibrant accent ramp of the bright design system. Decorative
+        // surfaces, glows and background washes draw from these; text still
+        // resolves to the AA-safe `foreground` / `*-text` tokens above.
+        bright: {
+          orange: "hsl(var(--bright-orange))",
+          yellow: "hsl(var(--bright-yellow))",
+          red: "hsl(var(--bright-red))",
+          blue: "hsl(var(--bright-blue))",
+          green: "hsl(var(--bright-green))",
+          violet: "hsl(var(--bright-violet))",
+          purple: "hsl(var(--bright-purple))",
         },
       },
       textColor: {

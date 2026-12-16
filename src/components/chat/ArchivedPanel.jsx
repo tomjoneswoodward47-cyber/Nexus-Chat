@@ -75,7 +75,7 @@ export default function ArchivedPanel() {
   }
 
   return (
-    <div className="flex-1 flex flex-col bg-background h-full overflow-hidden">
+    <div className="flex-1 flex flex-col bg-background/70 h-full overflow-hidden">
       <div className="border-b border-border bg-card p-4 sm:p-6">
         <div className="flex items-center gap-3">
           <ChatButton title="Back to chats" onClick={() => navigate('/app')} className="md:hidden p-2">

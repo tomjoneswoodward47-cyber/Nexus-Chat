@@ -18,13 +18,11 @@ import {
   LoaderCircle,
   LogOut,
   Menu,
-  Moon,
   MoreHorizontal,
   RefreshCw,
   Rocket,
   Rss,
   ShieldCheck,
-  Sun,
   Users,
   Wrench,
   X,
@@ -66,8 +64,6 @@ export const ICONS = {
   // Chrome and actions.
   'sign-out': ArrowRightOnRectangleIcon,
   logout: LogOut,
-  'theme-light': Sun,
-  'theme-dark': Moon,
   close: X,
   menu: Menu,
   more: MoreHorizontal,
@@ -88,14 +84,17 @@ export const ICON_SIZES = {
 // Resolves a glyph by name. Passing `title` gives the icon an accessible name
 // (used when the icon carries meaning on its own); without one the glyph is
 // decorative and hidden from assistive technology, which is correct for every
-// icon that sits beside a visible text label.
-export default function Icon({ name, size = 'md', className = '', title, ...rest }) {
+// icon that sits beside a visible text label. Every glyph carries the shared
+// `.nx-glow` (a `currentColor`-tracked drop-shadow), so icons across the app
+// glow with one consistent intensity and always match their surrounding UI.
+// Pass `glow={false}` to opt a glyph out (e.g. a dense icon grid).
+export default function Icon({ name, size = 'md', className = '', title, glow = true, ...rest }) {
   const Glyph = ICONS[name]
   if (!Glyph) return null
   const accessibility = title ? { role: 'img', 'aria-label': title } : { 'aria-hidden': 'true' }
   return (
     <Glyph
-      className={`${ICON_SIZES[size] || ICON_SIZES.md} ${className}`.trim()}
+      className={`${ICON_SIZES[size] || ICON_SIZES.md} ${glow ? 'nx-glow' : ''} ${className}`.trim()}
       {...accessibility}
       {...rest}
     />

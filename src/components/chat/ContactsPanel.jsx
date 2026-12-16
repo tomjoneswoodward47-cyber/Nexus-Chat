@@ -198,7 +198,7 @@ export default function ContactsPanel() {
   }
 
   return (
-    <div className="flex-1 flex flex-col bg-background h-full overflow-hidden">
+    <div className="flex-1 flex flex-col bg-background/70 h-full overflow-hidden">
       {/* Header */}
       <div className="p-6 border-b border-border bg-card shadow-sm">
         <div className="flex items-center justify-between">

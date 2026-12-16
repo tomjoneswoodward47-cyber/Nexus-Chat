@@ -3,53 +3,69 @@
 @tailwind utilities;
 
 @layer base {
-  /* Light theme (Zangi-style) */
+  /* Bright theme — the single, light-only design system. Vibrant,
+     high-luminance surfaces paired with near-black text so every pairing
+     clears the WCAG AA contrast floor. There is no dark variant; the app is
+     permanently light (no theme toggle exists). */
   :root {
-    --background: 218 40% 96%; /* #f4f6f9 */
-    --foreground: 220 15% 20%;
+    color-scheme: light;
+
+    --background: 45 100% 97%; /* bright cream #fffdf5 */
+    --foreground: 222 47% 11%; /* #0f172a */
 
     --card: 0 0% 100%;
-    --card-foreground: 220 15% 20%;
+    --card-foreground: 222 47% 11%;
 
     --popover: 0 0% 100%;
-    --popover-foreground: 220 15% 20%;
+    --popover-foreground: 222 47% 11%;
 
     --primary: 207 100% 50%; /* #0084ff */
     --badge-blue: 207 100% 50%;
     --badge-gold: 43 96% 52%;
     --primary-foreground: 0 0% 100%;
 
-    --secondary: 220 14% 96%;
-    --secondary-foreground: 220 15% 30%;
+    --secondary: 45 100% 93%;
+    --secondary-foreground: 222 40% 18%;
 
-    --muted: 220 14% 94%;
-    --muted-foreground: 220 10% 40%;
+    --muted: 42 60% 94%;
+    --muted-foreground: 220 12% 34%;
 
-    --accent: 207 100% 50%;
+    --accent: 270 91% 55%; /* bright violet #7c3aed */
     --accent-foreground: 0 0% 100%;
 
-    --destructive: 0 84% 60%;
+    --destructive: 0 84% 55%;
     --destructive-foreground: 0 0% 100%;
 
-    --border: 220 13% 91%;
-    --input: 220 13% 91%;
+    --border: 42 50% 87%;
+    --input: 42 50% 87%;
     --ring: 207 100% 50%;
 
     --radius: 0.75rem;
 
-    /* Font colors (#9ca3af muted failed WCAG AA on --background at 2.4:1) */
-    --font-color-primary: #1f2937;
-    --font-color-secondary: #4b5563;
+    /* Text colours are deliberately dark so they stay AA-legible against the
+       bright surfaces. */
+    --font-color-primary: #0f172a;
+    --font-color-secondary: #334155;
     --font-color-accent: #0062cc;
-    --font-color-muted: #5f6b7a;
+    --font-color-muted: #4b5563;
 
     /* Readable text variants of the brand colours. `--primary` and
        `--destructive` double as *surfaces* (buttons, chat bubbles, nav pills)
        that carry white foreground text, so they are far too dark to also be
        AA-legible as text on the page background. `text-primary` /
        `text-destructive` resolve to these instead — see tailwind.config.js. */
-    --primary-text: 211 100% 40%; /* 5.3:1 on --background, 5.6:1 on --card */
-    --destructive-text: 0 74% 45%; /* 5.3:1 on --background, 5.6:1 on --card */
+    --primary-text: 211 100% 37%; /* ≥6.3:1 on --background and --card */
+    --destructive-text: 0 74% 41%; /* ≥6.5:1 on --background and --card */
+
+    /* Vibrant accent ramp for the bright design system (orange, yellow, red,
+       blue, green, violet, purple). */
+    --bright-orange: 25 100% 55%;
+    --bright-yellow: 45 96% 52%;
+    --bright-red: 0 84% 55%;
+    --bright-blue: 207 100% 50%;
+    --bright-green: 150 76% 40%;
+    --bright-violet: 270 91% 55%;
+    --bright-purple: 292 84% 55%;
 
     /* Chat layout metrics (kept in sync by useViewportInsets) */
     --chat-gap: 8px;
@@ -71,51 +87,6 @@
     :root { --chat-page-pad: 24px; }
   }
 
-  /* Dark theme (Telegram-style) */
-  .dark {
-    --background: 210 35% 9%; /* #0e1621 */
-    --foreground: 210 40% 98%;
-
-    --card: 210 30% 14%; /* #182533 */
-    --card-foreground: 210 40% 98%;
-
-    --popover: 210 30% 14%;
-    --popover-foreground: 210 40% 98%;
-
-    --primary: 208 65% 45%; /* #2b5278 */
-    --badge-blue: 207 100% 58%;
-    --badge-gold: 45 95% 55%;
-    --primary-foreground: 210 40% 98%;
-
-    --secondary: 210 28% 16%; /* #17212b */
-    --secondary-foreground: 210 40% 96%;
-
-    --muted: 210 28% 16%;
-    --muted-foreground: 208 80% 65%; /* #2481cc */
-
-    --accent: 208 80% 65%;
-    --accent-foreground: 210 40% 98%;
-
-    --destructive: 0 62.8% 30.6%;
-    --destructive-foreground: 210 40% 98%;
-
-    --border: 210 28% 20%;
-    --input: 210 28% 20%;
-    --ring: 208 80% 65%;
-
-    --radius: 0.5rem;
-
-    /* Font colors (#6b7280 muted failed WCAG AA on --background at 3.4:1) */
-    --font-color-primary: #f9fafb;
-    --font-color-secondary: #d1d5db;
-    --font-color-accent: #4da3f0;
-    --font-color-muted: #9aa6b4;
-
-    /* Without these, `text-primary` (#2b5278) and `text-destructive` (#7f1d1d)
-       landed at 2.0:1 and 1.8:1 on --background — effectively unreadable. */
-    --primary-text: 208 85% 63%; /* 7.0:1 on --background, 6.0:1 on --card */
-    --destructive-text: 0 91% 71%; /* 6.6:1 on --background, 5.7:1 on --card */
-  }
 }
 
 @layer base {
@@ -150,9 +121,6 @@
     transition: background-color 0.3s ease, color 0.3s ease, border-color 0.3s ease;
   }
   html {
-    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji';
-  }
-  html.dark {
     font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji';
   }
 }
@@ -209,6 +177,31 @@
 
 .brand-badge {
   box-shadow: 0 18px 45px rgba(59, 130, 246, 0.24);
+}
+
+/* Shared glow for icons and interactive glyphs. `filter` is GPU-composited, so
+   it costs a single paint and never triggers layout. The glow colour tracks
+   `currentColor`, so it always matches the glyph's own token (and therefore the
+   surrounding UI) instead of every surface inventing its own hue. */
+.nx-glow {
+  filter: drop-shadow(0 0 5px color-mix(in srgb, currentColor 55%, transparent));
+}
+
+.nx-glow-strong {
+  filter: drop-shadow(0 0 10px color-mix(in srgb, currentColor 70%, transparent));
+}
+
+/* Shared hover/click micro-interaction for icon buttons and cards. Only
+   `transform`/`box-shadow`/`filter` are animated, so it stays on the
+   compositor. The reduced-motion rule at the end of the sheet neutralises it. */
+.nx-fx-lift {
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 180ms ease;
+}
+.nx-fx-lift:hover {
+  transform: translateY(-2px);
+}
+.nx-fx-lift:active {
+  transform: translateY(0) scale(0.98);
 }
 
 .brand-spin {
@@ -445,21 +438,15 @@
   overflow: hidden;
   pointer-events: none;
   contain: strict;
-  /* Light theme: complementary violet → periwinkle → sky with a luminous
-     centre so the dark foreground text stays comfortably readable. */
+  /* Bright theme: complementary orange → violet → green → blue with luminous
+     centres so the near-black foreground text stays comfortably readable
+     (AA+) over every part of the layer. */
   background:
-    radial-gradient(1100px 720px at 12% 6%, #b8a4ff 0%, rgba(184, 164, 255, 0) 58%),
-    radial-gradient(1000px 700px at 88% 14%, #7fb0ff 0%, rgba(127, 176, 255, 0) 60%),
-    radial-gradient(900px 900px at 76% 98%, #8fe0ff 0%, rgba(143, 224, 255, 0) 62%),
-    linear-gradient(135deg, #dccfff 0%, #c6d6ff 46%, #b6dcff 100%);
-}
-
-.dark .nx-ambient {
-  background:
-    radial-gradient(1100px 720px at 12% 6%, #4c1d95 0%, rgba(76, 29, 149, 0) 58%),
-    radial-gradient(1000px 700px at 88% 14%, #1e40af 0%, rgba(30, 64, 175, 0) 60%),
-    radial-gradient(900px 900px at 76% 98%, #0e7490 0%, rgba(14, 116, 144, 0) 62%),
-    linear-gradient(135deg, #1b1440 0%, #16296a 48%, #10305c 100%);
+    radial-gradient(1100px 720px at 12% 6%, #ffd9a8 0%, rgba(255, 217, 168, 0) 58%),
+    radial-gradient(1000px 700px at 88% 12%, #c3b0ff 0%, rgba(195, 176, 255, 0) 60%),
+    radial-gradient(900px 900px at 78% 98%, #9ff0c8 0%, rgba(159, 240, 200, 0) 62%),
+    radial-gradient(820px 820px at 18% 96%, #a9d5ff 0%, rgba(169, 213, 255, 0) 60%),
+    linear-gradient(135deg, #fff4d6 0%, #ffe3f1 42%, #dbe6ff 100%);
 }
 
 /* Drifting grid of lines + dots. Oversized so the drift never exposes an edge. */
@@ -467,21 +454,13 @@
   position: absolute;
   inset: -25%;
   background-image:
-    linear-gradient(to right, rgba(255, 255, 255, 0.5) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(255, 255, 255, 0.5) 1px, transparent 1px),
-    radial-gradient(circle at 50% 50%, rgba(255, 255, 255, 0.65) 1.6px, transparent 1.8px);
+    linear-gradient(to right, rgba(124, 58, 237, 0.35) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(124, 58, 237, 0.35) 1px, transparent 1px),
+    radial-gradient(circle at 50% 50%, rgba(37, 99, 235, 0.45) 1.6px, transparent 1.8px);
   background-size: 72px 72px, 72px 72px, 144px 144px;
-  opacity: 0.2;
+  opacity: 0.22;
   will-change: transform;
   animation: nx-grid-drift 40s linear infinite;
-}
-
-.dark .nx-ambient__grid {
-  background-image:
-    linear-gradient(to right, rgba(148, 163, 255, 0.28) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(148, 163, 255, 0.28) 1px, transparent 1px),
-    radial-gradient(circle at 50% 50%, rgba(165, 200, 255, 0.4) 1.6px, transparent 1.8px);
-  opacity: 0.26;
 }
 
 @keyframes nx-grid-drift {
@@ -551,14 +530,14 @@
 }
 
 .nx-orb__ring--a {
-  border: 1px solid rgba(255, 255, 255, 0.55);
+  border: 1px solid rgba(124, 58, 237, 0.45);
   box-shadow: 0 0 60px rgba(56, 189, 248, 0.35) inset;
   animation: nx-orb-tilt calc(38s * var(--nx-motion-scale, 1)) linear infinite;
 }
 
 .nx-orb__ring--b {
   inset: 13%;
-  border: 1px solid rgba(255, 255, 255, 0.4);
+  border: 1px solid rgba(37, 99, 235, 0.35);
   animation: nx-orb-tilt calc(24s * var(--nx-motion-scale, 1)) linear infinite reverse;
 }
 
@@ -575,10 +554,6 @@
   will-change: transform;
   animation: nx-orb-breathe calc(14s * var(--nx-motion-scale, 1)) ease-in-out infinite;
 }
-
-.dark .nx-ambient__orb { opacity: 0.62; }
-.dark .nx-orb__ring--a { border-color: rgba(148, 197, 255, 0.5); }
-.dark .nx-orb__ring--b { border-color: rgba(196, 181, 253, 0.42); }
 
 @keyframes nx-orb-float {
   0%, 100% { transform: translate3d(0, 0, 0); }

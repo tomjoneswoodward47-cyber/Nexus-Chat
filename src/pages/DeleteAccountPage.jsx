@@ -1,12 +1,14 @@
 import { Link } from 'react-router-dom'
 import Header from '../components/Header'
+import AmbientBackground from '../components/AmbientBackground'
 
 const SUPPORT_EMAIL = 'support@nexus-chat-world.com'
 const requestHref = `mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent('Nexus Chat account deletion request')}&body=${encodeURIComponent('Please delete my Nexus Chat account and associated data.\n\nAccount email address: \nNexus ID (if known): ')}`
 
 export default function DeleteAccountPage() {
   return (
-    <div className="min-h-screen bg-background text-foreground">
+    <div className="relative min-h-screen bg-background/70 text-foreground">
+      <AmbientBackground seed={61} />
       <div className="mx-auto max-w-7xl px-4 py-4 sm:px-6 lg:px-8 lg:py-6">
         <Header />
       </div>

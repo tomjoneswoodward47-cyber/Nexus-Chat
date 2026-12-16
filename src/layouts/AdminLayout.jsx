@@ -8,7 +8,6 @@ import AmbientBackground from '../components/AmbientBackground'
 import ChatButton from '../components/chat/ChatButton'
 import { IconButton } from '../components/ui/Widgets'
 import { useAuth } from '../lib/authContextState'
-import { useTheme } from '../hooks/useTheme'
 
 // The dedicated admin workspace shell. It renders its own navigation and its
 // own header chrome and never mounts the member Header / AppTopNav / BottomNav,
@@ -18,7 +17,6 @@ import { useTheme } from '../hooks/useTheme'
 // bottom tab bar (AdminMobileNav) below it. The same section list drives both.
 export default function AdminLayout() {
   const { user, logout } = useAuth()
-  const { theme, toggleTheme } = useTheme()
   const navigate = useNavigate()
 
   const handleSignOut = async () => {
@@ -38,7 +36,7 @@ export default function AdminLayout() {
         <div className="flex items-center gap-3 px-1">
           <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-sky-500 via-cyan-400 to-blue-600 p-0.5 shadow-lg shadow-blue-500/30">
             <span className="flex h-full w-full items-center justify-center rounded-[10px] bg-slate-950">
-              <ShieldCheck className="h-5 w-5 text-cyan-300" />
+              <ShieldCheck className="h-5 w-5 text-cyan-300 nx-glow-strong" />
             </span>
           </span>
           <span className="min-w-0">
@@ -65,14 +63,6 @@ export default function AdminLayout() {
               <Icon name="logout" size="sm" />
               Sign out
             </ChatButton>
-            <IconButton
-              name={theme === 'dark' ? 'theme-light' : 'theme-dark'}
-              label="Toggle theme"
-              size="md"
-              tone="outline"
-              className="rounded-xl"
-              onClick={toggleTheme}
-            />
           </div>
         </div>
       </aside>
@@ -84,20 +74,12 @@ export default function AdminLayout() {
           <div className="flex min-w-0 items-center gap-2">
             <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-sky-500 via-cyan-400 to-blue-600 p-0.5">
               <span className="flex h-full w-full items-center justify-center rounded-[7px] bg-slate-950">
-                <ShieldCheck className="h-4 w-4 text-cyan-300" />
+                <ShieldCheck className="h-4 w-4 text-cyan-300 nx-glow-strong" />
               </span>
             </span>
             <span className="truncate text-sm font-bold">Nexus Admin</span>
           </div>
           <div className="flex items-center gap-2">
-            <IconButton
-              name={theme === 'dark' ? 'theme-light' : 'theme-dark'}
-              label="Toggle theme"
-              size="md"
-              tone="outline"
-              className="rounded-xl"
-              onClick={toggleTheme}
-            />
             <IconButton
               name="sign-out"
               label="Sign out"

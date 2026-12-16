@@ -68,6 +68,17 @@ test('the per-member conversation view is reachable from the user list and admin
   const manager = fs.readFileSync(path.join(root, 'src/components/AdminMemberManager.jsx'), 'utf8')
   assert.match(manager, /\/admin\/users\/\$\{m\.id\}\/conversations/, 'a member row must link to its conversations')
 
+  // A stale PostgREST schema cache answers the admin RPCs with PGRST202. The
+  // view must recognise that code (and the "schema cache" wording) and explain
+  // how to fix it instead of surfacing the raw RPC error.
+  assert.match(page, /function isSchemaCacheError\(error\)/)
+  assert.match(page, /'PGRST202'/)
+  assert.match(page, /schema cache/i)
+  assert.match(page, /adminLoadErrorMessage\(listError, 'The conversations list'\)/)
+  assert.match(page, /adminLoadErrorMessage\(historyError, 'This conversation’s history'\)/)
+  assert.match(page, /supabase\.rpc\('admin_member_conversations', \{ _user_id: userId \}\)/)
+  assert.match(page, /@type \{AdminMemberConversation\[\]\}/)
+
   // The route is mounted inside the guarded admin subtree, so AdminGuard owns
   // the access control for the page itself.
   const app = fs.readFileSync(path.join(root, 'src/App.jsx'), 'utf8')

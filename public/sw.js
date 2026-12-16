@@ -59,7 +59,7 @@ self.addEventListener('notificationclick', (event) => {
   event.notification.close();
   if (event.action === 'dismiss') return;
 
-  const target = (event.notification.data && event.notification.data.url) || '/app';
+  const target = notificationUrl(event.notification.data && event.notification.data.url);
   event.waitUntil((async () => {
     const clientList = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     for (const client of clientList) {
@@ -73,6 +73,15 @@ self.addEventListener('notificationclick', (event) => {
   })());
 });
 
+function notificationUrl(value) {
+  try {
+    const url = new URL(typeof value === 'string' ? value : '/app', self.location.origin);
+    return url.origin === self.location.origin ? url.href : new URL('/app', self.location.origin).href;
+  } catch {
+    return new URL('/app', self.location.origin).href;
+  }
+}
+
 // Renders a notification for a Web Push message so closed-app delivery keeps the
 // same preview content and action buttons as in-app notifications.
 self.addEventListener('push', (event) => {
@@ -84,14 +93,34 @@ self.addEventListener('push', (event) => {
     payload = { title: 'Nexus Chat', body: event.data.text() };
   }
 
-  event.waitUntil(self.registration.showNotification(payload.title || 'Nexus Chat', {
-    body: payload.body || payload.preview || 'You received a new message.',
-    icon: payload.icon || '/logo-192.png',
-    tag: payload.tag,
-    data: { url: payload.url || '/app' },
-    actions: [
-      { action: 'open', title: 'Open' },
-      { action: 'dismiss', title: 'Dismiss' },
-    ],
-  }));
+  event.waitUntil((async () => {
+    const openClients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    if (openClients.some((client) => client.visibilityState === 'visible' && client.focused)) return;
+
+    await self.registration.showNotification(
+      typeof payload.title === 'string' && payload.title ? payload.title : 'Nexus Chat',
+      {
+        body: typeof payload.body === 'string'
+          ? payload.body
+          : typeof payload.preview === 'string' ? payload.preview : 'You received a new message.',
+        icon: typeof payload.icon === 'string' ? payload.icon : '/logo-192.png',
+        badge: '/logo-192.png',
+        tag: typeof payload.tag === 'string' ? payload.tag : undefined,
+        renotify: false,
+        timestamp: Number.isFinite(Number(payload.timestamp)) ? Number(payload.timestamp) : Date.now(),
+        lang: 'en',
+        dir: 'auto',
+        data: {
+          url: notificationUrl(payload.url),
+          notificationId: typeof payload.id === 'string' ? payload.id : undefined,
+          chatId: typeof payload.chatId === 'string' ? payload.chatId : undefined,
+          type: typeof payload.type === 'string' ? payload.type : 'message',
+        },
+        actions: [
+          { action: 'open', title: 'Open' },
+          { action: 'dismiss', title: 'Dismiss' },
+        ],
+      },
+    );
+  })());
 });

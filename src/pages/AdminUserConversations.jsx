@@ -55,6 +55,63 @@ function recipientList(conversation) {
   return ids.map((id, index) => ({ id, name: names[index] || id }))
 }
 
+/**
+ * One row of `public.admin_member_conversations(_user_id uuid)`, mirroring the
+ * `returns table(...)` definition in docs/supabase-schema.sql.
+ *
+ * @typedef {Object} AdminMemberConversation
+ * @property {string} chat_id
+ * @property {string | null} title
+ * @property {string | null} chat_type
+ * @property {string} created_at
+ * @property {string[]} recipient_ids
+ * @property {string[]} recipient_names
+ * @property {number} message_count
+ * @property {string | null} last_message_at
+ * @property {string | null} last_preview
+ */
+
+/**
+ * One row of `public.admin_chat_messages(_chat_id uuid)`, mirroring the
+ * `returns table(...)` definition in docs/supabase-schema.sql.
+ *
+ * @typedef {Object} AdminChatMessage
+ * @property {string} message_id
+ * @property {string} [sender_id]
+ * @property {string} [sender_member_id]
+ * @property {string} [sender_name]
+ * @property {string} [message_type]
+ * @property {string} [content]
+ * @property {string} created_at
+ */
+
+/**
+ * @typedef {Object} AdminChatHistory
+ * @property {boolean} loading
+ * @property {string} error
+ * @property {AdminChatMessage[]} items
+ */
+
+// PostgREST answers a call to a function it has not indexed with PGRST202
+// ("Could not find the function … in the schema cache"). The helpers exist in
+// docs/supabase-schema.sql, so this is almost always a database whose schema
+// cache has not caught up — either the migration has not been applied yet or
+// PostgREST is still serving a pre-migration schema. Detecting the code lets the
+// page explain itself (and how to fix it) instead of dumping the raw PostgREST
+// text, and keeps a stale cache from looking like a bug in the view.
+function isSchemaCacheError(error) {
+  const code = String(error?.code || '')
+  if (code === 'PGRST202' || code === 'PGRST205') return true
+  return /schema cache/i.test(String(error?.message || ''))
+}
+
+function adminLoadErrorMessage(error, label) {
+  if (isSchemaCacheError(error)) {
+    return `${label} is not available yet. An administrator must apply the latest Supabase schema (docs/supabase-schema.sql), which installs the admin conversation helpers and reloads the PostgREST schema cache.`
+  }
+  return error?.message || `Could not load ${label}.`
+}
+
 // A member's conversation history. Reached by clicking a row in the Active users
 // list. The data comes from admin-only server helpers (they read chats directly
 // because the base-table RLS deliberately hides another member's threads), so
@@ -62,11 +119,11 @@ function recipientList(conversation) {
 export default function AdminUserConversations() {
   const { userId } = useParams()
   const [member, setMember] = useState(null)
-  const [conversations, setConversations] = useState([])
+  const [conversations, setConversations] = useState(/** @type {AdminMemberConversation[]} */ ([]))
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [expanded, setExpanded] = useState(() => new Set())
-  const [histories, setHistories] = useState({})
+  const [histories, setHistories] = useState(/** @type {Record<string, AdminChatHistory>} */ ({}))
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -83,7 +140,7 @@ export default function AdminUserConversations() {
           supabase.rpc('admin_member_conversations', { _user_id: userId }),
         ])
         if (memberError) throw memberError
-        if (listError) throw listError
+        if (listError) throw new Error(adminLoadErrorMessage(listError, 'The conversations list'))
         setMember(row || null)
         setConversations(rows || [])
       }
@@ -112,7 +169,7 @@ export default function AdminUserConversations() {
         ? (await appwriteData('admin.chat.messages', { chatId })).messages || []
         : await (async () => {
           const { data, error: historyError } = await supabase.rpc('admin_chat_messages', { _chat_id: chatId })
-          if (historyError) throw historyError
+          if (historyError) throw new Error(adminLoadErrorMessage(historyError, 'This conversation’s history'))
           return data || []
         })()
       setHistories((current) => ({ ...current, [chatId]: { loading: false, error: '', items } }))

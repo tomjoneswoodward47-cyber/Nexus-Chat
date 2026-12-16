@@ -20,6 +20,7 @@ import { peerIdOf, chatDisplayName, isPreviewableMessage, cacheChatPreviewText }
 import { requiresE2EEEncryption } from '../../lib/crypto/envelope'
 import { resolveMessages, decodeContent, encodeReply } from '../../lib/chatProtocol'
 import { blockUser, unblockUser, getBlockedUserIds, isModerationAvailable } from '../../lib/moderation'
+import { isPinnedToBottom } from '../../lib/chatScroll'
 
 // Single placeholder for any encrypted message we cannot read yet (missing peer
 // key or a payload from another key), so pending and failed never look different.
@@ -60,7 +61,15 @@ export default function ChatView({ chat, onBack, autoStartCall = false }) {
   const [showSearch, setShowSearch] = useState(false)
   const [search, setSearch] = useState('')
   const [reacting, setReacting] = useState(false)
-  const messagesEndRef = useRef(null)
+  // The inner message scroller. Auto-scroll talks to this element directly
+  // (never to scrollIntoView) so bringing the newest message into view can never
+  // scroll an ancestor — scrolling every scrollable ancestor is what used to
+  // move the whole chat page (and the composer) when the mobile keyboard opened.
+  const scrollRef = useRef(null)
+  // Whether the reader is parked at the bottom of the thread. New messages and
+  // keyboard resizes only re-pin to the bottom while this is true, so a reader
+  // who scrolled up keeps their place.
+  const pinnedRef = useRef(true)
   // Message ids already attempted in this chat; keeps the decrypt effect from
   // retrying a failure on every render while still allowing a retry after the
   // next realtime refetch brings a fresh message list.
@@ -218,8 +227,30 @@ export default function ChatView({ chat, onBack, autoStartCall = false }) {
     }
   }, [chat.id, user?.id, onBack])
 
-  const scrollToBottom = useCallback(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'end' })
+  // Scrolls the message list itself to its newest message. Targeting the list's
+  // own scrollTop — rather than scrollIntoView on the anchor — keeps every other
+  // scroller (the window, the app shell) untouched, so the composer never gets
+  // pushed off-screen when the mobile keyboard opens. The explicit behavior also
+  // overrides the container's CSS `scroll-behavior: smooth`, so an instant
+  // bottom-pin during the keyboard animation never animates.
+  const scrollToBottom = useCallback((behavior = 'auto') => {
+    const el = scrollRef.current
+    if (!el) return
+    const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    const mode = behavior === 'smooth' && !reduceMotion ? 'smooth' : 'auto'
+    if (typeof el.scrollTo === 'function') {
+      el.scrollTo({ top: el.scrollHeight, behavior: mode })
+    } else {
+      el.scrollTop = el.scrollHeight
+    }
+  }, [])
+
+  // Remembers whether the reader is parked at the bottom so auto-scroll can
+  // respect where they are. The threshold absorbs sub-pixel and momentum
+  // rounding so "at the bottom" is not lost to a pixel of slack.
+  const handleListScroll = useCallback(() => {
+    const el = scrollRef.current
+    if (el) pinnedRef.current = isPinnedToBottom(el)
   }, [])
 
   useEffect(() => {
@@ -273,20 +304,40 @@ export default function ChatView({ chat, onBack, autoStartCall = false }) {
     })()
   }, [messages, chat.id, user?.id, readReceiptsEnabled, threadVisible])
 
+  // Pin to the newest message when the thread opens or a new message arrives
+  // while the reader is at the bottom; otherwise leave their scroll position
+  // exactly where it is.
   useEffect(() => {
-    scrollToBottom()
+    if (pinnedRef.current) scrollToBottom('smooth')
   }, [messages, scrollToBottom])
 
+  // The on-screen keyboard resizes the visual viewport, firing a burst of resize
+  // events while it animates. Coalesce them into one animation frame and only
+  // re-pin (instantly) when the reader was already at the bottom, so the list is
+  // never scrolled out from under them and the smooth scroll never fights the
+  // keyboard animation.
   useEffect(() => {
     const viewport = window.visualViewport
     if (!viewport) return
-    const onResize = () => scrollToBottom()
+    let frame = 0
+    const onResize = () => {
+      if (frame) return
+      frame = window.requestAnimationFrame(() => {
+        frame = 0
+        if (pinnedRef.current) scrollToBottom('auto')
+      })
+    }
     viewport.addEventListener('resize', onResize)
-    return () => viewport.removeEventListener('resize', onResize)
+    return () => {
+      if (frame) window.cancelAnimationFrame(frame)
+      viewport.removeEventListener('resize', onResize)
+    }
   }, [scrollToBottom])
 
   // Cached plaintext and in-flight attempts belong to one conversation only.
   useEffect(() => {
+    // A newly opened thread always starts pinned to its newest message.
+    pinnedRef.current = true
     setDecryptedMessages({})
     decryptFailuresRef.current = new Map()
     if (decryptRetryTimerRef.current) {
@@ -561,7 +612,7 @@ export default function ChatView({ chat, onBack, autoStartCall = false }) {
       <div className="flex-1 min-h-0 min-w-0 relative overflow-hidden" style={wallpaperStyle}>
         <div className="absolute inset-0 bg-card/60 pointer-events-none" />
         <div className="relative h-full flex flex-col min-h-0">
-          <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden chat-page-x py-5 space-y-3 sm:space-y-4 scroll-smooth">
+          <div ref={scrollRef} onScroll={handleListScroll} className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain chat-page-x py-5 space-y-3 sm:space-y-4 scroll-smooth">
             {visibleMessages.length === 0 ? (
               <div className="h-full flex items-center justify-center">
                 <div className="text-center">
@@ -585,7 +636,8 @@ export default function ChatView({ chat, onBack, autoStartCall = false }) {
                 />
               ))
             )}
-            <div ref={messagesEndRef} />
+            {/* Trailing spacer so the newest message never sits flush against the composer. */}
+            <div aria-hidden="true" />
           </div>
         </div>
       </div>

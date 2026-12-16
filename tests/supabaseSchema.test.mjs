@@ -139,6 +139,15 @@ test('admin conversation helpers stay admin-guarded in the schema and every data
       normalized,
       /revoke all on function public\.admin_member_conversations\(uuid\), public\.admin_chat_messages\(uuid\) from public, anon;/,
     )
+    // Applying the helpers must also refresh PostgREST's schema cache. Without
+    // this, a live database keeps serving its pre-migration cache and the RPC
+    // answers PGRST202 ("Could not find the function … in the schema cache")
+    // even though the function now exists — the exact Active-Users failure.
+    assert.match(
+      normalized,
+      /notify pgrst, 'reload schema';/,
+      'applying the admin helpers must reload the PostgREST schema cache',
+    )
   }
 
   // The wrappers are the only entries the browser can reach, and they are granted

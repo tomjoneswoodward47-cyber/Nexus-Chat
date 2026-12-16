@@ -37,13 +37,16 @@ function setGlobal(name, value) {
 // Minimal stand-in for the Capacitor global plus the LocalNotifications plugin
 // proxy, mimicking the proxy Capacitor builds from the native plugin headers.
 function stubCapacitor(platform = 'android', overrides = {}) {
-  const calls = { registerPlugin: [], schedule: [], createChannel: [], registerActionTypes: [], listChannels: 0 }
+  const calls = { registerPlugin: [], schedule: [], createChannel: [], registerActionTypes: [], listChannels: 0, requestPermissions: 0 }
   const listeners = {}
 
   const plugin = {
     schedule: async (options) => { calls.schedule.push(options); return { notifications: options.notifications } },
     checkPermissions: async () => ({ display: 'granted' }),
-    requestPermissions: async () => ({ display: 'granted' }),
+    requestPermissions: async () => {
+      calls.requestPermissions += 1
+      return { display: 'granted' }
+    },
     listChannels: async () => { calls.listChannels += 1; return { channels: [] } },
     createChannel: async (channel) => { calls.createChannel.push(channel) },
     registerActionTypes: async (options) => { calls.registerActionTypes.push(options) },
@@ -299,7 +302,7 @@ test('bootstrap is idempotent so repeated mounts do not double-register listener
   }
 })
 
-test('incoming messages prefer the native tray and skip the web notification', async () => {
+test('background incoming messages use native delivery without prompting for permission', async () => {
   const { Capacitor, calls } = stubCapacitor('android')
   const shown = []
   const restores = [
@@ -314,15 +317,39 @@ test('incoming messages prefer the native tray and skip the web notification', a
         { permission: 'granted' },
       ),
     }),
+    setGlobal('document', { visibilityState: 'hidden' }),
   ]
   try {
     showIncomingNotification({ title: 'Ada', preview: 'Hi', chatId: 'chat-3' })
     await new Promise((resolve) => setImmediate(resolve))
     assert.equal(shown.length, 0)
     assert.equal(calls.schedule.length, 1)
+    assert.equal(calls.requestPermissions, 0)
     assert.equal(calls.schedule[0].notifications[0].extra.url, '/app/chat/chat-3')
   } finally {
     restores.reverse().forEach((restore) => restore())
+  }
+})
+
+test('denied native permission keeps the in-app popup and never prompts on message arrival', async () => {
+  const { Capacitor, calls } = stubCapacitor('android', {
+    checkPermissions: async () => ({ display: 'denied' }),
+  })
+  const browser = stubWindow()
+  const restoreCapacitor = setGlobal('Capacitor', Capacitor)
+  const restoreDocument = setGlobal('document', { visibilityState: 'hidden' })
+  try {
+    showIncomingNotification({ title: 'Ada', preview: 'A new message', chatId: 'chat-8' })
+    await new Promise((resolve) => setImmediate(resolve))
+
+    assert.equal(browser.events[0].type, 'nexus:incoming-notification')
+    assert.equal(browser.events[0].detail.preview, 'A new message')
+    assert.equal(calls.schedule.length, 0)
+    assert.equal(calls.requestPermissions, 0)
+  } finally {
+    restoreDocument()
+    restoreCapacitor()
+    browser.restore()
   }
 })
 

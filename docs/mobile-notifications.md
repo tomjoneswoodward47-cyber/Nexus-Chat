@@ -8,8 +8,10 @@ notification path kept intact.
 
 ## 1. Architecture
 
-A single delivery choke point decides which surface shows a notification, so the
-in-app popup, the sound and the OS notification never drift apart.
+A single delivery choke point dispatches the in-app popup and sound. Operating
+system notifications are shown only when the page is hidden or has lost focus and
+the user has already granted permission. Permission is requested only from the
+explicit Notifications settings action, never on app startup or message arrival.
 
 ```
 incoming message (Supabase realtime | Appwrite polling)
@@ -18,7 +20,8 @@ incoming message (Supabase realtime | Appwrite polling)
 showIncomingNotification()            src/lib/notifications.js
    ├── dispatch  'nexus:incoming-notification'  → NotificationStack (in-app, all platforms)
    ├── playNotificationSound()                  → WebAudio tone, honours mute/volume
-   └── createSystemNotification()
+   └── if page inactive and permission granted:
+         createSystemNotification()
          ├── native?  → showNativeNotification()      src/lib/nativeNotifications.js  (Android/iOS tray)
          └── web?     → registration.showNotification()  → new Notification()  (browser)
 ```
@@ -209,7 +212,9 @@ render (so a launching notification is not missed) and again from
 |----------|-----------|
 | Running on the web / SSR / Node tests | `isNativeNotificationsAvailable() === false`; every helper is inert and the service-worker + `Notification` path is used |
 | Plugin missing on a native build | `showNativeNotification` → `{ delivered: false, reason: 'unavailable' }`, delivery falls through to the web path |
-| Permission denied | `{ delivered: false, reason: 'denied' }`; the in-app popup and sound still fire; `requestNotificationPermission()` returns `denied` |
+| Permission denied | No system notification or repeated prompt; the in-app popup and sound still fire; `requestNotificationPermission()` returns `denied` |
+| Page visible and focused | Incoming messages use the in-app popup; no duplicate OS notification is shown |
+| Permission not yet requested | No prompt on load or message arrival; the user can opt in from Notifications settings |
 | Native call throws | Caught and reported as `reason: 'error'`; the web path is still attempted |
 | Android exact-alarm permission revoked | The plugin drops exact schedules; `checkExactNotificationSetting()` / `changeExactNotificationSetting()` are available if the app later needs to prompt |
 | Sound muted in settings | The tone is skipped; the popup and tray notification are still delivered |
@@ -232,8 +237,10 @@ npx eslint src/lib/nativeNotifications.js src/lib/notifications.js
 resolution order, 32-bit id derivation, payload normalization, check→request
 permission flow, bridge-error fail-closed, channel create/skip, action
 registration, Android vs iOS options, denied delivery, scheduling errors,
-cold-start buffering, dismiss filtering, bootstrap idempotence, and that native
-delivery suppresses the web notification.
+cold-start buffering, dismiss filtering, bootstrap idempotence, no permission
+request during delivery, and that native delivery suppresses the web notification.
+`tests/notifications.test.mjs` also covers explicit permission consent, active-page
+duplicate suppression, denied-permission behavior, and service-worker metadata.
 
 ### 6.2 Android device / emulator
 
@@ -279,11 +286,12 @@ adb install -r android/app/build/outputs/apk/debug/app-debug.apk
 
 Checks 1–7, with the on-emulator result:
 
-1. ✅ **Not** a first-launch prompt. `POST_NOTIFICATIONS` is requested lazily by
-   `showNativeNotification` → `ensureNativeNotificationPermission()` on the first
-   message, so the prompt is shown in context. On the emulator the request
-   resolves against the system dialog; granting flips the app's notification
-   importance from `NONE` to `DEFAULT` (`dumpsys notification --noredact`), and
+1. ✅ **Not** a first-launch or message-arrival prompt. `POST_NOTIFICATIONS` is
+   requested only from the explicit **Enable device alerts** control in
+   Notifications settings. `showNativeNotification` checks the current
+   permission and leaves the in-app popup available when permission is denied.
+   On the emulator, granting flips the app's notification importance from
+   `NONE` to `DEFAULT` (`dumpsys notification --noredact`), and
    `checkPermissions()` reports `prompt` while it is ungranted.
 2. ✅ `adb shell dumpsys notification --noredact | findstr nexus-messages` lists
    `NotificationChannel{mId='nexus-messages', mImportance=4, mLights=true,
@@ -353,10 +361,11 @@ Checks:
 - **Custom sound:** place `*.wav` in `android/app/src/main/res/raw/` and add it to
   the `createChannel` call (`sound: 'filename_without_extension'`). iOS needs the
   same file in the app bundle.
-- **Closed-app push** (server-initiated, app not running) is *not* covered by this
-  integration — it needs Web Push/FCM and a sender. `showIncomingNotification` is
-  the single place a push-driven delivery would plug in, and `public/sw.js`
-  already handles `push` and `notificationclick`.
+- **Closed-app push** (server-initiated, app not running) is *not* currently
+  configured: `public/sw.js` can display a received Web Push event, but this
+  repository has no Web Push subscription endpoint or message-push sender. That
+  requires a configured push provider and server-owned credentials; granting
+  browser notification permission alone does not provide offline delivery.
 - **Tests:** keep `tests/nativeNotifications.test.mjs` green — it is the guard
   against accidentally importing a `@capacitor/*` package into the web bundle or
   bypassing the shared delivery path.

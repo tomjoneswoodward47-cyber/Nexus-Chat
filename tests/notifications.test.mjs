@@ -29,14 +29,21 @@ function setGlobal(name, value) {
 
 // Builds a minimal browser-like environment: a window with a localStorage that
 // backs the flat settings keys, plus a recorded event log.
-function stubBrowser({ storage = {}, showNotification } = {}) {
+function stubBrowser({ storage = {}, showNotification, permission = 'granted', visibilityState = 'hidden' } = {}) {
   const store = new Map(Object.entries(storage).map(([key, value]) => [key, JSON.stringify(value)]))
   const events = []
   const shown = []
+  let permissionRequests = 0
 
   const NotificationStub = Object.assign(
     function Notification(title, options) { shown.push({ title, options, via: 'constructor' }) },
-    { permission: 'granted', requestPermission: async () => 'granted' },
+    {
+      permission,
+      requestPermission: async () => {
+        permissionRequests += 1
+        return permission
+      },
+    },
   )
 
   const restores = [
@@ -49,6 +56,10 @@ function stubBrowser({ storage = {}, showNotification } = {}) {
       constructor(type, init) { this.type = type; this.detail = init?.detail }
     }),
     setGlobal('Notification', NotificationStub),
+    setGlobal('document', {
+      visibilityState,
+      hasFocus: () => visibilityState === 'visible',
+    }),
   ]
 
   if (showNotification) {
@@ -65,6 +76,7 @@ function stubBrowser({ storage = {}, showNotification } = {}) {
   return {
     events,
     shown,
+    get permissionRequests() { return permissionRequests },
     restore: () => restores.reverse().forEach((restore) => restore()),
   }
 }
@@ -153,8 +165,39 @@ test('system notifications go through the service worker with action buttons', a
     assert.equal(title, 'New message')
     assert.equal(options.body, 'See you soon')
     assert.equal(options.tag, 'chat-9')
+    assert.equal(options.renotify, false)
+    assert.equal(options.badge, '/logo-192.png')
+    assert.equal(options.lang, 'en')
+    assert.equal(options.dir, 'auto')
     assert.deepEqual(options.actions, NOTIFICATION_ACTIONS)
     assert.equal(options.data.url, '/app')
+    assert.equal(options.data.chatId, undefined)
+  } finally {
+    browser.restore()
+  }
+})
+
+test('active sessions get the in-app alert without a duplicate operating-system notification', async () => {
+  const browser = stubBrowser({ visibilityState: 'visible' })
+  try {
+    showIncomingNotification({ title: 'New message', preview: 'Already on screen' })
+    await flush()
+    assert.equal(browser.events.length, 1)
+    assert.equal(browser.shown.length, 0)
+    assert.equal(browser.permissionRequests, 0)
+  } finally {
+    browser.restore()
+  }
+})
+
+test('a background message never prompts again when notification permission is denied', async () => {
+  const browser = stubBrowser({ permission: 'denied' })
+  try {
+    showIncomingNotification({ title: 'New message', preview: 'No permission' })
+    await flush()
+    assert.equal(browser.events.length, 1)
+    assert.equal(browser.shown.length, 0)
+    assert.equal(browser.permissionRequests, 0)
   } finally {
     browser.restore()
   }
@@ -271,9 +314,21 @@ test('the service worker handles notification clicks and push delivery', () => {
   assert.match(sw, /addEventListener\('notificationclick'/)
   assert.match(sw, /event\.action === 'dismiss'/)
   assert.match(sw, /self\.clients\.openWindow/)
+  assert.match(sw, /function notificationUrl\(value\)/)
+  assert.match(sw, /url\.origin === self\.location\.origin/)
   assert.match(sw, /addEventListener\('push'/)
   assert.match(sw, /self\.registration\.showNotification/)
+  assert.match(sw, /client\.visibilityState === 'visible' && client\.focused/)
+  assert.match(sw, /renotify: false/)
+  assert.match(sw, /badge: '\/logo-192\.png'/)
   assert.match(sw, /action: 'open'/)
+})
+
+test('browser permission is requested only from the explicit settings control', () => {
+  const settings = read('../src/components/chat/settings/NotificationsSettings.jsx')
+  assert.doesNotMatch(layout, /requestNotificationPermission|Notification permissions needed/)
+  assert.match(settings, /onClick=\{enableMessageNotifications\}/)
+  assert.match(settings, /await requestNotificationPermission\(\)/)
 })
 
 test('the in-app stack renders in every layout with a manual dismiss control', () => {

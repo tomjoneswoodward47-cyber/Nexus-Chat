@@ -6,11 +6,17 @@ import SettingsRow from './SettingsRow'
 import * as Switch from '@radix-ui/react-switch'
 import { supabase } from '../../../lib/supabase'
 import { isAppwriteAuthEnabled } from '../../../lib/appwrite'
+import { getNotificationPermission, requestNotificationPermission } from '../../../lib/notifications'
+import { isNativeNotificationsAvailable } from '../../../lib/nativeNotifications'
 
 export default function NotificationsSettings() {
   const [notificationSound, setNotificationSound] = useSetting('notificationSound', true)
   const [notificationTone, setNotificationTone] = useSetting('notificationTone', 'chime')
   const [notificationVolume, setNotificationVolume] = useSetting('notificationVolume', 0.5)
+  const [notificationPermission, setNotificationPermission] = useState('checking')
+  const [permissionBusy, setPermissionBusy] = useState(false)
+  const [permissionError, setPermissionError] = useState('')
+  const [permissionNotice, setPermissionNotice] = useState('')
   const [playingId, setPlayingId] = useState(null)
   const [phone, setPhone] = useState('')
   const [pendingPhone, setPendingPhone] = useState('')
@@ -20,6 +26,53 @@ export default function NotificationsSettings() {
   const [smsBusy, setSmsBusy] = useState(false)
   const [smsError, setSmsError] = useState('')
   const [smsNotice, setSmsNotice] = useState('')
+
+  useEffect(() => {
+    let active = true
+    const refreshPermission = async () => {
+      try {
+        const status = await getNotificationPermission()
+        if (active) setNotificationPermission(status)
+      } catch (error) {
+        if (active) {
+          setNotificationPermission('error')
+          setPermissionError(error?.message || 'Could not check notification permission.')
+        }
+      }
+    }
+
+    void refreshPermission()
+    window.addEventListener('focus', refreshPermission)
+    document.addEventListener('visibilitychange', refreshPermission)
+    return () => {
+      active = false
+      window.removeEventListener('focus', refreshPermission)
+      document.removeEventListener('visibilitychange', refreshPermission)
+    }
+  }, [])
+
+  const enableMessageNotifications = async () => {
+    setPermissionBusy(true)
+    setPermissionError('')
+    setPermissionNotice('')
+    try {
+      const status = await requestNotificationPermission()
+      setNotificationPermission(status)
+      if (status === 'granted') {
+        setPermissionNotice('Message alerts are enabled for this device.')
+      } else if (status === 'denied') {
+        setPermissionNotice('Notifications are blocked. Allow them in this site’s browser or device settings.')
+      } else if (status === 'unsupported') {
+        setPermissionNotice('System notifications are not supported on this device.')
+      } else {
+        setPermissionNotice('Notification permission was not granted.')
+      }
+    } catch (error) {
+      setPermissionError(error?.message || 'Could not enable message notifications.')
+    } finally {
+      setPermissionBusy(false)
+    }
+  }
 
   useEffect(() => {
     if (!supabase || isAppwriteAuthEnabled()) return undefined
@@ -128,6 +181,10 @@ export default function NotificationsSettings() {
 
   const tones = listNotificationTones()
   const supportsSmsSettings = Boolean(supabase) && !isAppwriteAuthEnabled()
+  const nativeNotifications = isNativeNotificationsAvailable()
+  const permissionGranted = notificationPermission === 'granted'
+  const permissionBlocked = notificationPermission === 'denied'
+  const permissionUnsupported = notificationPermission === 'unsupported' || notificationPermission === 'unavailable'
 
   const handlePreviewTone = useCallback(async (toneId) => {
     setPlayingId(toneId)
@@ -149,6 +206,47 @@ export default function NotificationsSettings() {
 
   return (
     <div className="space-y-8">
+      <section className="nx-card rounded-2xl border border-border bg-card p-5" aria-labelledby="message-notifications-title">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
+          <Bell className="mt-0.5 h-5 w-5 shrink-0 text-primary" aria-hidden="true" />
+          <div className="min-w-0 flex-1">
+            <h3 id="message-notifications-title" className="font-semibold text-foreground">Message alerts</h3>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Show an operating-system alert for incoming messages when this app is open but not in focus.
+              Your browser or device asks for permission only after you choose Enable. Offline alerts after
+              closing the app require a configured push service.
+            </p>
+            {permissionGranted ? (
+              <p className="mt-3 text-sm font-medium text-primary" role="status">System notifications are enabled on this device.</p>
+            ) : permissionBlocked ? (
+              <p className="mt-3 text-sm text-muted-foreground">Notifications are blocked. Allow them in this site’s browser or device settings.</p>
+            ) : permissionUnsupported ? (
+              <p className="mt-3 text-sm text-muted-foreground">System notifications are not supported on this device.</p>
+            ) : (
+              <>
+                {notificationPermission === 'error' && (
+                  <p className="mt-3 text-sm text-destructive">Notification permission could not be checked.</p>
+                )}
+                <button
+                  type="button"
+                  onClick={enableMessageNotifications}
+                  disabled={permissionBusy || notificationPermission === 'checking'}
+                  className="mt-3 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {permissionBusy
+                    ? 'Requesting permission…'
+                    : notificationPermission === 'checking'
+                      ? 'Checking permission…'
+                      : nativeNotifications ? 'Enable device alerts' : 'Enable browser alerts'}
+                </button>
+              </>
+            )}
+            {permissionError && <p role="alert" className="mt-3 text-sm text-destructive">{permissionError}</p>}
+            {permissionNotice && <p role="status" className="mt-3 text-sm text-muted-foreground">{permissionNotice}</p>}
+          </div>
+        </div>
+      </section>
+
       {supportsSmsSettings && (
         <section className="nx-card rounded-2xl border border-border bg-card p-5" aria-labelledby="sms-notifications-title">
           <div className="flex items-start gap-3">

@@ -11,7 +11,6 @@ import VoiceCallOverlay from '../components/chat/VoiceCallOverlay'
 import ErrorBoundary from '../components/ErrorBoundary'
 import SyncIndicator from '../components/SyncIndicator'
 import Header from '../components/Header'
-import { requestNotificationPermission, showSystemNotification } from '../lib/notifications'
 import { initializeNativeNotifications, onNativeNotificationAction } from '../lib/nativeNotifications'
 import { startRealtimeListeners, stopRealtimeListeners } from '../lib/persistence'
 import { publishMyPublicKey, applyE2EEDefaultForExistingAccount, shouldShowE2EEDefaultNotice, dismissE2EEDefaultNotice } from '../lib/crypto/e2ee'
@@ -40,17 +39,6 @@ export default function ChatLayout() {
   }, [theme])
 
   useEffect(() => {
-    async function initNotifications() {
-      const permission = await requestNotificationPermission()
-      if (permission !== 'granted') {
-        showSystemNotification({
-          title: 'Notification permissions needed',
-          preview: 'Enable browser notifications to stay informed of new messages and chat activity.',
-        })
-      }
-    }
-
-    initNotifications()
     applyE2EEDefaultForExistingAccount()
     // Republish the key and mirror mandatory encryption status for this device.
     void publishMyPublicKey()

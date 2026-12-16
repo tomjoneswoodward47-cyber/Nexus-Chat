@@ -79,14 +79,28 @@ export function parseNotificationExtra(extra) {
   return parsed
 }
 
-export async function ensureNativeNotificationPermission() {
+export async function getNativeNotificationPermission() {
   const plugin = nativeNotificationsPlugin()
   if (!plugin || typeof plugin.checkPermissions !== 'function') {
     return { granted: false, status: 'unavailable' }
   }
   try {
-    let status = await plugin.checkPermissions()
-    if (status?.display !== 'granted') status = await plugin.requestPermissions()
+    const status = await plugin.checkPermissions()
+    const display = status?.display || 'denied'
+    return { granted: display === 'granted', status: display }
+  } catch (error) {
+    return { granted: false, status: 'error', error }
+  }
+}
+
+export async function ensureNativeNotificationPermission() {
+  const permission = await getNativeNotificationPermission()
+  if (permission.granted || permission.status === 'unavailable' || permission.status === 'error') return permission
+
+  const plugin = nativeNotificationsPlugin()
+  if (typeof plugin?.requestPermissions !== 'function') return permission
+  try {
+    const status = await plugin.requestPermissions()
     const display = status?.display || 'denied'
     return { granted: display === 'granted', status: display }
   } catch (error) {
@@ -158,7 +172,9 @@ export async function registerNativeNotificationActions() {
 export async function showNativeNotification({ id, tag, chatId, title, body, url, scheduledAt, silent }) {
   if (!isNativeNotificationsAvailable()) return { delivered: false, reason: 'unavailable' }
 
-  const permission = await ensureNativeNotificationPermission()
+  // Delivery must never trigger a permission prompt. Consent is requested from
+  // the explicit Notifications settings control instead.
+  const permission = await getNativeNotificationPermission()
   if (!permission.granted) return { delivered: false, reason: 'denied' }
 
   const platform = nativePlatform()

@@ -182,6 +182,38 @@ async function checkSupabaseReachable() {
   }
 }
 
+// The conversation helpers are intentionally admin-only. Calling the public RPC
+// without a user token must either resolve and reject access, or report a schema
+// cache miss; it must never return conversation data.
+async function checkAdminMemberConversationsRpc() {
+  if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
+    record('SKIP', 'Admin conversations RPC available', 'Supabase URL or anon/publishable key is not set')
+    return
+  }
+
+  try {
+    const { createClient } = await import('@supabase/supabase-js')
+    const client = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    })
+    const { error } = await client.rpc('admin_member_conversations', {
+      _user_id: '00000000-0000-4000-8000-000000000000',
+    })
+
+    if (!error) {
+      record('FAIL', 'Admin conversations RPC available', 'an unauthenticated request unexpectedly succeeded')
+    } else if (error.code === 'PGRST202' || error.code === 'PGRST203' || /schema cache|could not find the function/i.test(error.message || '')) {
+      record('FAIL', 'Admin conversations RPC available', 'function is missing from the PostgREST schema cache')
+    } else if (error.code === '42501' || /admins only|permission denied/i.test(error.message || '')) {
+      record('PASS', 'Admin conversations RPC available', 'function resolved and denied unauthenticated access')
+    } else {
+      record('FAIL', 'Admin conversations RPC available', `unexpected response: ${error.message || error.code || 'unknown error'}`)
+    }
+  } catch (error) {
+    record('FAIL', 'Admin conversations RPC available', error.message || 'the RPC probe failed')
+  }
+}
+
 async function checkResend() {
   if (!RESEND_API_KEY) {
     record('SKIP', 'Resend API key valid', 'RESEND_API_KEY is not set')
@@ -282,6 +314,7 @@ async function main() {
   const admin = await getAdminClient()
 
   await checkSupabaseReachable()
+  await checkAdminMemberConversationsRpc()
   await checkRetiredObjects(admin)
   await checkModerationTables(admin)
   await checkResend()

@@ -2,6 +2,7 @@ import { playNotificationTone } from './notification-tones.js'
 import { readFromStorageQuick } from './settings-store.js'
 import { callHistorySnippet } from './callHistory.js'
 import {
+  getNativeNotificationPermission,
   ensureNativeNotificationPermission,
   isNativeNotificationsAvailable,
   showNativeNotification,
@@ -45,6 +46,15 @@ export function isSystemNotificationSupported() {
   return typeof window !== 'undefined' && 'Notification' in window
 }
 
+export async function getNotificationPermission() {
+  if (isNativeNotificationsAvailable()) {
+    const { status } = await getNativeNotificationPermission()
+    return status
+  }
+  if (!isSystemNotificationSupported()) return 'unsupported'
+  return Notification.permission
+}
+
 async function getServiceWorkerRegistration() {
   if (typeof navigator === 'undefined' || !navigator.serviceWorker) return null
   try {
@@ -71,13 +81,24 @@ async function createSystemNotification(detail) {
     if (result.delivered) return
   }
 
-  if (!isSystemNotificationSupported() || Notification.permission !== 'granted') return
+  const NotificationApi = typeof window !== 'undefined' ? window.Notification : null
+  if (!NotificationApi || NotificationApi.permission !== 'granted') return
 
   const options = {
     body: detail.preview,
     icon: detail.avatarUrl || '/logo-192.png',
+    badge: '/logo-192.png',
     tag: detail.tag || undefined,
-    data: { url: detail.url || '/app', notificationId: detail.id },
+    renotify: false,
+    timestamp: Date.now(),
+    lang: 'en',
+    dir: 'auto',
+    data: {
+      url: detail.url || '/app',
+      notificationId: detail.id,
+      chatId: detail.chatId,
+      type: detail.type,
+    },
   }
   if (detail.silent) options.silent = true
 
@@ -86,16 +107,23 @@ async function createSystemNotification(detail) {
     try {
       await registration.showNotification(detail.title, { ...options, actions: NOTIFICATION_ACTIONS })
       return
-    } catch {
-      // Fall through to the constructor when the worker cannot show it.
+    } catch (error) {
+      console.warn('Service worker could not display a notification; using the browser fallback.', error)
     }
   }
 
-  try {
-    new Notification(detail.title, options)
-  } catch {
-    // Ignore OS notification failures (unsupported options, denied permission).
-  }
+  new NotificationApi(detail.title, options)
+}
+
+function isPageInactive() {
+  if (typeof document === 'undefined') return false
+  return document.visibilityState === 'hidden' || document.hasFocus?.() === false
+}
+
+function displaySystemNotification(detail) {
+  void createSystemNotification(detail).catch((error) => {
+    console.warn('Could not display a system notification.', error)
+  })
 }
 
 function playNotificationSound() {
@@ -149,7 +177,9 @@ export function showIncomingNotification(params) {
   const detail = incomingDetail(params)
 
   dispatch(detail)
-  void createSystemNotification(detail)
+  // Keep the operating system alert for when the user has left the page; an
+  // in-app popup already covers an active session and avoids duplicate alerts.
+  if (isPageInactive()) displaySystemNotification(detail)
   playNotificationSound()
   return detail
 }
@@ -163,7 +193,7 @@ export function updateNotificationPreview(params) {
   const detail = incomingDetail(params)
 
   dispatch({ ...detail, update: true })
-  void createSystemNotification({ ...detail, silent: true })
+  if (isPageInactive()) displaySystemNotification({ ...detail, silent: true })
   return detail
 }
 
@@ -216,7 +246,7 @@ export function showSystemNotification({ title, preview, avatarUrl, type = 'syst
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent('nexus:system-notification', { detail }))
   }
-  void createSystemNotification(detail)
+  displaySystemNotification(detail)
   playNotificationSound()
   return detail
 }

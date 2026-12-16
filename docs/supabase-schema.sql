@@ -2569,3 +2569,12 @@ revoke all on function public.admin_member_conversations(uuid), public.admin_cha
   from public, anon;
 grant execute on function public.admin_member_conversations(uuid), public.admin_chat_messages(uuid)
   to authenticated;
+
+-- PostgREST resolves `supabase.rpc('admin_member_conversations')` through its own
+-- schema cache. When the function is created on a database that is already
+-- serving traffic, that cache can still hold the pre-migration schema and the
+-- call fails with "Could not find the function public.admin_member_conversations
+-- (_user_id) in the schema cache" (PGRST202) even though the function exists.
+-- Asking PostgREST to reload keeps the cache in step with this DDL so the admin
+-- conversations view works the moment the schema is applied.
+notify pgrst, 'reload schema';

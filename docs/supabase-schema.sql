@@ -1019,6 +1019,7 @@ do $$ begin alter publication supabase_realtime add table public.content_reports
 -- "Nexus member" placeholder. This resolver returns directory fields for a list
 -- of ids, following the same shape as lookup_member_by_nexus_id and
 -- list_my_contacts: security definer, directory fields only, authenticated only.
+drop function if exists public.list_member_profiles(uuid[]);
 create or replace function public.list_member_profiles(p_ids uuid[])
 returns table (
   id uuid,
@@ -1049,10 +1050,7 @@ as $$
 begin
   update public.members
   set online = coalesce(p_online, true),
-      last_seen = case
-        when coalesce(p_online, true) then now()
-        else coalesce(last_seen, now())
-      end
+      last_seen = now()
   where id = auth.uid();
 end;
 $$;

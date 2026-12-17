@@ -11,16 +11,15 @@ as $$
 begin
   update public.members
   set online = coalesce(p_online, true),
-      last_seen = case
-        when coalesce(p_online, true) then now()
-        else coalesce(last_seen, now())
-      end
+      last_seen = now()
   where id = auth.uid();
 end;
 $$;
 
 revoke execute on function public.heartbeat_member_presence(boolean) from public, anon;
 grant execute on function public.heartbeat_member_presence(boolean) to authenticated, service_role;
+
+drop function if exists public.list_member_profiles(uuid[]);
 
 create or replace function public.list_member_profiles(p_ids uuid[])
 returns table (

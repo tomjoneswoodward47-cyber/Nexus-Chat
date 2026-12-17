@@ -120,6 +120,17 @@ function isPageInactive() {
   return document.visibilityState === 'hidden' || document.hasFocus?.() === false
 }
 
+function isConversationActive(chatId) {
+  if (!chatId || typeof window === 'undefined' || isPageInactive()) return false
+  const match = window.location?.pathname?.match(/^\/app\/chat\/([^/]+)\/?$/)
+  if (!match) return false
+  try {
+    return decodeURIComponent(match[1]) === String(chatId)
+  } catch {
+    return match[1] === String(chatId)
+  }
+}
+
 function displaySystemNotification(detail) {
   void createSystemNotification(detail).catch((error) => {
     console.warn('Could not display a system notification.', error)
@@ -175,6 +186,7 @@ function incomingDetail({ id, title, preview, avatarUrl, type = 'message', url, 
 // Routing every incoming message through here keeps the three surfaces in sync.
 export function showIncomingNotification(params) {
   const detail = incomingDetail(params)
+  if (isConversationActive(detail.chatId)) return null
 
   dispatch(detail)
   // Keep the operating system alert for when the user has left the page; an
@@ -209,6 +221,8 @@ export function showIncomingMessageNotification(row, { chatId, senderName, decry
     tag: chatKey,
     chatId: chatKey,
   })
+
+  if (!detail) return null
 
   if (row?.encrypted && chatKey) {
     void resolveEncryptedPreview(row, detail, decrypt || decryptForPreview)

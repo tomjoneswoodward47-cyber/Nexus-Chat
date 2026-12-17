@@ -29,7 +29,7 @@ function setGlobal(name, value) {
 
 // Builds a minimal browser-like environment: a window with a localStorage that
 // backs the flat settings keys, plus a recorded event log.
-function stubBrowser({ storage = {}, showNotification, permission = 'granted', visibilityState = 'hidden' } = {}) {
+function stubBrowser({ storage = {}, showNotification, permission = 'granted', visibilityState = 'hidden', pathname = '/app' } = {}) {
   const store = new Map(Object.entries(storage).map(([key, value]) => [key, JSON.stringify(value)]))
   const events = []
   const shown = []
@@ -51,6 +51,7 @@ function stubBrowser({ storage = {}, showNotification, permission = 'granted', v
       dispatchEvent: (event) => { events.push(event); return true },
       localStorage: { getItem: (key) => (store.has(key) ? store.get(key) : null) },
       Notification: NotificationStub,
+      location: { pathname },
     }),
     setGlobal('CustomEvent', class CustomEvent {
       constructor(type, init) { this.type = type; this.detail = init?.detail }
@@ -190,6 +191,46 @@ test('active sessions get the in-app alert without a duplicate operating-system 
   }
 })
 
+test('messages in the foreground conversation do not show notification surfaces', async () => {
+  const browser = stubBrowser({ visibilityState: 'visible', pathname: '/app/chat/chat-42' })
+  try {
+    const detail = showIncomingMessageNotification(
+      { id: 'm-active', type: 'text', content: 'Already in this conversation', chat_id: 'chat-42' },
+      { chatId: 'chat-42' },
+    )
+    await flush()
+
+    assert.equal(detail, null)
+    assert.equal(browser.events.length, 0)
+    assert.equal(browser.shown.length, 0)
+  } finally {
+    browser.restore()
+  }
+})
+
+test('messages from other conversations still notify while a chat is open', () => {
+  const browser = stubBrowser({ visibilityState: 'visible', pathname: '/app/chat/chat-42' })
+  try {
+    showIncomingNotification({ title: 'Ada', preview: 'A different chat', chatId: 'chat-99' })
+    assert.equal(browser.events.length, 1)
+    assert.equal(browser.events[0].detail.chatId, 'chat-99')
+  } finally {
+    browser.restore()
+  }
+})
+
+test('an active conversation still gets a system notification when the page is hidden', async () => {
+  const browser = stubBrowser({ pathname: '/app/chat/chat-42' })
+  try {
+    showIncomingNotification({ title: 'Ada', preview: 'A hidden-tab message', chatId: 'chat-42' })
+    await flush()
+    assert.equal(browser.events.length, 1)
+    assert.equal(browser.shown.length, 1)
+  } finally {
+    browser.restore()
+  }
+})
+
 test('a background message never prompts again when notification permission is denied', async () => {
   const browser = stubBrowser({ permission: 'denied' })
   try {
@@ -263,6 +304,27 @@ test('an unreadable encrypted message keeps only the silent placeholder', async 
     assert.equal(browser.events.length, 1)
     assert.equal(browser.events[0].detail.preview, 'Encrypted message')
     assert.notEqual(browser.events[0].detail.update, true)
+  } finally {
+    browser.restore()
+  }
+})
+
+test('suppressed encrypted messages do not decrypt or emit a late preview update', async () => {
+  const browser = stubBrowser({ visibilityState: 'visible', pathname: '/app/chat/chat-active' })
+  try {
+    let decryptCalled = false
+    const detail = showIncomingMessageNotification(
+      { id: 'm-suppressed', type: 'text', encrypted: true, content: 'ciphertext', chat_id: 'chat-active' },
+      {
+        chatId: 'chat-active',
+        decrypt: async () => { decryptCalled = true; return 'Private text' },
+      },
+    )
+    await flush()
+
+    assert.equal(detail, null)
+    assert.equal(decryptCalled, false)
+    assert.equal(browser.events.length, 0)
   } finally {
     browser.restore()
   }

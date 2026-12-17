@@ -3,11 +3,8 @@
 @tailwind utilities;
 
 @layer base {
-  /* Light theme — the default design system. Vibrant, high-luminance surfaces
-     paired with near-black text so every pairing clears the WCAG AA contrast
-     floor. It is the token sheet the admin workspace, the auth screens and the
-     public pages always use; only the member app (/app) can opt into the dark
-     counterpart declared further down. */
+  /* Single light theme — all routes and surfaces use this token sheet. The
+     application deliberately does not expose a dark-mode variant. */
   :root {
     color-scheme: light;
 
@@ -37,8 +34,8 @@
     --destructive: 0 84% 55%;
     --destructive-foreground: 0 0% 100%;
 
-    --border: 42 50% 87%;
-    --input: 42 50% 87%;
+    --border: 268 35% 72%;
+    --input: 268 35% 72%;
     --ring: 207 100% 50%;
 
     --radius: 0.75rem;
@@ -97,68 +94,6 @@
     /* Horizontal gutter for the whole messaging surface — contact header,
        search bar, message list and composer. 12px is the floor at 320px. */
     --chat-page-pad: 12px;
-  }
-
-  /* Dark theme — opt-in from the member app. It redeclares the *same* token
-     names, so every semantic surface (`bg-card`, `text-foreground`,
-     `border-border`, …), every per-block card tint and the ambient layer flip
-     together with no component-level `dark:` utility. Values are chosen so the
-     body, muted, brand and destructive text all clear the WCAG AA 4.5:1 floor
-     against --background, --card and every --tint-* surface, and so the brand
-     surfaces that carry white text (--primary, --accent, --destructive) stay
-     dark enough for that white to clear the same floor. */
-  .dark {
-    color-scheme: dark;
-
-    --background: 222 47% 7%;
-    --foreground: 210 40% 96%;
-
-    --card: 222 40% 11%;
-    --card-foreground: 210 40% 96%;
-
-    --popover: 222 38% 13%;
-    --popover-foreground: 210 40% 96%;
-
-    --primary: 207 100% 42%;
-    --badge-blue: 207 100% 62%;
-    --badge-gold: 43 96% 58%;
-    --primary-foreground: 0 0% 100%;
-
-    --secondary: 222 30% 17%;
-    --secondary-foreground: 210 40% 96%;
-
-    --muted: 222 28% 16%;
-    --muted-foreground: 215 25% 74%;
-
-    /* 58% keeps white --accent-foreground at 5.1:1 (62% fell to 4.4:1). */
-    --accent: 270 85% 58%;
-    --accent-foreground: 0 0% 100%;
-
-    --destructive: 0 72% 47%;
-    --destructive-foreground: 0 0% 100%;
-
-    --border: 222 24% 24%;
-    --input: 222 24% 24%;
-    --ring: 207 100% 62%;
-
-    --font-color-primary: #eef2f7;
-    --font-color-secondary: #cbd5e1;
-    --font-color-accent: #7cc0ff;
-    --font-color-muted: #9fb0c6;
-
-    --primary-text: 207 100% 78%;
-    --destructive-text: 0 92% 78%;
-
-    /* Deep per-block tints: the same seven hues, darkened until they read as
-       substantial surfaces on the near-black page while keeping the light
-       --foreground and --muted-foreground text above the AA floor. */
-    --tint-orange: 24 55% 21%;
-    --tint-yellow: 43 50% 21%;
-    --tint-red: 0 50% 23%;
-    --tint-blue: 210 55% 23%;
-    --tint-green: 152 42% 21%;
-    --tint-violet: 268 45% 25%;
-    --tint-purple: 290 45% 25%;
   }
 
   /* Chat gutters follow the app's rhythm as the screen widens: 16px from 360px
@@ -231,15 +166,6 @@
     }
   }
 
-  @keyframes loading-progress {
-    0% {
-      transform: translateX(-120%);
-    }
-    55%,
-    100% {
-      transform: translateX(250%);
-    }
-  }
   to {
     transform: rotate(360deg);
   }
@@ -324,7 +250,9 @@
    tint, so no card block is ever left plain white. */
 .nx-card {
   --nx-card-tint: var(--tint-orange);
+  border: 2px solid hsl(var(--border));
   background-color: hsl(var(--nx-card-tint));
+  box-shadow: 0 8px 24px rgba(76, 29, 149, 0.10), 0 2px 6px rgba(15, 23, 42, 0.06);
 }
 
 .nx-card:nth-child(7n + 2 of .nx-card) {
@@ -597,20 +525,6 @@
     linear-gradient(135deg, #fff4d6 0%, #ffe3f1 42%, #dbe6ff 100%);
 }
 
-/* Dark theme: the same scene, dimmed to a deep navy wash. The member shell
-   paints `bg-background/70` over this layer, so an undimmed bright gradient
-   would lift the page to mid-grey and eat the light text's contrast headroom.
-   Only the wash and the grid opacity change — the animation, layout and
-   compositor-only behaviour are identical. */
-.dark .nx-ambient {
-  background:
-    radial-gradient(1100px 720px at 12% 6%, rgba(255, 168, 92, 0.16) 0%, rgba(255, 168, 92, 0) 58%),
-    radial-gradient(1000px 700px at 88% 12%, rgba(124, 90, 235, 0.20) 0%, rgba(124, 90, 235, 0) 60%),
-    radial-gradient(900px 900px at 78% 98%, rgba(46, 190, 130, 0.14) 0%, rgba(46, 190, 130, 0) 62%),
-    radial-gradient(820px 820px at 18% 96%, rgba(56, 130, 220, 0.18) 0%, rgba(56, 130, 220, 0) 60%),
-    linear-gradient(135deg, #0a0f1a 0%, #110d20 42%, #0a1220 100%);
-}
-
 /* Drifting grid of lines + dots. Oversized so the drift never exposes an edge. */
 .nx-ambient__grid {
   position: absolute;
@@ -623,12 +537,6 @@
   opacity: 0.22;
   will-change: transform;
   animation: nx-grid-drift 40s linear infinite;
-}
-
-/* The grid reads far brighter against the dark wash, so it is dialled back to
-   keep it a texture rather than a pattern competing with the content. */
-.dark .nx-ambient__grid {
-  opacity: 0.16;
 }
 
 @keyframes nx-grid-drift {

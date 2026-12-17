@@ -15,28 +15,13 @@ import { initializeNativeNotifications, onNativeNotificationAction } from '../li
 import { startRealtimeListeners, stopRealtimeListeners } from '../lib/persistence'
 import { publishMyPublicKey, applyE2EEDefaultForExistingAccount, shouldShowE2EEDefaultNotice, dismissE2EEDefaultNotice } from '../lib/crypto/e2ee'
 import { syncE2EEStatus } from '../lib/persistence'
-import { useTheme } from '../lib/themeContextState'
 import { useViewportInsets } from '../hooks/useViewportInsets'
 
 export default function ChatLayout() {
   const location = useLocation()
   const navigate = useNavigate()
   const [showE2eeNotice, setShowE2eeNotice] = useState(false)
-  const { theme } = useTheme()
   useViewportInsets()
-
-  // Dark mode is scoped to the member app. Putting the class on <html> (rather
-  // than on a wrapper) is what makes the body, the scrollbars, the native form
-  // controls (`color-scheme`) and every portalled overlay follow the theme;
-  // removing it on unmount is what keeps the admin workspace, the auth screens
-  // and the public pages on the bright theme they are designed for. The theme
-  // toggle only exists inside this shell, so the class and the control that
-  // drives it can never be out of step.
-  useEffect(() => {
-    const root = document.documentElement
-    root.classList.toggle('dark', theme === 'dark')
-    return () => root.classList.remove('dark')
-  }, [theme])
 
   useEffect(() => {
     applyE2EEDefaultForExistingAccount()
@@ -75,13 +60,11 @@ export default function ChatLayout() {
   }, [navigate])
 
   return (
-    <div className="chat-shell relative flex flex-col bg-background/70 overflow-hidden">
-      {/* Same shared ambient layer as the auth and admin shells: out-of-flow,
-          aria-hidden and pointer-events:none, so it paints the themed
-          background on every member page without touching layout or focus.
-          Its wash follows the active theme (see .dark .nx-ambient). */}
+    <div className="chat-shell relative flex flex-col bg-background overflow-hidden">
+      {/* Shared light ambient layer; out-of-flow and pointer-free so it paints
+          the unified canvas without affecting layout or interactions. */}
       <AmbientBackground density="sparse" seed={13} />
-      <Header showSignIn={false} showThemeToggle>
+      <Header showSignIn={false}>
         <AppTopNav variant="user" />
       </Header>
 

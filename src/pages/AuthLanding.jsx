@@ -31,7 +31,7 @@ const platforms = [
 
 export default function AuthLanding() {
   return (
-    <div className="relative min-h-screen bg-background/70 text-foreground transition-all pb-24 md:pb-0">
+    <div className="relative min-h-screen bg-background text-foreground transition-all pb-24 md:pb-0">
       <AmbientBackground seed={23} />
       <div className="mx-auto flex min-h-screen max-w-7xl flex-col justify-between px-4 py-4 sm:px-6 lg:px-8 lg:py-6">
         <Header />

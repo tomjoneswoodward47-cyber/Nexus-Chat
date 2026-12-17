@@ -1,17 +1,14 @@
 import { Link, useNavigate } from 'react-router-dom'
 import { useEffect, useState } from 'react'
 import { useAuth } from '../lib/authContextState'
-import { useTheme } from '../lib/themeContextState'
-import { IconButton } from './ui/Widgets'
 import Avatar from './chat/Avatar'
 
 function randomChoice(arr) {
   return arr[Math.floor(Math.random() * arr.length)]
 }
 
-export default function Header({ showSignIn = true, showThemeToggle = false, children }) {
+export default function Header({ showSignIn = true, children }) {
   const { user, logout } = useAuth()
-  const { isDark, toggleTheme } = useTheme()
   const navigate = useNavigate()
   const [logoStyle, setLogoStyle] = useState('brand-float')
   const [logoFailed, setLogoFailed] = useState(false)
@@ -27,9 +24,9 @@ export default function Header({ showSignIn = true, showThemeToggle = false, chi
   const isNative = typeof window !== 'undefined' && window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform()
 
   return (
-    <header className="sticky top-0 z-50 mx-auto flex w-full max-w-7xl flex-nowrap items-center justify-between gap-2 border-b border-border bg-card/80 text-foreground shadow-[0_18px_50px_rgba(15,23,42,0.10)] backdrop-blur-xl px-4 py-3 transition-all sm:gap-3 sm:px-6 sm:py-4 lg:px-8">
+    <header className="sticky top-0 z-50 mx-auto flex w-full flex-nowrap items-center justify-between gap-2 border-b-2 border-violet-900 bg-violet-700 text-white shadow-[0_10px_30px_rgba(76,29,149,0.22)] px-4 py-3 transition-all sm:gap-3 sm:px-6 sm:py-4 lg:px-8">
       <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
-        <div className="brand-badge nx-fx-lift flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-sky-500 via-cyan-400 to-blue-600 p-0.5 shadow-[0_18px_45px_rgba(59,130,246,0.30)] sm:h-[52px] sm:w-[52px] sm:rounded-[18px] sm:p-1">
+        <div className="brand-badge nx-fx-lift flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-fuchsia-500 via-violet-600 to-violet-800 p-0.5 shadow-[0_18px_45px_rgba(109,40,217,0.30)] sm:h-[52px] sm:w-[52px] sm:rounded-[18px] sm:p-1">
           <div className={`flex h-full w-full items-center justify-center overflow-hidden rounded-[9px] bg-slate-950 sm:rounded-[14px] ${logoStyle}`}>
             {logoFailed ? (
               <span aria-hidden="true" className="select-none text-sm font-black leading-none text-cyan-300 sm:text-lg">N</span>
@@ -47,30 +44,14 @@ export default function Header({ showSignIn = true, showThemeToggle = false, chi
           </div>
         </div>
         <div className="min-w-0 flex flex-col justify-center">
-          <h1 className="truncate text-base font-bold leading-none text-foreground sm:text-[clamp(1rem,4vw,1.125rem)]">Nexus Chat</h1>
-          <p className="truncate text-[10px] text-muted-foreground leading-tight sm:text-[11px] mt-0.5">Privacy-first encrypted messaging</p>
+          <h1 className="truncate text-base font-bold leading-none text-white sm:text-[clamp(1rem,4vw,1.125rem)]">Nexus Chat</h1>
+          <p className="truncate text-[10px] text-violet-100 leading-tight sm:text-[11px] mt-0.5">Privacy-first encrypted messaging</p>
         </div>
       </div>
 
       {children}
 
       <div className="flex shrink-0 flex-nowrap items-center justify-end gap-2 sm:gap-3">
-        {showThemeToggle && (
-          <IconButton
-            name={isDark ? 'theme-light' : 'theme-dark'}
-            label={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
-            size="md"
-            tone="bare"
-            onClick={toggleTheme}
-            aria-pressed={isDark}
-            data-theme-toggle={isDark ? 'dark' : 'light'}
-            className={`h-10 w-10 rounded-full border transition ${
-              isDark
-                ? 'border-primary/40 bg-primary/15 text-primary'
-                : 'border-border bg-muted text-foreground hover:bg-muted/80'
-            }`}
-          />
-        )}
         {user ? (
           <div className="relative">
             <button
@@ -104,7 +85,7 @@ export default function Header({ showSignIn = true, showThemeToggle = false, chi
           </div>
         ) : (
           !isNative && showSignIn && (
-            <Link to="/login" className="shrink-0 whitespace-nowrap rounded-full bg-primary px-3 py-2 text-sm font-semibold text-primary-foreground hover:bg-primary/90 transition sm:px-4">
+            <Link to="/login" className="shrink-0 whitespace-nowrap rounded-full bg-violet-800 px-3 py-2 text-sm font-semibold text-white ring-1 ring-white/30 hover:bg-violet-900 transition sm:px-4">
               Sign in
             </Link>
           )

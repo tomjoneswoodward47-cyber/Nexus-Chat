@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 
-export const MIN_LOADING_PRESENTATION_MS = 800
+export const MIN_LOADING_PRESENTATION_MS = 0
 export const LOADING_EXIT_MS = 180
 
 export function getLoadingExitDelay(startedAt, now = Date.now(), minimumMs = MIN_LOADING_PRESENTATION_MS) {

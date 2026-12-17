@@ -6,7 +6,6 @@ import { createContext, useContext } from 'react'
 // provider file stays fast-refresh friendly (see SettingsContext).
 export const THEME_STORAGE_KEY = 'nexus-theme'
 export const LIGHT_THEME = 'light'
-export const DARK_THEME = 'dark'
 
 export const DEFAULT_THEME = {
   theme: LIGHT_THEME,
@@ -26,23 +25,13 @@ export function useTheme() {
 // half-themed page. Storage access is wrapped because it throws outright in
 // some privacy modes.
 export function readStoredTheme() {
-  if (typeof window === 'undefined') return LIGHT_THEME
-  try {
-    return window.localStorage.getItem(THEME_STORAGE_KEY) === DARK_THEME ? DARK_THEME : LIGHT_THEME
-  } catch {
-    return LIGHT_THEME
-  }
+  return LIGHT_THEME
 }
 
-export function writeStoredTheme(theme) {
-  try {
-    window.localStorage.setItem(THEME_STORAGE_KEY, theme)
-  } catch {
-    // Storage can be unavailable (private mode / quota). The remembered theme
-    // still applies for this session; it just will not survive a reload.
-  }
+export function writeStoredTheme() {
+  return
 }
 
-export function resolveTheme(value) {
-  return value === DARK_THEME ? DARK_THEME : LIGHT_THEME
+export function resolveTheme() {
+  return LIGHT_THEME
 }

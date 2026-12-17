@@ -7,7 +7,7 @@ export default function Home() {
   return (
     <>
     <div className="flex md:hidden flex-1 min-h-0 overflow-hidden"><ChatSidebar activeTab="chats" onTabChange={() => navigate('/app')} /></div>
-    <div className="hidden md:flex flex-1 items-center justify-center bg-background/70 p-4 md:p-8">
+    <div className="hidden md:flex flex-1 items-center justify-center bg-background p-4 md:p-8">
       <div className="w-full max-w-xl text-center chat-enter">
         <div className="mb-6">
           <div className="mx-auto w-16 h-16 bg-primary/10 rounded-full flex items-center justify-center">

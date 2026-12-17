@@ -11,7 +11,7 @@ export function LoadingSplash({ label = 'Loading Nexus Chat', exiting = false })
       }`}
     >
       <div className="flex flex-col items-center text-center">
-        <div className="brand-badge flex h-[76px] w-[76px] items-center justify-center rounded-[26px] bg-gradient-to-br from-sky-500 via-cyan-400 to-blue-600 p-1 shadow-[0_18px_45px_rgba(59,130,246,0.3)]">
+        <div className="brand-badge flex h-[76px] w-[76px] items-center justify-center rounded-[26px] bg-violet-700 p-1 shadow-[0_18px_45px_rgba(109,40,217,0.28)]">
           <div className="flex h-full w-full items-center justify-center overflow-hidden rounded-[21px] bg-slate-950">
             <img
               src="/logo-192.png"
@@ -25,8 +25,8 @@ export function LoadingSplash({ label = 'Loading Nexus Chat', exiting = false })
         </div>
         <p className="mt-5 text-lg font-bold tracking-tight">Nexus Chat</p>
         <p className="mt-1 text-sm text-muted-foreground">{label}</p>
-        <div className="mt-6 h-1 w-36 overflow-hidden rounded-full bg-primary/15">
-          <span className="block h-full w-2/5 rounded-full bg-primary motion-safe:animate-[loading-progress_1.2s_ease-in-out_infinite]" />
+        <div className="mt-6 h-1 w-36 overflow-hidden rounded-full bg-violet-200" aria-hidden="true">
+          <span className="block h-full w-full rounded-full bg-violet-700" />
         </div>
       </div>
     </div>

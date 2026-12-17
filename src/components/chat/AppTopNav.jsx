@@ -25,8 +25,8 @@ export default function AppTopNav({ className = '' }) {
             onClick={() => navigate(tab.path)}
             className={`inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition ${
               isActive
-                ? 'bg-primary/10 text-primary shadow-sm'
-                : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+                ? 'bg-white text-violet-800 shadow-sm'
+                : 'text-violet-100 hover:bg-white/10 hover:text-white'
             }`}
             aria-current={isActive ? 'page' : undefined}
             title={tab.label}

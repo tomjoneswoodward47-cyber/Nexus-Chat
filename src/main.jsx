@@ -5,6 +5,8 @@ import App from "./App.jsx";
 import { initializeNativeNotifications } from "./lib/nativeNotifications.js";
 import "./index.css";
 
+document.documentElement.classList.remove("dark");
+
 // A lazy route or component can fail to load when a stale cached index.html
 // still references a content-hashed chunk that a later deploy replaced. Vite
 // reports this as `vite:preloadError`; reloading once fetches the current

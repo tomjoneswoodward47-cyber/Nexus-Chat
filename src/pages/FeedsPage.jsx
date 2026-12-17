@@ -827,7 +827,7 @@ export default function FeedsPage() {
   )
 
   return (
-    <div className="flex h-full flex-1 flex-col bg-background/70 text-foreground">
+    <div className="flex h-full flex-1 flex-col bg-background text-foreground">
       <div className="sticky top-0 z-10 border-b border-border bg-card shadow-sm">
         <div className="flex items-center gap-4 p-4">
           <button onClick={() => navigate('/app')} className="rounded-full p-2 transition hover:bg-muted">

@@ -172,7 +172,7 @@ export default function DownloadPage() {
   }
 
   return (
-    <div className="relative min-h-screen bg-background/70 pb-24 text-foreground sm:pb-20">
+    <div className="relative min-h-screen bg-background pb-24 text-foreground sm:pb-20">
       <AmbientBackground seed={41} />
       <Header />
 

@@ -1,11 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
-  DARK_THEME,
   DEFAULT_THEME,
   LIGHT_THEME,
   ThemeContext,
   THEME_STORAGE_KEY,
-  readStoredTheme,
   resolveTheme,
   writeStoredTheme,
 } from './themeContextState'
@@ -15,7 +13,11 @@ import {
 // (see src/layouts/ChatLayout.jsx), so the admin workspace, the auth screens
 // and the public pages keep the bright theme they are designed for.
 export function ThemeProvider({ children }) {
-  const [theme, setThemeState] = useState(readStoredTheme)
+  const [theme, setThemeState] = useState(LIGHT_THEME)
+
+  useEffect(() => {
+    document.documentElement.classList.remove('dark')
+  }, [])
 
   // Another tab changing the preference updates this one too. `storage` fires
   // only in the *other* documents, which is exactly the fan-out we want.
@@ -28,24 +30,20 @@ export function ThemeProvider({ children }) {
     return () => window.removeEventListener('storage', onStorage)
   }, [])
 
-  const setTheme = useCallback((next) => {
-    const resolved = resolveTheme(next)
-    setThemeState(resolved)
-    writeStoredTheme(resolved)
+  const setTheme = useCallback(() => {
+    setThemeState(LIGHT_THEME)
+    writeStoredTheme(LIGHT_THEME)
   }, [])
 
   const toggleTheme = useCallback(() => {
-    setThemeState((previous) => {
-      const next = previous === DARK_THEME ? LIGHT_THEME : DARK_THEME
-      writeStoredTheme(next)
-      return next
-    })
+    setThemeState(LIGHT_THEME)
+    writeStoredTheme(LIGHT_THEME)
   }, [])
 
   const value = useMemo(() => ({
     ...DEFAULT_THEME,
     theme,
-    isDark: theme === DARK_THEME,
+    isDark: false,
     setTheme,
     toggleTheme,
   }), [theme, setTheme, toggleTheme])

@@ -60,7 +60,7 @@ export default function ChatLayout() {
   }, [navigate])
 
   return (
-    <div className="chat-shell relative flex flex-col bg-background overflow-hidden">
+    <div className="chat-shell relative flex min-h-0 flex-col overflow-hidden bg-background">
       {/* Shared light ambient layer; out-of-flow and pointer-free so it paints
           the unified canvas without affecting layout or interactions. */}
       <AmbientBackground density="sparse" seed={13} />

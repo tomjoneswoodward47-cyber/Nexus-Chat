@@ -101,7 +101,21 @@ export async function flushCallTraces(store, { client = supabase, userId, online
  */
 export function startCallTraceSync(store, { getUserId, client = supabase, intervalMs = TRACE_SYNC_INTERVAL_MS } = {}) {
   let retryTimer = null
-  let inFlight = null
+  let inFlight = false
+  let inFlightPromise = null
+
+  const resetRetryLock = () => {
+    if (retryTimer) {
+      globalThis.clearTimeout(retryTimer)
+      retryTimer = null
+    }
+    syncStatus = {
+      ...syncStatus,
+      consecutiveFailures: 0,
+      retryCount: 0,
+      retryLimitReached: false,
+    }
+  }
 
   const scheduleRetry = () => {
     if (retryTimer || syncStatus.retryCount >= TRACE_SYNC_MAX_RETRIES) {
@@ -117,8 +131,9 @@ export function startCallTraceSync(store, { getUserId, client = supabase, interv
   }
 
   const flush = () => {
-    if (inFlight) return inFlight
-    inFlight = (async () => {
+    if (inFlight) return inFlightPromise
+    inFlight = true
+    inFlightPromise = (async () => {
       let result
       try {
         result = await flushCallTraces(store, { client, userId: getUserId?.() })
@@ -151,21 +166,26 @@ export function startCallTraceSync(store, { getUserId, client = supabase, interv
         }
       }
       return result
-    })()
-    inFlight.finally(() => { inFlight = null })
-    return inFlight
+    })().finally(() => {
+      inFlight = false
+      inFlightPromise = null
+    })
+    return inFlightPromise
   }
   const timer = globalThis.setInterval(() => { void flush() }, intervalMs)
 
-  const onWake = () => flush()
+  const onWake = () => {
+    resetRetryLock()
+    void flush()
+  }
   const onVisibility = () => {
-    if (typeof document === 'undefined' || document.visibilityState === 'visible') flush()
+    if (typeof document !== 'undefined' && document.visibilityState === 'visible') onWake()
   }
 
   if (typeof window !== 'undefined') {
     window.addEventListener('online', onWake)
     window.addEventListener('focus', onWake)
-    document.addEventListener?.('visibilitychange', onVisibility)
+    if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisibility)
   }
 
   // Drain anything left over from a previous session as soon as we boot.
@@ -173,10 +193,14 @@ export function startCallTraceSync(store, { getUserId, client = supabase, interv
 
   return () => {
     globalThis.clearInterval(timer)
+    if (retryTimer) {
+      globalThis.clearTimeout(retryTimer)
+      retryTimer = null
+    }
     if (typeof window !== 'undefined') {
       window.removeEventListener('online', onWake)
       window.removeEventListener('focus', onWake)
-      document.removeEventListener?.('visibilitychange', onVisibility)
+      if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisibility)
     }
   }
 }

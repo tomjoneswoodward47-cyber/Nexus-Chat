@@ -332,6 +332,7 @@
      the keyboard's top edge while typing. Desktop keeps the full dynamic
      viewport unit. */
   .chat-shell {
+    height: 100vh;
     height: 100dvh;
   }
   @media (max-width: 767px) {

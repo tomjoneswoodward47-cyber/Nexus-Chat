@@ -85,7 +85,10 @@ export default function ChatLayout() {
         </div>
       )}
 
-      <div className="flex flex-1 min-h-0 min-w-0 overflow-hidden pb-[var(--chat-bottom-offset,72px)] md:pb-0">
+      <div
+        data-chat-layout-content
+        className="flex flex-1 min-h-0 min-w-0 overflow-hidden pb-[var(--chat-bottom-offset,72px)] md:pb-0"
+      >
         <div className="hidden md:flex md:w-96 flex-col bg-card border-r border-border">
           <ChatSidebar activeTab={activeTab} onTabChange={handleTabChange} />
         </div>

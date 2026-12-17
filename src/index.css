@@ -339,6 +339,12 @@
     .chat-shell {
       height: var(--vv-height, 100dvh);
     }
+    .keyboard-open [data-chat-layout-content] {
+      padding-bottom: 0;
+    }
+    .keyboard-open [data-chat-composer] .chat-composer {
+      padding-bottom: var(--chat-gap);
+    }
   }
   /* While the keyboard is up the shell already ends at the keyboard, so the
      bottom navigation would overlap the composer. Hide it and let the composer
@@ -360,8 +366,7 @@
   /* Composer keeps the 8px vertical rhythm and adopts the shared chat gutter
      horizontally so it lines up with the header and message list. */
   .chat-composer {
-    position: sticky;
-    bottom: 0;
+    position: relative;
     z-index: 20;
     padding: var(--chat-gap) max(var(--chat-page-pad), env(safe-area-inset-right))
       var(--chat-gap) max(var(--chat-page-pad), env(safe-area-inset-left));

@@ -691,7 +691,7 @@ export default function ChatView({ chat, onBack, autoStartCall = false }) {
       </div>
 
       {sendError && <p role="alert" className="border-t border-destructive/30 bg-destructive/10 chat-page-x py-2 text-sm text-destructive break-words">{sendError}</p>}
-      <div ref={composerRef} data-chat-composer className="sticky bottom-0 z-20 flex-shrink-0">
+      <div ref={composerRef} data-chat-composer className="relative z-20 flex-shrink-0">
         <MessageInput onSendMessage={handleSendMessage} reply={reply} onCancelReply={() => setReply(null)} chatId={chat.id} focusSignal={focusSignal} />
       </div>
 

@@ -67,7 +67,7 @@ export function useViewportInsets() {
       const keyboardOpen = inset > 0 || (width <= MOBILE_MAX_WIDTH && baselineHeight - height > KEYBOARD_MIN_SHRINK)
       // While typing the shell already ends at the keyboard, so the composer
       // only needs the 8px rhythm; the bottom nav is hidden for the same reason.
-      const offset = keyboardOpen ? GAP : navHeight + GAP
+      const offset = keyboardOpen ? 0 : navHeight + GAP
       root.style.setProperty('--vv-height', `${Math.round(height)}px`)
       root.style.setProperty('--bottom-nav-height', `${Math.round(navHeight)}px`)
       root.style.setProperty('--keyboard-inset', `${Math.round(inset)}px`)

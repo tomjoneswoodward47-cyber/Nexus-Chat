@@ -12,18 +12,19 @@ const NAV_SELECTOR = '[data-chat-bottom-nav]'
 const GAP = 8
 
 function readViewport() {
-  if (typeof window === 'undefined') return { height: 0, inset: 0 }
+  if (typeof window === 'undefined') return { height: 0, inset: 0, offsetTop: 0 }
   const viewport = window.visualViewport
   const innerHeight = window.innerHeight
-  if (!viewport) return { height: innerHeight, inset: 0 }
+  if (!viewport) return { height: innerHeight, inset: 0, offsetTop: 0 }
   // Pinch-zoom shrinks the visual viewport too; only trust it at 1x so a zoomed
   // page never collapses the app shell.
   const height = viewport.scale > 1.01 ? innerHeight : viewport.height
   // iOS keeps window.innerHeight when the keyboard opens while the visual
   // viewport shrinks; offsetTop covers the visual-viewport scroll iOS applies to
   // reveal a focused field.
-  const inset = innerHeight - viewport.height - viewport.offsetTop
-  return { height, inset: inset > KEYBOARD_MIN_INSET ? inset : 0 }
+  const offsetTop = viewport.offsetTop || 0
+  const inset = innerHeight - viewport.height - offsetTop
+  return { height, inset: inset > KEYBOARD_MIN_INSET ? inset : 0, offsetTop }
 }
 
 /**
@@ -55,7 +56,7 @@ export function useViewportInsets() {
 
     const write = () => {
       frame = 0
-      const { height, inset } = readViewport()
+      const { height, inset, offsetTop } = readViewport()
       const width = window.innerWidth
       // A different width means a rotation or window resize: the old height is
       // no longer a valid keyboard-free baseline.
@@ -69,6 +70,7 @@ export function useViewportInsets() {
       // only needs the 8px rhythm; the bottom nav is hidden for the same reason.
       const offset = keyboardOpen ? 0 : navHeight + GAP
       root.style.setProperty('--vv-height', `${Math.round(height)}px`)
+      root.style.setProperty('--vv-offset', `${Math.round(offsetTop)}px`)
       root.style.setProperty('--bottom-nav-height', `${Math.round(navHeight)}px`)
       root.style.setProperty('--keyboard-inset', `${Math.round(inset)}px`)
       root.style.setProperty('--chat-bottom-offset', `${Math.round(offset)}px`)

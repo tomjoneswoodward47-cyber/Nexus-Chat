@@ -334,16 +334,32 @@
   .chat-shell {
     height: 100vh;
     height: 100dvh;
+    max-height: 100dvh;
+    min-height: 0;
+    overflow: hidden;
+    overscroll-behavior: none;
   }
   @media (max-width: 767px) {
     .chat-shell {
       height: var(--vv-height, 100dvh);
+      max-height: var(--vv-height, 100dvh);
+    }
+    html.keyboard-open,
+    html.keyboard-open body {
+      height: var(--vv-height, 100dvh);
+      overflow: hidden;
+      overscroll-behavior: none;
     }
     .keyboard-open [data-chat-layout-content] {
       padding-bottom: 0;
     }
+    .keyboard-open [data-chat-composer],
     .keyboard-open [data-chat-composer] .chat-composer {
-      padding-bottom: var(--chat-gap);
+      touch-action: none;
+      overscroll-behavior: none;
+    }
+    .keyboard-open [data-chat-composer] .chat-composer {
+      padding-bottom: 0;
     }
   }
   /* While the keyboard is up the shell already ends at the keyboard, so the

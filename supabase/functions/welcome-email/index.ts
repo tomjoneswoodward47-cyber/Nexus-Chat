@@ -34,6 +34,9 @@ Deno.serve(async (req) => {
     if (!response.ok) {
       const details = await response.text()
       console.error(`Welcome email failed [${response.status}]: ${details}`)
+      if (response.status === 409 && details.includes('concurrent_idempotent_requests')) {
+        return json(202, { accepted: true, inProgress: true })
+      }
       return json(response.status, { error: 'Email provider rejected welcome mail', status: response.status, details })
     }
     const { error: markerError } = await admin.auth.admin.updateUserById(user.id, { app_metadata: { ...user.app_metadata, nexus_welcome_sent_at: new Date().toISOString() } })

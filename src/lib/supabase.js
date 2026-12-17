@@ -41,6 +41,9 @@ function throwEmailCodeError(body, fallback) {
 }
 
 async function invokeEmailCodeViaApi(payload) {
+  if (import.meta.env.DEV) {
+    return { status: 405, ok: false, body: null }
+  }
   const response = await fetch('/api/auth/email-code', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

@@ -7,6 +7,17 @@ import "./index.css";
 
 document.documentElement.classList.remove("dark");
 
+if (import.meta.env.DEV && "serviceWorker" in navigator) {
+  navigator.serviceWorker.getRegistrations()
+    .then((registrations) => Promise.all(registrations.map((registration) => registration.unregister())))
+    .catch(() => undefined)
+  if ("caches" in window) {
+    caches.keys()
+      .then((keys) => Promise.all(keys.filter((key) => key.startsWith("nexus-chat-")).map((key) => caches.delete(key))))
+      .catch(() => undefined)
+  }
+}
+
 // A lazy route or component can fail to load when a stale cached index.html
 // still references a content-hashed chunk that a later deploy replaced. Vite
 // reports this as `vite:preloadError`; reloading once fetches the current
@@ -33,7 +44,14 @@ window.addEventListener("vite:preloadError", (event) => {
   window.location.reload();
 });
 
-if ("serviceWorker" in navigator) {
+if (import.meta.env.PROD) {
+  const manifest = document.createElement("link")
+  manifest.rel = "manifest"
+  manifest.href = "/manifest.webmanifest"
+  document.head.appendChild(manifest)
+}
+
+if (import.meta.env.PROD && "serviceWorker" in navigator) {
   window.addEventListener("load", () => {
     navigator.serviceWorker.register("/sw.js", { updateViaCache: "none" }).catch(() => {
       console.warn("Service worker registration failed")

@@ -567,7 +567,7 @@ export default function ChatView({ chat, onBack, autoStartCall = false }) {
   ), [wallpaper.url, wallpaper.preview])
 
   return (
-    <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background">
+    <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden overscroll-none bg-background">
       <div className="bg-card border-b border-border chat-page-x py-2 sm:py-3 flex items-center justify-between flex-shrink-0">
         <div className="flex items-center gap-2 sm:gap-3 min-w-0">
           <ChatButton
@@ -660,7 +660,7 @@ export default function ChatView({ chat, onBack, autoStartCall = false }) {
       <div className="flex-1 min-h-0 min-w-0 relative overflow-hidden" style={wallpaperStyle}>
         <div className="absolute inset-0 bg-card/60 pointer-events-none" />
         <div className="relative h-full flex flex-col min-h-0">
-          <div ref={scrollRef} onScroll={handleListScroll} className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain chat-page-x py-5 space-y-3 sm:space-y-4 scroll-smooth">
+          <div ref={scrollRef} onScroll={handleListScroll} className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain touch-pan-y chat-page-x py-5 space-y-3 sm:space-y-4 scroll-smooth">
             {visibleMessages.length === 0 ? (
               <div className="h-full flex items-center justify-center">
                 <div className="text-center">
@@ -691,7 +691,7 @@ export default function ChatView({ chat, onBack, autoStartCall = false }) {
       </div>
 
       {sendError && <p role="alert" className="border-t border-destructive/30 bg-destructive/10 chat-page-x py-2 text-sm text-destructive break-words">{sendError}</p>}
-      <div ref={composerRef} data-chat-composer className="relative z-20 flex-shrink-0">
+      <div ref={composerRef} data-chat-composer className="relative z-20 flex-shrink-0 touch-none overscroll-none">
         <MessageInput onSendMessage={handleSendMessage} reply={reply} onCancelReply={() => setReply(null)} chatId={chat.id} focusSignal={focusSignal} />
       </div>
 

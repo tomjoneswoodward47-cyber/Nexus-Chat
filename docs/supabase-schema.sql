@@ -1059,6 +1059,11 @@ $$;
 revoke execute on function public.heartbeat_member_presence(boolean) from public, anon;
 grant execute on function public.heartbeat_member_presence(boolean) to authenticated, service_role;
 
+do $$ begin
+  alter publication supabase_realtime add table public.members;
+exception when duplicate_object then null;
+end $$;
+
 -- ===========================================================================
 -- Deployment record   2026-10-20
 -- ===========================================================================

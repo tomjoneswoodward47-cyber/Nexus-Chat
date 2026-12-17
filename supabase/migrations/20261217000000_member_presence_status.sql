@@ -42,3 +42,8 @@ language sql stable security definer set search_path = public as $$
 $$;
 revoke execute on function public.list_member_profiles(uuid[]) from public, anon;
 grant execute on function public.list_member_profiles(uuid[]) to authenticated, service_role;
+
+do $$ begin
+  alter publication supabase_realtime add table public.members;
+exception when duplicate_object then null;
+end $$;

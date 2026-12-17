@@ -45,3 +45,44 @@ export function formatPresenceStatus({ online = false, lastSeen = null } = {}, n
     dotClass: 'presence-offline',
   }
 }
+
+let presenceSyncDisposer = null
+
+export function startPresenceSync(client) {
+  if (!client) return () => {}
+  if (presenceSyncDisposer) return presenceSyncDisposer
+
+  let disposed = false
+  const heartbeat = (online) => {
+    if (disposed) return
+    Promise.resolve(client.rpc('heartbeat_member_presence', { p_online: online }))
+      .catch((error) => {
+        console.warn('Could not update member presence:', error?.message || error)
+      })
+  }
+  const sync = () => heartbeat(typeof document !== 'undefined' && document.visibilityState === 'visible')
+  const onVisibility = () => sync()
+  const onPageHide = () => heartbeat(false)
+
+  sync()
+  const interval = typeof window !== 'undefined'
+    ? window.setInterval(sync, 15000)
+    : null
+  if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisibility)
+  if (typeof window !== 'undefined') window.addEventListener('pagehide', onPageHide)
+
+  const dispose = () => {
+    if (disposed) return
+    disposed = true
+    if (interval) window.clearInterval(interval)
+    if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisibility)
+    if (typeof window !== 'undefined') window.removeEventListener('pagehide', onPageHide)
+    heartbeat(false)
+  }
+
+  presenceSyncDisposer = dispose
+  return () => {
+    dispose()
+    if (presenceSyncDisposer === dispose) presenceSyncDisposer = null
+  }
+}

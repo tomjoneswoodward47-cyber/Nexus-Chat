@@ -23,7 +23,7 @@ import { blockUser, unblockUser, getBlockedUserIds, isModerationAvailable } from
 import { isPinnedToBottom, readChatScrollPosition, writeChatScrollPosition } from '../../lib/chatScroll'
 import { supabase, isSupabaseConfigured } from '../../lib/supabase'
 import { isAppwriteAuthEnabled } from '../../lib/appwrite'
-import { formatPresenceStatus } from '../../lib/presenceStatus'
+import { formatPresenceStatus, startPresenceSync } from '../../lib/presenceStatus'
 
 // Single placeholder for any encrypted message we cannot read yet (missing peer
 // key or a payload from another key), so pending and failed never look different.
@@ -101,34 +101,10 @@ export default function ChatView({ chat, onBack, autoStartCall = false }) {
   const peerName = chatDisplayName(chat, user?.id)
 
   useEffect(() => {
-    if (!isSupabaseConfigured() || isAppwriteAuthEnabled() || !supabase) return undefined
-
-    const heartbeat = async (online) => {
-      try {
-        await supabase.rpc('heartbeat_member_presence', { p_online: online })
-      } catch (error) {
-        console.warn('Could not update member presence:', error?.message || error)
-      }
-    }
-    const updateVisiblePresence = () => {
-      void heartbeat(document.visibilityState === 'visible')
-    }
-
-    updateVisiblePresence()
-    const interval = window.setInterval(updateVisiblePresence, 30000)
-    const onVisibility = () => updateVisiblePresence()
-    const onPageHide = () => { void heartbeat(false) }
-
-    document.addEventListener('visibilitychange', onVisibility)
-    window.addEventListener('pagehide', onPageHide)
-
-    return () => {
-      window.clearInterval(interval)
-      document.removeEventListener('visibilitychange', onVisibility)
-      window.removeEventListener('pagehide', onPageHide)
-      void heartbeat(false)
-    }
-  }, [])
+    if (!user?.id || !isSupabaseConfigured() || isAppwriteAuthEnabled() || !supabase) return undefined
+    startPresenceSync(supabase)
+    return undefined
+  }, [user?.id])
 
   useEffect(() => {
     if (!peerId || isAppwriteAuthEnabled() || !supabase) {
@@ -154,9 +130,25 @@ export default function ChatView({ chat, onBack, autoStartCall = false }) {
 
     refreshPresence()
     const interval = window.setInterval(refreshPresence, 30000)
+    const channel = supabase
+      .channel(`nexus-member-presence:${peerId}`)
+      .on('postgres_changes', {
+        event: 'UPDATE',
+        schema: 'public',
+        table: 'members',
+        filter: `id=eq.${peerId}`,
+      }, (payload) => {
+        if (!active) return
+        setPeerPresence(formatPresenceStatus({
+          online: Boolean(payload.new?.online),
+          lastSeen: payload.new?.last_seen,
+        }))
+      })
+      .subscribe()
     return () => {
       active = false
       window.clearInterval(interval)
+      try { supabase.removeChannel(channel) } catch { /* Best-effort realtime cleanup. */ }
     }
   }, [peerId])
 

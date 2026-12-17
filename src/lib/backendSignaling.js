@@ -76,6 +76,9 @@ export function ringPayloadFromCall(call) {
     chatId: call.topic || '',
     kind: call.video ? CALL_KINDS.VIDEO : CALL_KINDS.VOICE,
     caller: { id: fromUserId, name: 'Nexus user', avatar: null },
+    seq: call.seq,
+    expiresAt: call.expiresAt,
+    status: call.status,
   })
 }
 
@@ -83,9 +86,12 @@ export function ringPayloadFromCall(call) {
 // `ringing` state is a no-op (the caller is already ringing); an `accepted`
 // state is the caller's cue to send its offer.
 const STATE_EVENT = {
+  ringing: CALL_EVENTS.RINGING,
   accepted: CALL_EVENTS.READY,
   declined: CALL_EVENTS.DECLINE,
   busy: CALL_EVENTS.BUSY,
+  canceled: CALL_EVENTS.CANCEL,
+  missed: CALL_EVENTS.HANGUP,
   ended: CALL_EVENTS.HANGUP,
 }
 
@@ -94,7 +100,16 @@ export function controlFromCallState(call) {
   const callId = String(call.id ?? '').trim()
   const event = STATE_EVENT[call.state]
   if (!callId || !event) return null
-  return { event, payload: { callId } }
+  return {
+    event,
+    payload: {
+      callId,
+      seq: Number(call.seq || 0),
+      status: call.status,
+      answeredBy: call.answeredBy || null,
+      expiresAt: call.expiresAt || null,
+    },
+  }
 }
 
 /**

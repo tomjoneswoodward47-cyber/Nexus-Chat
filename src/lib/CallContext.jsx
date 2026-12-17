@@ -44,6 +44,9 @@ import {
   readActiveCallSession,
   writeActiveCallSession,
 } from './callSessionPersistence'
+import { createCallToneController } from './callTones'
+import { createCallToneState, reduceCallToneState } from './callToneState'
+import callSync from './callSync'
 
 // One durable trace buffer for the whole app session. Kept at module scope so a
 // call's timeline survives re-renders and the background outbox can drain it
@@ -231,6 +234,8 @@ export function CallProvider({ children }) {
   // The active self-hosted signalling client, set once it connects. When null
   // (the default), call control falls back to the Supabase Realtime inbox.
   const backendRef = useRef(null)
+  const toneControllerRef = useRef(createCallToneController())
+  const toneStateRef = useRef(createCallToneState())
 
   userIdRef.current = userId
   const videoSupported = useMemo(() => isWebRtcSupported() || isNativeCallAvailable(), [])
@@ -303,6 +308,7 @@ export function CallProvider({ children }) {
   }, [])
 
   const cleanupMedia = useCallback(() => {
+    const current = callRef.current
     if (typeof window !== 'undefined') {
       window.clearTimeout(ringTimerRef.current)
       window.clearTimeout(dismissTimerRef.current)
@@ -317,6 +323,9 @@ export function CallProvider({ children }) {
     qualityTimerRef.current = null
     reconnectTimerRef.current = null
     giveUpTimerRef.current = null
+    toneControllerRef.current.stopAll()
+    toneStateRef.current = reduceCallToneState(toneStateRef.current, { type: 'hangup' })
+    callSync.stopAlert(current?.id, 'cleanup')
 
     transportRef.current?.close?.()
     transportRef.current = null
@@ -374,7 +383,23 @@ export function CallProvider({ children }) {
   const endCallInternal = useCallback((patch = {}, notify = true) => {
     const current = callRef.current
     if (!current) return
-    if (notify) sendInbox(current.peerId, CALL_EVENTS.HANGUP, { callId: current.id })
+    if (notify) {
+      sendInbox(current.peerId, CALL_EVENTS.HANGUP, { callId: current.id })
+      dispatchCallNotification({
+        getAccessToken: async () => (await supabase?.auth.getSession())?.data?.session?.access_token,
+        userId: current.peerId,
+        callId: current.id,
+        chatId: current.chatId,
+        kind: current.kind,
+        fromName: user?.fullName || user?.firstName || user?.email,
+        status: patch.error === 'Call declined'
+          ? 'DECLINED'
+          : current.direction === 'outgoing'
+            ? 'CANCELED'
+            : 'ENDED',
+        seq: (current.seq || 1) + 1,
+      }).catch(() => {})
+    }
     // Record the ending outcome before the UI state is torn down. The error text
     // is the same one the user sees, mapped to a stable machine-readable result.
     const endingError = patch.error !== undefined ? patch.error : current.error
@@ -388,7 +413,7 @@ export function CallProvider({ children }) {
         if (callRef.current?.state === 'ended') setCallState(null)
       }, ENDED_DISMISS_MS)
     }
-  }, [cleanupMedia, recordCallHistory, sendInbox, setCallState])
+  }, [cleanupMedia, recordCallHistory, sendInbox, setCallState, user])
 
   const sendCall = useCallback((event, payload) => {
     const backend = backendRef.current
@@ -452,13 +477,16 @@ export function CallProvider({ children }) {
   const markConnected = useCallback(() => {
     const current = callRef.current
     if (!current || current.state === 'connected') return
+    toneControllerRef.current.stopAll()
+    callSync.stopAlert(current?.id, 'connected')
+    toneStateRef.current = reduceCallToneState(toneStateRef.current, { type: 'active' })
     if (typeof window !== 'undefined') {
       window.clearTimeout(ringTimerRef.current)
       window.clearInterval(durationTimerRef.current)
     }
     ringTimerRef.current = null
     const startedAt = current.startedAt || Date.now()
-    callRef.current = { ...current, state: 'connected', error: '', reconnecting: false, startedAt, duration: 0 }
+    callRef.current = { ...current, state: 'connected', error: '', reconnecting: false, isPlayingEarlyMedia: false, startedAt, duration: 0 }
     setCall(callRef.current)
     traceEvent(current.id, CALL_TRACE.CONNECTED, { engine: callRef.current.engine || null })
     engineFailuresRef.current = engineSucceeded().failures
@@ -506,6 +534,11 @@ export function CallProvider({ children }) {
     }
     if (!stream) return
     const activeCall = callRef.current
+    if (activeCall?.direction === 'outgoing' && activeCall.state === 'ringing') {
+      toneControllerRef.current.stopRingback()
+      toneStateRef.current = reduceCallToneState(toneStateRef.current, { type: 'early-media-183' })
+      patchCall({ isPlayingEarlyMedia: true })
+    }
     traceEvent(activeCall?.id, CALL_TRACE.REMOTE_AUDIO)
     // Re-assert the chosen route as remote audio starts: the platform finalises
     // its audio session here and can reset the route applied at call setup.
@@ -520,6 +553,19 @@ export function CallProvider({ children }) {
         audio.volume = 1
         audio.srcObject = stream
         audio.play?.().catch(() => {})
+        if (activeCall?.direction === 'outgoing' && activeCall.state === 'ringing') {
+          const audioTracks = typeof stream.getAudioTracks === 'function' ? stream.getAudioTracks() : []
+          audioTracks.forEach((track) => {
+            const onEnded = () => {
+              const stillRinging = callRef.current?.direction === 'outgoing' && callRef.current.state === 'ringing'
+              if (!stillRinging) return
+              toneStateRef.current = reduceCallToneState(toneStateRef.current, { type: 'early-media-ended' })
+              patchCall({ isPlayingEarlyMedia: false })
+              toneControllerRef.current.startRingback()
+            }
+            if (typeof track.addEventListener === 'function') track.addEventListener('ended', onEnded, { once: true })
+          })
+        }
       }
     }
     if (stream.getVideoTracks?.().length) setRemoteStream(stream)
@@ -638,12 +684,15 @@ export function CallProvider({ children }) {
       await transport.handleRemoteAnswer(payload.sdp)
       remoteSetRef.current = true
       await flushIce()
+      toneControllerRef.current.stopAll()
+      toneStateRef.current = reduceCallToneState(toneStateRef.current, { type: 'answered-200' })
+      patchCall({ isPlayingEarlyMedia: false })
       traceEvent(current.id, CALL_TRACE.ANSWER_RECEIVED)
     } catch {
       noteTransportFailure()
       endCallInternal({ error: 'The call could not be established' })
     }
-  }, [endCallInternal, flushIce, noteTransportFailure])
+  }, [endCallInternal, flushIce, noteTransportFailure, patchCall])
 
   const handleIce = useCallback((payload) => {
     const current = callRef.current
@@ -671,13 +720,49 @@ export function CallProvider({ children }) {
     }
   }, [patchCall])
 
+  const handleProgress = useCallback(async (payload) => {
+    const current = callRef.current
+    if (!current || current.direction !== 'outgoing' || !matchesCall(payload, current)) return
+    const statusCode = Number(payload.statusCode || payload.status || 0)
+    const earlyMedia = statusCode === 183 || payload.earlyMedia === true
+
+    if (earlyMedia) {
+      toneControllerRef.current.stopRingback()
+      toneStateRef.current = reduceCallToneState(toneStateRef.current, { type: 'early-media-183' })
+      patchCall({ isPlayingEarlyMedia: true })
+      if (payload.sdp) {
+        const transport = transportRef.current
+        if (transport) {
+          try {
+            await transport.handleRemoteAnswer(payload.sdp)
+            remoteSetRef.current = true
+            await flushIce()
+          } catch (error) {
+            traceEvent(current.id, 'early_media_sdp_failed', { error: error?.message || String(error) })
+          }
+        }
+      }
+      traceEvent(current.id, 'early_media_183', { hasSdp: Boolean(payload.sdp) })
+      return
+    }
+
+    if (statusCode === 180) {
+      if (!toneStateRef.current.earlyMediaActive) {
+        toneStateRef.current = reduceCallToneState(toneStateRef.current, { type: 'ringing-180' })
+        toneControllerRef.current.startRingback()
+      }
+    }
+  }, [flushIce, patchCall])
+
   const bindCallChannel = useCallback((channel) => {
     channel
       .on('broadcast', { event: CALL_EVENTS.OFFER }, ({ payload }) => { handleOffer(payload) })
       .on('broadcast', { event: CALL_EVENTS.ANSWER }, ({ payload }) => { handleAnswer(payload) })
       .on('broadcast', { event: CALL_EVENTS.ICE }, ({ payload }) => { handleIce(payload) })
       .on('broadcast', { event: CALL_EVENTS.MEDIA }, ({ payload }) => { handleMedia(payload) })
-  }, [handleOffer, handleAnswer, handleIce, handleMedia])
+      .on('broadcast', { event: CALL_EVENTS.PROGRESS }, ({ payload }) => { handleProgress(payload) })
+      .on('broadcast', { event: CALL_EVENTS.EARLY_MEDIA }, ({ payload }) => { handleProgress({ ...payload, statusCode: 183, earlyMedia: true }) })
+  }, [handleOffer, handleAnswer, handleIce, handleMedia, handleProgress])
 
   const openCallChannel = useCallback(async (callId) => {
     if (!supabase) return null
@@ -718,6 +803,7 @@ export function CallProvider({ children }) {
 
     const kind = target.video ? CALL_KINDS.VIDEO : CALL_KINDS.VOICE
     const id = createCallId()
+    const expiresAt = new Date(Date.now() + RING_TIMEOUT_MS).toISOString()
     const speakerphone = readCallSpeakerPreference()
     setCallState({
       id,
@@ -745,6 +831,9 @@ export function CallProvider({ children }) {
       // True once the RING actually reached the peer, so a finished call is only
       // recorded in the conversation when the other side was really rung.
       rang: false,
+      seq: 1,
+      status: 'RINGING',
+      expiresAt,
     })
     traceStart({
       callId: id,
@@ -837,6 +926,8 @@ export function CallProvider({ children }) {
       return
     }
     patchCall({ rang: true })
+    toneStateRef.current = reduceCallToneState(toneStateRef.current, { type: 'ringing-180' })
+    toneControllerRef.current.startRingback()
 
     // Wake the callee's devices with APNs/FCM so a backgrounded, suspended or
     // terminated app can still ring. Best-effort: the Realtime inbox ring above
@@ -849,6 +940,9 @@ export function CallProvider({ children }) {
       kind,
       fromName: user?.fullName || user?.firstName || user?.email,
       fromAvatar: user?.avatarUrl,
+      status: 'RINGING',
+      seq: 1,
+      expiresAt,
     }).catch(() => {})
 
     if (typeof window !== 'undefined') {
@@ -933,6 +1027,15 @@ export function CallProvider({ children }) {
       platform: detectPlatform(),
     })
     traceEvent(payload.callId, CALL_TRACE.RECEIVED, { kind })
+    toneStateRef.current = reduceCallToneState(toneStateRef.current, { type: 'incoming-ring' })
+    callSync.handleIncomingCallEvent({
+      callId: payload.callId,
+      seq: payload.seq,
+      status: payload.status || 'RINGING',
+      expiresAt: payload.expiresAt,
+    })
+    applyAudioRoute(readCallSpeakerPreference(), { force: true })
+      .catch((error) => console.error('Could not apply the incoming call audio route.', error))
     if (typeof window !== 'undefined') {
       ringTimerRef.current = window.setTimeout(() => {
         if (callRef.current?.id === payload.callId && callRef.current.state === 'ringing') {
@@ -940,7 +1043,7 @@ export function CallProvider({ children }) {
         }
       }, RING_TIMEOUT_MS)
     }
-  }, [endCallInternal, openCallChannel, sendInbox, setCallState])
+  }, [applyAudioRoute, endCallInternal, openCallChannel, sendInbox, setCallState])
 
   // Another device belonging to the callee answered or declined this call. Stop
   // ringing here WITHOUT notifying the peer or writing a history row: this device
@@ -950,6 +1053,9 @@ export function CallProvider({ children }) {
     if (!current || current.direction !== 'incoming' || current.state !== 'ringing' || !matchesCall(payload, current)) return
     if (typeof window !== 'undefined') window.clearTimeout(ringTimerRef.current)
     ringTimerRef.current = null
+    toneControllerRef.current.stopAll()
+    toneStateRef.current = reduceCallToneState(toneStateRef.current, { type: 'hangup' })
+    callSync.stopAlert(current.id, 'claimed')
     cleanupMedia()
     setCallState(null)
   }, [cleanupMedia, setCallState])
@@ -1024,6 +1130,14 @@ export function CallProvider({ children }) {
     }
   }, [cleanupMedia, endCallInternal, openCallChannel, recordCallHistory, setCallState])
 
+  const handleRinging = useCallback((payload) => {
+    const current = callRef.current
+    if (!current || current.direction !== 'outgoing' || !matchesCall(payload, current)) return
+    if (toneStateRef.current.earlyMediaActive) return
+    toneStateRef.current = reduceCallToneState(toneStateRef.current, { type: 'ringing-180' })
+    toneControllerRef.current.startRingback()
+  }, [])
+
   const handleReady = useCallback(async (payload) => {
     const current = callRef.current
     if (!current || !matchesCall(payload, current)) return
@@ -1036,6 +1150,9 @@ export function CallProvider({ children }) {
     }
     if (typeof window !== 'undefined') window.clearTimeout(ringTimerRef.current)
     ringTimerRef.current = null
+    toneControllerRef.current.stopAll()
+    toneStateRef.current = reduceCallToneState(toneStateRef.current, { type: 'answered-200' })
+    callSync.stopAlert(current.id, 'accepted')
     patchCall({ state: 'connecting', error: '' })
     traceEvent(current.id, CALL_TRACE.READY)
     await startOffer(current.id, current.kind)
@@ -1050,6 +1167,9 @@ export function CallProvider({ children }) {
       handleClaim(payload)
       return
     }
+    toneControllerRef.current.stopAll()
+    callSync.handleCallState({ callId: current.id, seq: payload.seq, status: 'DECLINED' })
+    toneStateRef.current = reduceCallToneState(toneStateRef.current, { type: 'declined-603' })
     endCallInternal({ error: 'Call declined' })
   }, [endCallInternal, handleClaim])
 
@@ -1060,12 +1180,18 @@ export function CallProvider({ children }) {
       handleClaim(payload)
       return
     }
+    toneControllerRef.current.stopAll()
+    callSync.handleCallState({ callId: current.id, seq: payload.seq, status: 'DECLINED' })
+    toneStateRef.current = reduceCallToneState(toneStateRef.current, { type: 'declined-486' })
     endCallInternal({ error: 'That contact is already on a call' })
   }, [endCallInternal, handleClaim])
 
   const handleHangup = useCallback((payload) => {
     const current = callRef.current
     if (!current || !matchesCall(payload, current)) return
+    toneControllerRef.current.stopAll()
+    callSync.handleCallState({ callId: current.id, seq: payload.seq, status: 'ENDED' })
+    toneStateRef.current = reduceCallToneState(toneStateRef.current, { type: 'hangup' })
     endCallInternal({ error: '' }, false)
   }, [endCallInternal])
 
@@ -1075,10 +1201,12 @@ export function CallProvider({ children }) {
     const channel = supabase.channel(inboxChannelName(userId), { config: { broadcast: { self: false } } })
     channel
       .on('broadcast', { event: CALL_EVENTS.RING }, ({ payload }) => { handleRing(payload) })
+      .on('broadcast', { event: CALL_EVENTS.RINGING }, ({ payload }) => { handleRinging(payload) })
       .on('broadcast', { event: CALL_EVENTS.READY }, ({ payload }) => { handleReady(payload) })
       .on('broadcast', { event: CALL_EVENTS.DECLINE }, ({ payload }) => { handleDecline(payload) })
       .on('broadcast', { event: CALL_EVENTS.BUSY }, ({ payload }) => { handleBusy(payload) })
       .on('broadcast', { event: CALL_EVENTS.HANGUP }, ({ payload }) => { handleHangup(payload) })
+      .on('broadcast', { event: CALL_EVENTS.CANCEL }, ({ payload }) => { handleHangup(payload) })
       .on('broadcast', { event: CALL_EVENTS.CLAIM }, ({ payload }) => { handleClaim(payload) })
       .on('broadcast', { event: CALL_EVENTS.TRANSFER }, ({ payload }) => { handleTransfer(payload) })
       .subscribe()
@@ -1086,7 +1214,7 @@ export function CallProvider({ children }) {
     return () => {
       try { supabase.removeChannel(channel) } catch { /* already removed */ }
     }
-  }, [userId, handleRing, handleReady, handleDecline, handleBusy, handleHangup, handleClaim, handleTransfer])
+  }, [userId, handleRing, handleRinging, handleReady, handleDecline, handleBusy, handleHangup, handleClaim, handleTransfer])
 
   // Native push fallback: register this device so a caller can ring it, and
   // route a pushed incoming call - including one that launched the app from a
@@ -1098,7 +1226,13 @@ export function CallProvider({ children }) {
     startCallPush({
       client: supabase,
       getUserId: () => userIdRef.current,
-      onCall: (call) => { handleRing(call) },
+      onCall: (call) => {
+        if (call.status && call.status !== 'RINGING') {
+          callSync.handleCallState(call)
+          return
+        }
+        handleRing(call)
+      },
     }).then((fn) => {
       if (active) stop = fn
       else fn()
@@ -1124,12 +1258,14 @@ export function CallProvider({ children }) {
       userId,
       handlers: {
         [CALL_EVENTS.RING]: handleRing,
+        [CALL_EVENTS.RINGING]: handleRinging,
         [CALL_EVENTS.READY]: handleReady,
         [CALL_EVENTS.DECLINE]: handleDecline,
         [CALL_EVENTS.BUSY]: handleBusy,
         [CALL_EVENTS.HANGUP]: handleHangup,
         [CALL_EVENTS.CLAIM]: handleClaim,
         [CALL_EVENTS.TRANSFER]: handleTransfer,
+        [CALL_EVENTS.CANCEL]: handleHangup,
       },
     }).then((result) => {
       if (active) handle = result
@@ -1139,7 +1275,7 @@ export function CallProvider({ children }) {
       active = false
       handle?.stop?.()
     }
-  }, [userId, handleRing, handleReady, handleDecline, handleBusy, handleHangup, handleClaim, handleTransfer])
+  }, [userId, handleRing, handleRinging, handleReady, handleDecline, handleBusy, handleHangup, handleClaim, handleTransfer])
 
   // Opt-in self-hosted signalling server (backend/): when VITE_SIGNALING_URL is
   // set this becomes the active signalling transport. It registers the user,
@@ -1160,6 +1296,7 @@ export function CallProvider({ children }) {
       requestTurn: true,
       handlers: {
         [CALL_EVENTS.RING]: handleRing,
+        [CALL_EVENTS.RINGING]: handleRinging,
         [CALL_EVENTS.READY]: handleReady,
         [CALL_EVENTS.DECLINE]: handleDecline,
         [CALL_EVENTS.BUSY]: handleBusy,
@@ -1170,7 +1307,17 @@ export function CallProvider({ children }) {
         [CALL_EVENTS.MEDIA]: handleMedia,
         [CALL_EVENTS.CLAIM]: handleClaim,
         [CALL_EVENTS.TRANSFER]: handleTransfer,
+        [CALL_EVENTS.CANCEL]: handleHangup,
         onTurnCredentials: (payload) => { applyTurnCredentials(payload) },
+        onError: (payload) => {
+          if (payload?.code === 'ALREADY_TERMINATED') {
+            callSync.stopAlert(payload.callId || callRef.current?.id, 'terminated_during_accept')
+            const current = callRef.current
+            if (current?.id === payload.callId) {
+              endCallInternal({ error: 'Call ended or answered on another device' }, false)
+            }
+          }
+        },
       },
     }).then((result) => {
       if (!active) { result?.stop?.(); return }
@@ -1182,7 +1329,7 @@ export function CallProvider({ children }) {
       backendRef.current = null
       handle?.stop?.()
     }
-  }, [userId, displayName, handleRing, handleReady, handleDecline, handleBusy, handleHangup, handleClaim, handleTransfer, handleOffer, handleAnswer, handleIce, handleMedia])
+  }, [userId, displayName, handleRing, handleRinging, handleReady, handleDecline, handleBusy, handleHangup, handleClaim, handleTransfer, handleOffer, handleAnswer, handleIce, handleMedia, endCallInternal])
 
   // Reconnect an active call after a full page reload or an app-session remount.
   // Browsers cannot keep a live RTCPeerConnection across a reload, so rebuilding
@@ -1239,6 +1386,8 @@ export function CallProvider({ children }) {
           const transport = await ensureTransport(restored.id, restored.kind)
           if (cancelled || callRef.current?.id !== restored.id) return
           setLocalStream(transport.getLocalStream())
+          toneStateRef.current = reduceCallToneState(toneStateRef.current, { type: 'ringing-180' })
+          toneControllerRef.current.startRingback()
           patchCall({ rang: true, reconnecting: false })
           const delivered = await sendInbox(restored.peerId, CALL_EVENTS.RING, buildRingPayload({
             callId: restored.id,
@@ -1264,6 +1413,13 @@ export function CallProvider({ children }) {
 
         if (restored.direction === 'incoming') {
           if (restored.state === 'ringing') {
+            toneStateRef.current = reduceCallToneState(toneStateRef.current, { type: 'incoming-ring' })
+            callSync.handleIncomingCallEvent({
+              callId: restored.id,
+              seq: 1,
+              status: 'RINGING',
+              expiresAt: restored.expiresAt || null,
+            })
             if (typeof window !== 'undefined') {
               ringTimerRef.current = window.setTimeout(() => {
                 if (callRef.current?.id === restored.id && callRef.current.state === 'ringing') {
@@ -1295,6 +1451,9 @@ export function CallProvider({ children }) {
     if (!current || current.direction !== 'incoming' || current.state !== 'ringing') return
     if (typeof window !== 'undefined') window.clearTimeout(ringTimerRef.current)
     ringTimerRef.current = null
+    callSync.stopAlert(current.id, 'accepted')
+    toneControllerRef.current.stopAll()
+    toneStateRef.current = reduceCallToneState(toneStateRef.current, { type: 'answered-200' })
     patchCall({ state: 'connecting', error: '' })
     traceEvent(current.id, CALL_TRACE.ACCEPTED)
     primeAudio()
@@ -1309,6 +1468,16 @@ export function CallProvider({ children }) {
     }
     patchCall({ localVideo: current.kind === CALL_KINDS.VIDEO })
     await sendInbox(current.peerId, CALL_EVENTS.READY, { callId: current.id })
+    dispatchCallNotification({
+      getAccessToken: async () => (await supabase?.auth.getSession())?.data?.session?.access_token,
+      userId: current.peerId,
+      callId: current.id,
+      chatId: current.chatId,
+      kind: current.kind,
+      status: 'ACCEPTED',
+      seq: (current.seq || 1) + 1,
+      answeredBy: { deviceId: userIdRef.current || 'web', surface: 'web' },
+    }).catch(() => {})
     // Tell our own other devices (which are subscribed to our inbox) that this
     // call is now being handled here, so they stop ringing it.
     sendInbox(userIdRef.current, CALL_EVENTS.CLAIM, { callId: current.id })
@@ -1317,7 +1486,19 @@ export function CallProvider({ children }) {
   const declineCall = useCallback(() => {
     const current = callRef.current
     if (current) {
+      callSync.stopAlert(current.id, 'declined')
+      toneControllerRef.current.stopAll()
+      toneStateRef.current = reduceCallToneState(toneStateRef.current, { type: 'declined-603' })
       sendInbox(current.peerId, CALL_EVENTS.DECLINE, { callId: current.id })
+      dispatchCallNotification({
+        getAccessToken: async () => (await supabase?.auth.getSession())?.data?.session?.access_token,
+        userId: current.peerId,
+        callId: current.id,
+        chatId: current.chatId,
+        kind: current.kind,
+        status: 'DECLINED',
+        seq: (current.seq || 1) + 1,
+      }).catch(() => {})
       // Stop this same call ringing on our other signed-in devices.
       sendInbox(userIdRef.current, CALL_EVENTS.CLAIM, { callId: current.id })
       traceEnd(current.id, { outcome: 'declined' })

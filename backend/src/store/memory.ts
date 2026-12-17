@@ -3,7 +3,16 @@
 // connection so a user with several open tabs stays online until the last one
 // disconnects.
 
-import type { CallRecord, CallState, PresenceStore } from '../types.js'
+import type { CallAnsweredBy, CallRecord, CallState, PresenceStore } from '../types.js'
+
+function statusFor(state: CallState): CallRecord['status'] {
+  if (state === 'ringing') return 'RINGING'
+  if (state === 'accepted') return 'ACCEPTED'
+  if (state === 'declined' || state === 'busy') return 'DECLINED'
+  if (state === 'canceled') return 'CANCELED'
+  if (state === 'missed') return 'MISSED'
+  return 'ENDED'
+}
 
 export class InMemoryStore implements PresenceStore {
   private readonly presence = new Map<string, Set<string>>()
@@ -38,10 +47,38 @@ export class InMemoryStore implements PresenceStore {
     return this.calls.get(callId) ?? null
   }
 
-  async updateCallState(callId: string, state: CallState): Promise<CallRecord | null> {
+  async updateCallState(
+    callId: string,
+    state: CallState,
+    answeredBy: CallAnsweredBy | null = null,
+  ): Promise<CallRecord | null> {
     const call = this.calls.get(callId)
     if (!call) return null
-    const updated: CallRecord = { ...call, state, updatedAt: new Date().toISOString() }
+    if (call.state !== 'ringing' && (state === 'accepted' || state === 'declined')) {
+      return call
+    }
+    if (call.state === 'ringing' && state !== 'ringing') {
+      // Every state leaving RINGING increments seq exactly once.
+      const updated: CallRecord = {
+        ...call,
+        state,
+        status: statusFor(state),
+        seq: call.seq + 1,
+        answeredBy: state === 'accepted' ? answeredBy : null,
+        updatedAt: new Date().toISOString(),
+      }
+      this.calls.set(callId, updated)
+      return updated
+    }
+    if (call.state === state) return call
+    const updated: CallRecord = {
+      ...call,
+      state,
+      status: statusFor(state),
+      seq: call.seq + 1,
+      answeredBy: state === 'accepted' ? answeredBy : call.answeredBy,
+      updatedAt: new Date().toISOString(),
+    }
     this.calls.set(callId, updated)
     return updated
   }

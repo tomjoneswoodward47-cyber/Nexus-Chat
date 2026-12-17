@@ -3,6 +3,9 @@ package com.nexus.chat.app;
 import android.Manifest;
 import android.content.Context;
 import android.os.Build;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
+import android.os.VibratorManager;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.PermissionState;
 import com.getcapacitor.Plugin;
@@ -40,6 +43,40 @@ public class NexusPushPlugin extends Plugin {
     private static NexusPushPlugin instance;
     private static String cachedToken;
     private static JSObject pendingCall;
+    private Vibrator vibrator;
+
+    private Vibrator getVibrator() {
+        if (vibrator != null) return vibrator;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            VibratorManager manager = getContext().getSystemService(VibratorManager.class);
+            vibrator = manager == null ? null : manager.getDefaultVibrator();
+        } else {
+            vibrator = (Vibrator) getContext().getSystemService(Context.VIBRATOR_SERVICE);
+        }
+        return vibrator;
+    }
+
+    @PluginMethod
+    public void startVibration(PluginCall call) {
+        Vibrator device = getVibrator();
+        if (device != null) {
+            long[] pattern = new long[] { 0, 1000, 1000 };
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                device.vibrate(VibrationEffect.createWaveform(pattern, 0));
+            } else {
+                device.vibrate(pattern, 0);
+            }
+        }
+        call.resolve(new JSObject());
+    }
+
+    @PluginMethod
+    public void stopVibration(PluginCall call) {
+        Vibrator device = getVibrator();
+        if (device != null) device.cancel();
+        CallNotifications.cancel(getContext());
+        call.resolve(new JSObject());
+    }
 
     @Override
     public void load() {

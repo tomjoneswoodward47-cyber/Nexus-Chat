@@ -50,6 +50,7 @@ test('normalizeIncomingCall keeps only well-formed call payloads', () => {
   const call = normalizeIncomingCall({ type: 'call', callId: 'c1', fromUserId: 'u1', fromName: 'Bo', kind: 'video' })
   assert.deepEqual(call, {
     callId: 'c1', chatId: '', fromUserId: 'u1', fromName: 'Bo', fromAvatar: null, kind: 'video',
+    status: 'RINGING', seq: 0, expiresAt: null,
   })
   // An unknown or missing kind is a voice call.
   assert.equal(normalizeIncomingCall({ callId: 'c1', fromUserId: 'u1' }).kind, 'voice')

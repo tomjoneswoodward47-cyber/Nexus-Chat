@@ -86,6 +86,22 @@ export function apnsContent(call) {
 // receives them untouched.
 export function apnsPayload(call) {
   const kind = call.kind === 'video' ? 'video' : 'voice'
+  const terminal = ['ACCEPTED','DECLINED','CANCELED','MISSED','ENDED'].includes(String(call.status || '').toUpperCase())
+  if (terminal) {
+    return {
+      aps: {
+        'content-available': 1,
+      },
+      v: call.v || 1,
+      type: 'call_state',
+      callId: call.callId,
+      chatId: call.chatId || '',
+      status: String(call.status).toUpperCase(),
+      seq: call.seq || 0,
+      expiresAt: call.expiresAt || '',
+      answeredBy: call.answeredBy || '',
+    }
+  }
   return {
     aps: {
       alert: apnsContent(call),
@@ -104,6 +120,10 @@ export function apnsPayload(call) {
     fromName: call.fromName || '',
     fromAvatar: call.fromAvatar || '',
     kind,
+    status: call.status || 'RINGING',
+    seq: call.seq || (call.status === 'RINGING' ? 1 : 0),
+    expiresAt: call.expiresAt || '',
+    answeredBy: call.answeredBy || '',
   }
 }
 

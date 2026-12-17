@@ -1,6 +1,3 @@
-const RECENT_WINDOW_MS = 15 * 60 * 1000
-const ONLINE_WINDOW_MS = 2 * 60 * 1000
-
 function sameLocalDay(left, right) {
   return left.getFullYear() === right.getFullYear()
     && left.getMonth() === right.getMonth()
@@ -16,32 +13,50 @@ export function formatPresenceStatus({ online = false, lastSeen = null } = {}, n
   const seenValid = seenAt && Number.isFinite(seenAt.getTime())
   const age = seenValid ? Math.max(0, now.getTime() - seenAt.getTime()) : Number.POSITIVE_INFINITY
 
-  if (online && age <= ONLINE_WINDOW_MS) {
+  if (online) {
     return { state: 'online', label: 'Online', dotClass: 'presence-online' }
-  }
-
-  if (seenValid && age <= RECENT_WINDOW_MS) {
-    return { state: 'recent', label: 'last seen recently', dotClass: 'presence-recent' }
   }
 
   if (!seenValid) {
     return { state: 'offline', label: 'Offline', dotClass: 'presence-offline' }
   }
 
+  if (age < 60 * 1000) {
+    return { state: 'recent', label: 'Last seen just now', dotClass: 'presence-recent' }
+  }
+  if (age < 60 * 60 * 1000) {
+    const minutes = Math.floor(age / (60 * 1000))
+    return { state: 'recent', label: `${minutes}${minutes === 1 ? 'min' : 'mins'} ago`, dotClass: 'presence-recent' }
+  }
+  if (age < 24 * 60 * 60 * 1000) {
+    const hours = Math.floor(age / (60 * 60 * 1000))
+    return { state: 'recent', label: `${hours}${hours === 1 ? 'hr' : 'hrs'} ago`, dotClass: 'presence-recent' }
+  }
+
+  if (age === 24 * 60 * 60 * 1000) {
+    return { state: 'recent', label: '24hrs ago', dotClass: 'presence-recent' }
+  }
+
   const yesterday = new Date(now)
   yesterday.setDate(yesterday.getDate() - 1)
-
-  if (sameLocalDay(seenAt, now)) {
-    return { state: 'offline', label: `last seen today ${formatTime(seenAt)}`, dotClass: 'presence-offline' }
-  }
   if (sameLocalDay(seenAt, yesterday)) {
-    return { state: 'offline', label: `last seen yesterday ${formatTime(seenAt)}`, dotClass: 'presence-offline' }
+    return { state: 'offline', label: `Last seen Yesterday at ${formatTime(seenAt)}`, dotClass: 'presence-offline' }
   }
 
-  const date = seenAt.toLocaleDateString([], { month: 'short', day: 'numeric' })
+  const dayAge = Math.floor((new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
+    - new Date(seenAt.getFullYear(), seenAt.getMonth(), seenAt.getDate()).getTime()) / (24 * 60 * 60 * 1000))
+  if (dayAge >= 2 && dayAge <= 6) {
+    const weekday = seenAt.toLocaleDateString([], { weekday: 'long' })
+    return { state: 'offline', label: `Last seen ${weekday} at ${formatTime(seenAt)}`, dotClass: 'presence-offline' }
+  }
+  if (dayAge >= 7) {
+    const date = seenAt.toLocaleDateString([], { month: 'short', day: 'numeric' })
+    return { state: 'offline', label: `Last seen ${date} at ${formatTime(seenAt)}`, dotClass: 'presence-offline' }
+  }
+
   return {
     state: 'offline',
-    label: `last seen ${date} at ${formatTime(seenAt)}`,
+    label: `Last seen ${seenAt.toLocaleDateString([], { month: 'short', day: 'numeric' })} at ${formatTime(seenAt)}`,
     dotClass: 'presence-offline',
   }
 }
@@ -61,8 +76,11 @@ export function startPresenceSync(client) {
       })
   }
   const sync = () => heartbeat(typeof document !== 'undefined' && document.visibilityState === 'visible')
-  const onVisibility = () => sync()
+  const onVisibility = () => heartbeat(
+    typeof document !== 'undefined' && document.visibilityState === 'visible',
+  )
   const onPageHide = () => heartbeat(false)
+  const onBeforeUnload = () => heartbeat(false)
 
   sync()
   const interval = typeof window !== 'undefined'
@@ -70,6 +88,7 @@ export function startPresenceSync(client) {
     : null
   if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisibility)
   if (typeof window !== 'undefined') window.addEventListener('pagehide', onPageHide)
+  if (typeof window !== 'undefined') window.addEventListener('beforeunload', onBeforeUnload)
 
   const dispose = () => {
     if (disposed) return
@@ -77,6 +96,7 @@ export function startPresenceSync(client) {
     if (interval) window.clearInterval(interval)
     if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisibility)
     if (typeof window !== 'undefined') window.removeEventListener('pagehide', onPageHide)
+    if (typeof window !== 'undefined') window.removeEventListener('beforeunload', onBeforeUnload)
     heartbeat(false)
   }
 

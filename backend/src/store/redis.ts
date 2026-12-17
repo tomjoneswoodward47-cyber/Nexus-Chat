@@ -3,12 +3,21 @@
 // carry a TTL so a crashed process cannot leave a call pinned forever.
 
 import { Redis } from 'ioredis'
-import type { CallRecord, CallState, PresenceStore } from '../types.js'
+import type { CallAnsweredBy, CallRecord, CallState, PresenceStore } from '../types.js'
 
 const PRESENCE_KEY = 'nexus:presence'
 const CONNECTION_KEY_PREFIX = 'nexus:presence:conns:'
 const CALL_KEY_PREFIX = 'nexus:call:'
 const CALL_TTL_SECONDS = 3600
+
+function statusFor(state: CallState): CallRecord['status'] {
+  if (state === 'ringing') return 'RINGING'
+  if (state === 'accepted') return 'ACCEPTED'
+  if (state === 'declined' || state === 'busy') return 'DECLINED'
+  if (state === 'canceled') return 'CANCELED'
+  if (state === 'missed') return 'MISSED'
+  return 'ENDED'
+}
 
 export class RedisStore implements PresenceStore {
   private readonly redis: Redis
@@ -57,12 +66,44 @@ export class RedisStore implements PresenceStore {
     return raw ? (JSON.parse(raw) as CallRecord) : null
   }
 
-  async updateCallState(callId: string, state: CallState): Promise<CallRecord | null> {
-    const existing = await this.getCall(callId)
-    if (!existing) return null
-    const updated: CallRecord = { ...existing, state, updatedAt: new Date().toISOString() }
-    await this.saveCall(updated)
-    return updated
+  async updateCallState(
+    callId: string,
+    state: CallState,
+    answeredBy: CallAnsweredBy | null = null,
+  ): Promise<CallRecord | null> {
+    const key = CALL_KEY_PREFIX + callId
+    for (;;) {
+      await this.redis.watch(key)
+      const raw = await this.redis.get(key)
+      if (!raw) {
+        await this.redis.unwatch()
+        return null
+      }
+      const existing = JSON.parse(raw) as CallRecord
+      if (existing.state !== 'ringing' && (state === 'accepted' || state === 'declined')) {
+        await this.redis.unwatch()
+        return existing
+      }
+      if (existing.state === state) {
+        await this.redis.unwatch()
+        return existing
+      }
+      const seq = existing.seq + 1
+      const updated: CallRecord = {
+        ...existing,
+        state,
+        status: statusFor(state),
+        seq,
+        answeredBy: state === 'accepted' ? answeredBy : existing.answeredBy,
+        updatedAt: new Date().toISOString(),
+      }
+      const results = await this.redis
+        .multi()
+        .set(key, JSON.stringify(updated), 'EX', CALL_TTL_SECONDS)
+        .exec()
+      if (results) return updated
+      // A competing node changed the call; retry against the latest snapshot.
+    }
   }
 
   async deleteCall(callId: string): Promise<void> {

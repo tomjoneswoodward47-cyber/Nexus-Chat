@@ -45,10 +45,18 @@ export const clientMessageSchema = z.discriminatedUnion('type', [
       callId: z.string().min(1).max(128).optional(),
     }),
   }),
-  z.object({ type: z.literal('call:accept'), payload: z.object({ callId: z.string().min(1) }) }),
-  z.object({ type: z.literal('call:decline'), payload: z.object({ callId: z.string().min(1) }) }),
+  z.object({
+    type: z.literal('call:accept'),
+    payload: z.object({
+      callId: z.string().min(1),
+      deviceId: z.string().min(1).max(128).optional(),
+      surface: z.enum(['web', 'mobile_app', 'phone_native']).optional(),
+    }),
+  }),
+  z.object({ type: z.literal('call:decline'), payload: z.object({ callId: z.string().min(1), deviceId: z.string().min(1).max(128).optional(), surface: z.enum(['web', 'mobile_app', 'phone_native']).optional() }) }),
   z.object({ type: z.literal('call:busy'), payload: z.object({ callId: z.string().min(1) }) }),
   z.object({ type: z.literal('call:end'), payload: z.object({ callId: z.string().min(1) }) }),
+  z.object({ type: z.literal('call:cancel'), payload: z.object({ callId: z.string().min(1) }) }),
   z.object({
     type: z.literal('sdp'),
     payload: z.object({ callId: z.string().min(1), sdp: sdpSchema, kind: callKindSchema }),

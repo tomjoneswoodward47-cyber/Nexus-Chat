@@ -5,15 +5,20 @@ import { formatPresenceStatus, startPresenceSync } from '../src/lib/presenceStat
 test('formats online and recently active recipients', () => {
   const now = new Date('2026-12-17T17:35:00')
   assert.equal(formatPresenceStatus({ online: true, lastSeen: '2026-12-17T17:34:30' }, now).label, 'Online')
-  assert.equal(formatPresenceStatus({ online: false, lastSeen: '2026-12-17T17:25:00' }, now).label, 'last seen recently')
+  assert.equal(formatPresenceStatus({ online: false, lastSeen: '2026-12-17T17:34:30' }, now).label, 'Last seen just now')
+  assert.equal(formatPresenceStatus({ online: false, lastSeen: '2026-12-17T17:34:00' }, now).label, '1min ago')
+  assert.equal(formatPresenceStatus({ online: false, lastSeen: '2026-12-17T17:33:00' }, now).label, '2mins ago')
+  assert.equal(formatPresenceStatus({ lastSeen: '2026-12-16T17:35:00' }, now).label, '24hrs ago')
 })
 
-test('formats today, yesterday, and older last-seen timestamps', () => {
+test('formats hours, yesterday, weekday, and older dates', () => {
   const now = new Date('2026-12-17T17:35:00')
-  assert.equal(formatPresenceStatus({ lastSeen: '2026-12-17T17:35:00' }, now).label, 'last seen recently')
-  assert.match(formatPresenceStatus({ lastSeen: '2026-12-17T12:00:00' }, now).label, /^last seen today/)
-  assert.match(formatPresenceStatus({ lastSeen: '2026-12-16T11:15:00' }, now).label, /^last seen yesterday/)
-  assert.match(formatPresenceStatus({ lastSeen: '2026-11-22T22:00:00' }, now).label, /^last seen Nov/)
+  assert.equal(formatPresenceStatus({ lastSeen: '2026-12-17T16:35:00' }, now).label, '1hr ago')
+  assert.equal(formatPresenceStatus({ lastSeen: '2026-12-17T15:35:00' }, now).label, '2hrs ago')
+  assert.match(formatPresenceStatus({ lastSeen: '2026-12-16T15:35:00' }, now).label, /^Last seen Yesterday at/)
+  assert.match(formatPresenceStatus({ lastSeen: '2026-12-16T11:15:00' }, now).label, /^Last seen Yesterday at/)
+  assert.match(formatPresenceStatus({ lastSeen: '2026-12-15T11:15:00' }, now).label, /^Last seen Tuesday at/)
+  assert.match(formatPresenceStatus({ lastSeen: '2026-11-22T22:00:00' }, now).label, /^Last seen Nov 22 at/)
 })
 
 test('presence sync sends an initial heartbeat and shares one lifecycle', () => {

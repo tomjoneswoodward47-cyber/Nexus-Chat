@@ -33,7 +33,7 @@ export function isPushSupported() {
 // the app into ringing for junk.
 export function normalizeIncomingCall(payload) {
   if (!payload || typeof payload !== 'object') return null
-  if (payload.type && payload.type !== 'call') return null
+  if (payload.type && !['call', 'call_state'].includes(payload.type)) return null
   const callId = String(payload.callId || '').trim()
   const fromUserId = String(payload.fromUserId || '').trim()
   if (!callId || !fromUserId) return null
@@ -44,6 +44,9 @@ export function normalizeIncomingCall(payload) {
     fromName: String(payload.fromName || '').trim() || 'Contact',
     fromAvatar: payload.fromAvatar ? String(payload.fromAvatar) : null,
     kind: String(payload.kind || '').toLowerCase() === 'video' ? 'video' : 'voice',
+    status: String(payload.status || (payload.type === 'call_state' ? 'ENDED' : 'RINGING')).toUpperCase(),
+    seq: Number(payload.seq || 0),
+    expiresAt: payload.expiresAt ? String(payload.expiresAt) : null,
   }
 }
 
@@ -164,6 +167,10 @@ export async function dispatchCallNotification({
   kind,
   fromName,
   fromAvatar,
+  status,
+  seq,
+  expiresAt,
+  answeredBy,
   fetchImpl = fetch,
   endpoint = CALL_PUSH_ENDPOINT,
 } = {}) {
@@ -182,7 +189,18 @@ export async function dispatchCallNotification({
         'Content-Type': 'application/json',
         Authorization: `Bearer ${accessToken}`,
       },
-      body: JSON.stringify({ userId, callId, chatId, kind, fromName, fromAvatar }),
+      body: JSON.stringify({
+        userId,
+        callId,
+        chatId,
+        kind,
+        fromName,
+        fromAvatar,
+        status,
+        seq,
+        expiresAt,
+        answeredBy,
+      }),
     })
     if (!response.ok) return { ok: false, status: response.status }
     const body = await response.json().catch(() => ({}))

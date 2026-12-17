@@ -17,15 +17,20 @@ export function normalizeKind(value) {
 }
 
 export function buildCallPush(call) {
+  const status = String(call.status || (call.type === 'call_state' ? 'ENDED' : 'RINGING')).toUpperCase()
   return {
     v: CALL_PUSH_VERSION,
-    type: 'call',
+    type: status === 'RINGING' ? 'call' : 'call_state',
     callId: String(call.callId || ''),
     chatId: String(call.chatId || ''),
     fromUserId: String(call.fromUserId || ''),
     fromName: String(call.fromName || 'Nexus user'),
     fromAvatar: call.fromAvatar ? String(call.fromAvatar) : '',
     kind: normalizeKind(call.kind),
+    status,
+    seq: Number(call.seq || (status === 'RINGING' ? 1 : 0)),
+    expiresAt: String(call.expiresAt || ''),
+    answeredBy: call.answeredBy ? JSON.stringify(call.answeredBy) : '',
   }
 }
 

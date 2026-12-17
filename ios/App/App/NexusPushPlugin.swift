@@ -1,6 +1,7 @@
 import Capacitor
 import UIKit
 import UserNotifications
+import UIKit
 
 @objc(NexusPushPlugin)
 public class NexusPushPlugin: CAPPlugin, CAPBridgedPlugin {
@@ -10,10 +11,14 @@ public class NexusPushPlugin: CAPPlugin, CAPBridgedPlugin {
     public let jsName = "NexusPush"
     public let pluginMethods: [CAPPluginMethod] = [
         CAPPluginMethod(name: "getToken", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "requestPermissions", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "requestPermissions", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "startVibration", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "stopVibration", returnType: CAPPluginReturnPromise)
     ]
 
     private var cachedToken: String?
+    private var vibrationTimer: Timer?
+    private let haptic = UINotificationFeedbackGenerator()
 
     @objc func getToken(_ call: CAPPluginCall) {
         call.resolve([
@@ -27,6 +32,27 @@ public class NexusPushPlugin: CAPPlugin, CAPBridgedPlugin {
             DispatchQueue.main.async {
                 call.resolve(["granted": granted])
             }
+        }
+    }
+
+    @objc func startVibration(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            self.vibrationTimer?.invalidate()
+            self.haptic.prepare()
+            let vibrate = {
+                self.haptic.notificationOccurred(.warning)
+            }
+            vibrate()
+            self.vibrationTimer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { _ in vibrate() }
+            call.resolve([:])
+        }
+    }
+
+    @objc func stopVibration(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            self.vibrationTimer?.invalidate()
+            self.vibrationTimer = nil
+            call.resolve([:])
         }
     }
 

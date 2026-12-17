@@ -22,10 +22,14 @@ export const CALL_KINDS = {
 
 export const CALL_EVENTS = {
   RING: 'ring',
+  RINGING: 'ringing',
   READY: 'ready',
   OFFER: 'offer',
   ANSWER: 'answer',
   ICE: 'ice',
+  PROGRESS: 'progress',
+  EARLY_MEDIA: 'early-media',
+  CANCEL: 'cancel',
   // Mute / camera state, sent on the per-call channel so a media toggle is not
   // a renegotiation. Renegotiation itself still rides on OFFER/ANSWER.
   MEDIA: 'media',
@@ -45,12 +49,14 @@ export const CALL_EVENTS = {
 
 export const INBOX_EVENTS = [
   CALL_EVENTS.RING,
+  CALL_EVENTS.RINGING,
   CALL_EVENTS.READY,
   CALL_EVENTS.DECLINE,
   CALL_EVENTS.BUSY,
   CALL_EVENTS.HANGUP,
   CALL_EVENTS.CLAIM,
   CALL_EVENTS.TRANSFER,
+  CALL_EVENTS.CANCEL,
 ]
 
 export const CALL_CHANNEL_EVENTS = [
@@ -58,6 +64,8 @@ export const CALL_CHANNEL_EVENTS = [
   CALL_EVENTS.ANSWER,
   CALL_EVENTS.ICE,
   CALL_EVENTS.MEDIA,
+  CALL_EVENTS.PROGRESS,
+  CALL_EVENTS.EARLY_MEDIA,
 ]
 
 function idOf(value) {
@@ -87,7 +95,7 @@ export function normalizeCallKind(value) {
   return String(value ?? '').trim().toLowerCase() === CALL_KINDS.VIDEO ? CALL_KINDS.VIDEO : CALL_KINDS.VOICE
 }
 
-export function buildRingPayload({ callId, chatId, caller, kind }) {
+export function buildRingPayload({ callId, chatId, caller, kind, seq = 1, expiresAt = null, status = 'RINGING' }) {
   return {
     callId: idOf(callId),
     chatId: idOf(chatId),
@@ -95,6 +103,9 @@ export function buildRingPayload({ callId, chatId, caller, kind }) {
     fromName: idOf(caller?.name) || 'Nexus user',
     fromAvatar: caller?.avatar || null,
     kind: normalizeCallKind(kind),
+    seq: Number.isFinite(Number(seq)) ? Number(seq) : 1,
+    expiresAt: expiresAt || null,
+    status,
   }
 }
 

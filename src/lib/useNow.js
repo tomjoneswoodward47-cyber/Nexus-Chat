@@ -6,8 +6,29 @@ export function useNow(intervalMs = 30000) {
   const [now, setNow] = useState(() => Date.now())
 
   useEffect(() => {
-    const id = setInterval(() => setNow(Date.now()), intervalMs)
-    return () => clearInterval(id)
+    let id = null
+    const update = () => setNow(Date.now())
+    const start = () => {
+      if (id) clearInterval(id)
+      id = setInterval(update, intervalMs)
+    }
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        update()
+        start()
+      } else if (id) {
+        clearInterval(id)
+        id = null
+      }
+    }
+    if (typeof document === 'undefined' || document.visibilityState !== 'hidden') {
+      start()
+    }
+    document?.addEventListener?.('visibilitychange', onVisibility)
+    return () => {
+      if (id) clearInterval(id)
+      document?.removeEventListener?.('visibilitychange', onVisibility)
+    }
   }, [intervalMs])
 
   return now

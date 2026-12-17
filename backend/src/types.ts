@@ -1,7 +1,12 @@
 // Shared domain types for the signalling layer and the persistence stores.
 
-export const CALL_STATES = ['ringing', 'accepted', 'declined', 'busy', 'ended'] as const
+export const CALL_STATES = ['ringing', 'accepted', 'declined', 'busy', 'canceled', 'missed', 'ended'] as const
 export type CallState = (typeof CALL_STATES)[number]
+export type CallStatus = 'RINGING' | 'ACCEPTED' | 'DECLINED' | 'CANCELED' | 'MISSED' | 'ENDED'
+export interface CallAnsweredBy {
+  deviceId: string
+  surface: 'web' | 'mobile_app' | 'phone_native'
+}
 
 export interface CallRecord {
   readonly id: string
@@ -11,6 +16,10 @@ export interface CallRecord {
   readonly video: boolean
   readonly topic: string | null
   readonly state: CallState
+  readonly status: CallStatus
+  readonly seq: number
+  readonly expiresAt: string
+  readonly answeredBy: CallAnsweredBy | null
   readonly createdAt: string
   readonly updatedAt: string
 }
@@ -41,7 +50,11 @@ export interface PresenceStore {
   isOnline(userId: string): Promise<boolean>
   saveCall(call: CallRecord): Promise<void>
   getCall(callId: string): Promise<CallRecord | null>
-  updateCallState(callId: string, state: CallState): Promise<CallRecord | null>
+  updateCallState(
+    callId: string,
+    state: CallState,
+    answeredBy?: CallAnsweredBy | null,
+  ): Promise<CallRecord | null>
   deleteCall(callId: string): Promise<void>
   close(): Promise<void>
 }
@@ -60,5 +73,5 @@ export type ServerMessage =
   | { type: 'room:token'; payload: { room: string; token: string; url: string } }
   // Short-lived TURN relay credentials (coturn `use-auth-secret` scheme).
   | { type: 'turn:credentials'; payload: { urls: string[]; username: string; credential: string; ttl: number } }
-  | { type: 'error'; payload: { code: string; message: string } }
+  | { type: 'error'; payload: { code: string; message: string; callId?: string; status?: CallStatus; seq?: number; answeredBy?: CallAnsweredBy | null; expiresAt?: string } }
   | { type: 'pong'; payload: { timestamp: string } }

@@ -113,6 +113,10 @@ export function createCallPushHandler({
       fromName: clip(body.fromName) || 'Nexus user',
       fromAvatar: clip(body.fromAvatar),
       kind,
+      status: String(body.status || 'RINGING').toUpperCase(),
+      seq: Number(body.seq || (body.status ? 0 : 1)),
+      expiresAt: String(body.expiresAt || ''),
+      answeredBy: body.answeredBy || null,
     }
 
     const rows = []

@@ -26,15 +26,17 @@ const WEB_SOCKET_OPEN = WebSocket.OPEN
 // (declined/busy/ended) are final. Anything else is rejected so a late or
 // out-of-order frame can never resurrect a finished call.
 const LEGAL_TRANSITIONS: Record<CallState, readonly CallState[]> = {
-  ringing: ['accepted', 'declined', 'busy', 'ended'],
+  ringing: ['accepted', 'declined', 'busy', 'canceled', 'missed', 'ended'],
   accepted: ['ended'],
   declined: [],
   busy: [],
+  canceled: [],
+  missed: [],
   ended: [],
 }
 
 function isTerminal(state: CallState): boolean {
-  return state === 'declined' || state === 'busy' || state === 'ended'
+  return state === 'declined' || state === 'busy' || state === 'canceled' || state === 'missed' || state === 'ended'
 }
 
 type MessageOf<T extends ClientMessage['type']> = Extract<ClientMessage, { type: T }>
@@ -205,7 +207,14 @@ export class SignalingServer {
         await this.handleInvite(connection, message)
         return
       case 'call:accept':
-        await this.transitionCall(connection, message.payload.callId, 'accepted', 'callee')
+        await this.transitionCall(
+          connection,
+          message.payload.callId,
+          'accepted',
+          'callee',
+          message.payload.deviceId,
+          message.payload.surface,
+        )
         return
       case 'call:decline':
         await this.transitionCall(connection, message.payload.callId, 'declined', 'callee')
@@ -216,7 +225,11 @@ export class SignalingServer {
       case 'call:end':
         await this.transitionCall(connection, message.payload.callId, 'ended', 'either')
         return
+      case 'call:cancel':
+        await this.transitionCall(connection, message.payload.callId, 'canceled', 'caller')
+        return
       case 'sdp':
+        if (!('sdp' in message.payload)) return
         await this.relaySignal(
           connection,
           message.payload.callId,
@@ -340,15 +353,17 @@ export class SignalingServer {
       video: video ?? false,
       topic: topic ?? null,
       state: 'ringing',
+      status: 'RINGING',
+      seq: 1,
+      expiresAt: new Date(Date.now() + this.config.ringTimeoutSeconds * 1000).toISOString(),
+      answeredBy: null,
       createdAt: now,
       updatedAt: now,
     }
     await this.store.saveCall(call)
-    if (await this.store.isOnline(to)) {
-      this.sendToUser(to, { type: 'call:incoming', payload: { call } })
-    } else {
-      logger.warn('invited user is offline', { callId: id, to })
-    }
+    // Presence is not an alert suppression signal. Fan out RINGING to every
+    // active socket for the callee; phone/native push fan-out remains independent.
+    this.sendToUser(to, { type: 'call:incoming', payload: { call } })
     this.send(connection, { type: 'call:state', payload: { call } })
     this.armRingTimeout(id)
     logger.info('call invited', { callId: id, from, to, video: call.video })
@@ -358,7 +373,9 @@ export class SignalingServer {
     connection: ClientConnection,
     callId: string,
     nextState: CallState,
-    actor: 'callee' | 'either',
+    actor: 'callee' | 'caller' | 'either',
+    deviceId?: string,
+    surface?: 'web' | 'mobile_app' | 'phone_native',
   ): Promise<void> {
     if (!this.requireRegistered(connection)) return
     const userId = connection.userId as string
@@ -377,16 +394,31 @@ export class SignalingServer {
       this.sendError(connection, 'forbidden', 'Only the callee may perform this action')
       return
     }
+    if (actor === 'caller' && !isCaller) {
+      this.sendError(connection, 'forbidden', 'Only the caller may perform this action')
+      return
+    }
     // Idempotent: a repeat of the current state is acknowledged, not rebroadcast
     // (e.g. both ends ending the call at the same moment).
     if (nextState === call.state) return
     if (!LEGAL_TRANSITIONS[call.state].includes(nextState)) {
+      if (call.state !== 'ringing') {
+        this.sendError(connection, 'ALREADY_TERMINATED', 'This call has already terminated', call)
+        return
+      }
       this.sendError(connection, 'invalid_state', `A ${call.state} call cannot become ${nextState}`)
       return
     }
-    const updated = await this.store.updateCallState(callId, nextState)
+    const answeredBy = nextState === 'accepted'
+      ? { deviceId: deviceId || connection.id, surface: surface || 'web' }
+      : null
+    const updated = await this.store.updateCallState(callId, nextState, answeredBy)
     if (!updated) {
       this.sendError(connection, 'call_not_found', 'No such call')
+      return
+    }
+    if (updated.state !== nextState) {
+      this.sendError(connection, 'ALREADY_TERMINATED', 'This call has already terminated', updated)
       return
     }
     // The call has left `ringing`, so its timeout no longer applies.
@@ -473,7 +505,7 @@ export class SignalingServer {
   private async expireRing(callId: string): Promise<void> {
     const call = await this.store.getCall(callId)
     if (!call || call.state !== 'ringing') return
-    const ended = await this.store.updateCallState(callId, 'ended')
+    const ended = await this.store.updateCallState(callId, 'missed')
     if (!ended) return
     const message: ServerMessage = { type: 'call:state', payload: { call: ended } }
     this.sendToUser(call.from, message)
@@ -527,8 +559,13 @@ export class SignalingServer {
     }
   }
 
-  private sendError(connection: ClientConnection, code: string, message: string): void {
-    this.send(connection, { type: 'error', payload: { code, message } })
+  private sendError(connection: ClientConnection, code: string, message: string, call?: CallRecord): void {
+    this.send(connection, {
+      type: 'error',
+      payload: call
+        ? { code, message, callId: call.id, status: call.status, seq: call.seq, answeredBy: call.answeredBy, expiresAt: call.expiresAt }
+        : { code, message },
+    })
   }
 }
 

@@ -23,7 +23,8 @@ import { blockUser, unblockUser, getBlockedUserIds, isModerationAvailable } from
 import { isPinnedToBottom, readChatScrollPosition, writeChatScrollPosition } from '../../lib/chatScroll'
 import { supabase, isSupabaseConfigured } from '../../lib/supabase'
 import { isAppwriteAuthEnabled } from '../../lib/appwrite'
-import { formatPresenceStatus, startPresenceSync } from '../../lib/presenceStatus'
+import { startPresenceSync } from '../../lib/presenceStatus'
+import { useLastSeenStatus } from '../../hooks/useLastSeenStatus'
 
 // Single placeholder for any encrypted message we cannot read yet (missing peer
 // key or a payload from another key), so pending and failed never look different.
@@ -92,7 +93,8 @@ export default function ChatView({ chat, onBack, autoStartCall = false }) {
   // refetch never re-acknowledges the same message (which would loop).
   const receiptStateRef = useRef(new Map())
   const [threadVisible, setThreadVisible] = useState(() => typeof document === 'undefined' || document.visibilityState !== 'hidden')
-  const [peerPresence, setPeerPresence] = useState(() => formatPresenceStatus())
+  const [peerPresenceData, setPeerPresenceData] = useState(() => ({ online: false, lastSeen: null }))
+  const peerPresence = useLastSeenStatus(peerPresenceData)
 
   const { call, initiateCall, videoSupported } = useCall()
   const { user } = useAuth()
@@ -108,7 +110,7 @@ export default function ChatView({ chat, onBack, autoStartCall = false }) {
 
   useEffect(() => {
     if (!peerId || isAppwriteAuthEnabled() || !supabase) {
-      setPeerPresence(formatPresenceStatus())
+      setPeerPresenceData({ online: false, lastSeen: null })
       return undefined
     }
 
@@ -118,13 +120,13 @@ export default function ChatView({ chat, onBack, autoStartCall = false }) {
         const { data, error } = await supabase.rpc('list_member_profiles', { p_ids: [peerId] })
         if (error) throw error
         const profile = Array.isArray(data) ? data.find((row) => String(row.id) === String(peerId)) : null
-        if (active) setPeerPresence(formatPresenceStatus({
+        if (active) setPeerPresenceData({
           online: Boolean(profile?.online),
           lastSeen: profile?.last_seen,
-        }))
+        })
       } catch (error) {
         console.warn('Could not load recipient presence:', error?.message || error)
-        if (active) setPeerPresence(formatPresenceStatus())
+        if (active) setPeerPresenceData({ online: false, lastSeen: null })
       }
     }
 
@@ -139,10 +141,10 @@ export default function ChatView({ chat, onBack, autoStartCall = false }) {
         filter: `id=eq.${peerId}`,
       }, (payload) => {
         if (!active) return
-        setPeerPresence(formatPresenceStatus({
+        setPeerPresenceData({
           online: Boolean(payload.new?.online),
           lastSeen: payload.new?.last_seen,
-        }))
+        })
       })
       .subscribe()
     return () => {

@@ -24,9 +24,9 @@ test('inbox and per-call channel names are namespaced and reject empty ids', () 
 })
 
 test('call control and handshake events stay separated', () => {
-  assert.deepEqual(INBOX_EVENTS, ['ring', 'ready', 'decline', 'busy', 'hangup', 'claim', 'transfer'])
-  assert.deepEqual(CALL_CHANNEL_EVENTS, ['offer', 'answer', 'ice', 'media'])
-  assert.equal(new Set([...INBOX_EVENTS, ...CALL_CHANNEL_EVENTS]).size, 11)
+  assert.deepEqual(INBOX_EVENTS, ['ring', 'ringing', 'ready', 'decline', 'busy', 'hangup', 'claim', 'transfer', 'cancel'])
+  assert.deepEqual(CALL_CHANNEL_EVENTS, ['offer', 'answer', 'ice', 'media', 'progress', 'early-media'])
+  assert.equal(new Set([...INBOX_EVENTS, ...CALL_CHANNEL_EVENTS]).size, 15)
   // `claim` is inbox-scoped: it lets a user's own devices stand down a call that
   // one of them already answered, and must never appear on the per-call channel.
   assert.ok(INBOX_EVENTS.includes(CALL_EVENTS.CLAIM))
@@ -56,6 +56,9 @@ test('buildRingPayload trims values, defaults the caller name and the kind', () 
     fromName: 'Nexus user',
     fromAvatar: null,
     kind: 'voice',
+    seq: 1,
+    expiresAt: null,
+    status: 'RINGING',
   })
   assert.equal(buildRingPayload({ caller: { id: 'u2', name: 'Ada', avatar: 'a.png' } }).fromAvatar, 'a.png')
   assert.equal(buildRingPayload({ caller: { id: 'u2' }, kind: 'video' }).kind, 'video')

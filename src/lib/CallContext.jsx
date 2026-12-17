@@ -39,6 +39,11 @@ import { dispatchCallNotification, startCallPush } from './callPush'
 import { isRealtimeClientConfigured, startRealtimeInbox } from './realtimeClient'
 import { isBackendSignalingConfigured, startBackendSignaling } from './backendSignaling'
 import { applyTurnCredentials } from './callIce'
+import {
+  clearActiveCallSession,
+  readActiveCallSession,
+  writeActiveCallSession,
+} from './callSessionPersistence'
 
 // One durable trace buffer for the whole app session. Kept at module scope so a
 // call's timeline survives re-renders and the background outbox can drain it
@@ -215,6 +220,8 @@ export function CallProvider({ children }) {
   const setCallState = useCallback((next) => {
     callRef.current = next
     setCall(next)
+    if (next) writeActiveCallSession(next, userIdRef.current)
+    else clearActiveCallSession()
   }, [])
 
   const patchCall = useCallback((patch) => {
@@ -222,6 +229,7 @@ export function CallProvider({ children }) {
     if (!current) return
     callRef.current = { ...current, ...patch }
     setCall(callRef.current)
+    writeActiveCallSession(callRef.current, userIdRef.current)
   }, [])
 
   // Applies the call audio route to the platform session. Redundant calls are
@@ -1049,10 +1057,8 @@ export function CallProvider({ children }) {
 
     return () => {
       try { supabase.removeChannel(channel) } catch { /* already removed */ }
-      cleanupMedia()
-      setCallState(null)
     }
-  }, [userId, handleRing, handleReady, handleDecline, handleBusy, handleHangup, handleClaim, handleTransfer, cleanupMedia, setCallState])
+  }, [userId, handleRing, handleReady, handleDecline, handleBusy, handleHangup, handleClaim, handleTransfer])
 
   // Native push fallback: register this device so a caller can ring it, and
   // route a pushed incoming call - including one that launched the app from a
@@ -1149,6 +1155,110 @@ export function CallProvider({ children }) {
       handle?.stop?.()
     }
   }, [userId, displayName, handleRing, handleReady, handleDecline, handleBusy, handleHangup, handleClaim, handleTransfer, handleOffer, handleAnswer, handleIce, handleMedia])
+
+  // Reconnect an active call after a full page reload or an app-session remount.
+  // Browsers cannot keep a live RTCPeerConnection across a reload, so rebuilding
+  // the transport and repeating the appropriate READY/OFFER step is the only
+  // reliable way to preserve call coverage without ending the session.
+  useEffect(() => {
+    if (!userId) return
+    if (callRef.current) return
+    const saved = readActiveCallSession()
+    if (!saved || String(saved.ownerId) !== String(userId)) {
+      clearActiveCallSession()
+      return
+    }
+
+    const restored = {
+      id: String(saved.callId),
+      chatId: String(saved.chatId || ''),
+      direction: saved.direction === 'incoming' ? 'incoming' : 'outgoing',
+      peerId: String(saved.peerId),
+      peerName: saved.peerName || 'Contact',
+      peerAvatar: saved.peerAvatar || null,
+      kind: normalizeCallKind(saved.kind),
+      state: saved.state === 'connected' ? 'connected'
+        : saved.state === 'connecting' ? 'connecting'
+          : 'ringing',
+      error: '',
+      muted: Boolean(saved.muted),
+      speakerphone: saved.speakerphone === true,
+      audioOutput: describeCallAudioRoute(saved.speakerphone === true),
+      localVideo: Boolean(saved.localVideo),
+      remoteVideo: Boolean(saved.remoteVideo),
+      remoteMuted: false,
+      quality: DEFAULT_QUALITY,
+      engine: CALL_ENGINES.WEBRTC,
+      reconnecting: saved.state === 'connected',
+      startedAt: saved.startedAt || null,
+      duration: saved.startedAt ? Math.max(0, Math.floor((Date.now() - saved.startedAt) / 1000)) : 0,
+      rang: Boolean(saved.rang),
+    }
+
+    setCallState(restored)
+
+    let cancelled = false
+    const reconnect = async () => {
+      const channel = await openCallChannel(restored.id)
+      if (cancelled || callRef.current?.id !== restored.id) return
+      if (!channel) {
+        endCallInternal({ error: 'The call connection could not be restored' })
+        return
+      }
+
+      if (restored.direction === 'outgoing' && restored.state === 'ringing') {
+        try {
+          const transport = await ensureTransport(restored.id, restored.kind)
+          if (cancelled || callRef.current?.id !== restored.id) return
+          setLocalStream(transport.getLocalStream())
+          patchCall({ rang: true, reconnecting: false })
+          const delivered = await sendInbox(restored.peerId, CALL_EVENTS.RING, buildRingPayload({
+            callId: restored.id,
+            chatId: restored.chatId,
+            kind: restored.kind,
+            caller: { id: userId, name: displayName, avatar: user?.avatarUrl || null },
+          }))
+          if (cancelled || callRef.current?.id !== restored.id) return
+          if (!delivered) {
+            endCallInternal({ error: 'That contact could not be reached. Check your connection and try again.' })
+          }
+        } catch (error) {
+          noteTransportFailure()
+          endCallInternal({ error: deniedMessage(error, restored.kind) })
+        }
+        return
+      }
+
+      try {
+        const transport = await ensureTransport(restored.id, restored.kind)
+        if (cancelled || callRef.current?.id !== restored.id) return
+        setLocalStream(transport.getLocalStream())
+
+        if (restored.direction === 'incoming') {
+          if (restored.state === 'ringing') {
+            if (typeof window !== 'undefined') {
+              ringTimerRef.current = window.setTimeout(() => {
+                if (callRef.current?.id === restored.id && callRef.current.state === 'ringing') {
+                  endCallInternal({ error: 'Missed call' })
+                }
+              }, RING_TIMEOUT_MS)
+            }
+          } else {
+            patchCall({ state: 'connecting', reconnecting: true })
+            await sendInbox(restored.peerId, CALL_EVENTS.READY, { callId: restored.id })
+          }
+        } else {
+          patchCall({ state: 'connecting', reconnecting: true })
+          await startOffer(restored.id, restored.kind)
+        }
+      } catch (error) {
+        noteTransportFailure()
+        endCallInternal({ error: deniedMessage(error, restored.kind) })
+      }
+    }
+    reconnect()
+    return () => { cancelled = true }
+  }, [userId, user, displayName, openCallChannel, ensureTransport, sendInbox, setCallState, patchCall, setLocalStream, endCallInternal, startOffer, noteTransportFailure])
 
   // ---- Public API ----
 

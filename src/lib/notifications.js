@@ -108,7 +108,7 @@ async function createSystemNotification(detail) {
       await registration.showNotification(detail.title, { ...options, actions: NOTIFICATION_ACTIONS })
       return
     } catch (error) {
-      console.warn('Service worker could not display a notification; using the browser fallback.', error)
+      console.warn('Service worker could not display a notification; browser notification delivery will be used instead.', error)
     }
   }
 

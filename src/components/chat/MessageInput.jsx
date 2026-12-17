@@ -7,6 +7,7 @@ import ChatButton from './ChatButton'
 import { uploadChatFile, ATTACHMENT_ACCEPT } from '../../lib/storageManager'
 import { extractWaveformPeaks } from '../../lib/audioWaveform'
 import { useAuth } from '../../lib/authContextState'
+import { clearChatDraft, readChatDraft, writeChatDraft } from '../../lib/chatDrafts'
 
 // The emoji set is a sizeable payload only needed once the picker is opened, so
 // it is fetched on demand instead of loading with every conversation.
@@ -28,7 +29,7 @@ const CHAT_INPUT_HINTS = {
 
 export default function MessageInput({ onSendMessage, reply, onCancelReply, chatId, focusSignal = 0 }) {
   const { user } = useAuth()
-  const [inputText, setInputText] = useState('')
+  const [inputText, setInputText] = useState(() => readChatDraft(chatId, user?.id))
   const [activePanel, setActivePanel] = useState(null) // 'stickers' | 'emoji' | null
   const [isSending, setIsSending] = useState(false)
   const [isRecording, setIsRecording] = useState(false)
@@ -61,6 +62,17 @@ export default function MessageInput({ onSendMessage, reply, onCancelReply, chat
   // An external "send message" action focuses the composer without grabbing the
   // keyboard on first paint (which is why the initial 0 is ignored).
   useEffect(() => { if (focusSignal > 0) textareaRef.current?.focus() }, [focusSignal])
+
+  useEffect(() => {
+    setInputText(readChatDraft(chatId, user?.id))
+  }, [chatId, user?.id])
+
+  const updateInputText = useCallback((value) => {
+    const resolved = typeof value === 'function' ? value(inputText) : value
+    const next = String(resolved || '').slice(0, 16000)
+    setInputText(next)
+    writeChatDraft(chatId, user?.id, next)
+  }, [chatId, user?.id, inputText])
 
   // Auto-grows the composer up to a cap derived from the *visible* viewport: on
   // mobile the keyboard shrinks visualViewport but not window.innerHeight, so
@@ -97,7 +109,10 @@ export default function MessageInput({ onSendMessage, reply, onCancelReply, chat
   const submit = async event => {
     event.preventDefault()
     if (!inputText.trim() || isSending) return
-    if (await send({ content: inputText.trim(), type: 'text' })) setInputText('')
+    if (await send({ content: inputText.trim(), type: 'text' })) {
+      setInputText('')
+      clearChatDraft(chatId, user?.id)
+    }
   }
 
   // Multi-file attachments: each file is validated, uploaded with progress, and
@@ -224,7 +239,7 @@ export default function MessageInput({ onSendMessage, reply, onCancelReply, chat
   return <div className="relative flex-shrink-0 chat-surface chat-composer bg-card/95 border-t border-border">
     {reply && <div className="flex items-center gap-2 border-l-2 border-primary pl-2 pb-2 mb-2 chat-enter"><Reply className="w-4 h-4 shrink-0 text-primary" /><div className="flex-1 min-w-0"><p className="text-xs text-primary font-semibold">Reply</p><p className="text-sm truncate text-muted-foreground">{reply.content}</p></div><ChatButton title="Cancel reply" onClick={onCancelReply} className="w-8 shrink-0"><X className="w-4 h-4" /></ChatButton></div>}
     {activePanel === 'stickers' && <StickerPicker onSelect={async sticker => { if (await send({ content: sticker.emoji, type: 'sticker' })) setActivePanel(null) }} onClose={() => setActivePanel(null)} />}
-    {activePanel === 'emoji' && <Suspense fallback={null}><EmojiPicker onSelect={emoji => setInputText(text => (text + emoji).slice(0, 16000))} onClose={() => setActivePanel(null)} /></Suspense>}
+    {activePanel === 'emoji' && <Suspense fallback={null}><EmojiPicker onSelect={emoji => updateInputText(text => (text + emoji).slice(0, 16000))} onClose={() => setActivePanel(null)} /></Suspense>}
     {uploadProgress && <div className="mb-2" role="status" aria-live="polite">
       <p className="mb-1 truncate text-xs text-muted-foreground">{uploadProgress.label} · {uploadProgress.percent}%</p>
       <div className="chat-upload-progress"><span style={{ width: `${uploadProgress.percent}%` }} /></div>
@@ -235,7 +250,7 @@ export default function MessageInput({ onSendMessage, reply, onCancelReply, chat
       <ChatButton title="Stickers" disabled={busy} onClick={() => togglePanel('stickers')} aria-expanded={activePanel === 'stickers'} className={`w-11 h-11 shrink-0 ${activePanel === 'stickers' ? 'bg-primary/10 text-primary' : ''}`}><Sticker className="w-5 h-5" /></ChatButton>
       <ChatButton title="Attach files" disabled={busy} onClick={() => fileInputRef.current?.click()} className="w-11 h-11 shrink-0"><Paperclip className="w-5 h-5" /></ChatButton>
       <input ref={fileInputRef} type="file" multiple accept={ATTACHMENT_ACCEPT} className="hidden" onChange={selectFiles} />
-      <textarea ref={textareaRef} rows={1} disabled={busy} aria-label="Message" maxLength={16000} value={inputText} onChange={e => setInputText(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) submit(e) }} placeholder="Message…" {...CHAT_INPUT_HINTS} className="chat-textarea flex-1 min-w-0 min-h-11 resize-none rounded-lg bg-muted px-3 py-3 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring" />
+      <textarea ref={textareaRef} rows={1} disabled={busy} aria-label="Message" maxLength={16000} value={inputText} onChange={e => updateInputText(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) submit(e) }} placeholder="Message…" {...CHAT_INPUT_HINTS} className="chat-textarea flex-1 min-w-0 min-h-11 resize-none rounded-lg bg-muted px-3 py-3 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring" />
       <ChatButton type={inputText.trim() ? 'submit' : 'button'} variant="primary" title={busy ? 'Sending message' : inputText.trim() ? 'Send message' : 'Record voice message'} disabled={busy} onClick={!inputText.trim() ? startRecording : undefined} className="w-11 h-11 shrink-0">{busy ? <LoaderCircle className="w-5 h-5 animate-spin" /> : inputText.trim() ? <Send className="w-5 h-5" /> : <Mic className="w-5 h-5" />}</ChatButton>
     </form>}
     {pendingVoice && <VoiceNoteDialog audioUrl={pendingVoice.url} durationSeconds={pendingVoice.durationSeconds} peaks={pendingVoice.peaks} isSending={busy} error={error} onSend={sendPendingVoice} onDelete={discardPendingVoice} />}

@@ -67,7 +67,7 @@ function SettingsMenu() {
       label: 'Database schemas',
       description: 'How the database is set up',
       icon: <Database className="w-5 h-5" />,
-      hint: 'Admin',
+      hint: 'Workspace',
     })
   }
 
@@ -152,10 +152,10 @@ function SchemaSettings() {
       <div className="rounded-2xl border border-border bg-muted/30 p-4 text-sm">
         <p className="font-semibold text-foreground">Database setup</p>
         <p className="mt-2 text-muted-foreground">
-          Schema changes run from the trusted deployment environment. Server keys and the admin password are never sent to this browser.
+          Schema changes run from the trusted deployment environment. Server keys and workspace credentials are never sent to this browser.
         </p>
         <p className="mt-3 text-muted-foreground">
-          Run <code>npm run admin:sync</code> from a configured server environment to inspect or apply changes.
+          Workspace changes are managed from the configured deployment environment.
         </p>
       </div>
     </SettingsSubPage>

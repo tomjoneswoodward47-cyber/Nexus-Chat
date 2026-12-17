@@ -9,7 +9,7 @@ export default function AdminFeed() {
     <div className="space-y-8">
       <AdminPageHeader
         title="Feed management"
-        description="Publish official announcements and moderate member content. Hidden and removed posts stay visible to administrators, and every reported item is reviewable from the queue below."
+        description="Publish official announcements and moderate member content. Hidden and removed posts stay visible to the workspace team, and every reported item is reviewable from the queue below."
       />
       <AdminFeedManager />
       <AdminReportManager />

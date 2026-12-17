@@ -117,13 +117,13 @@ export default function AdminDashboard() {
     return <AdminPageSkeleton exiting={loadingPresentation.exiting} />
   }
 
-  const signedIn = user?.fullName || user?.nexusIdDisplay || user?.email || 'Administrator'
+  const signedIn = user?.fullName || user?.nexusIdDisplay || user?.email || 'Workspace member'
 
   return (
     <div className="space-y-8">
       <AdminPageHeader
         title="Operations dashboard"
-        description={`Signed in as ${signedIn}. Monitor platform activity, confirm system health, and jump straight into any administrative workflow.`}
+        description={`Signed in as ${signedIn}. Monitor platform activity, confirm system health, and open workspace operations.`}
       />
 
       {error && <AdminPill tone="danger">{error}</AdminPill>}
@@ -143,15 +143,15 @@ export default function AdminDashboard() {
             <HealthRow ok label="Database client" detail={`Provider: ${health.browser.provider}`} value={health.browser.supabase || isAppwriteAuthEnabled() ? 'Ready' : 'Missing'} />
             <HealthRow
               ok={health.server.reachable}
-              label="Admin server functions"
-              detail={health.server.reachable ? `${health.server.checked} settings inspected` : 'Not reachable from this site (expected in local preview)'}
+              label="Workspace server functions"
+              detail={health.server.reachable ? `${health.server.checked} settings inspected` : 'Not reachable from this environment'}
               value={health.server.reachable ? (health.server.missing.length ? `${health.server.missing.length} missing` : 'All set') : 'Offline'}
             />
           </ul>
         )}
       </AdminCard>
 
-      <AdminCard title="Quick actions" description="Shortcuts into the core administrative workflows." bodyClassName="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <AdminCard title="Quick actions" description="Shortcuts into the core workspace operations." bodyClassName="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {QUICK_ACTIONS.map((action) => {
           const Icon = action.icon
           return (

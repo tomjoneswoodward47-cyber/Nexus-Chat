@@ -50,6 +50,9 @@ import {
 } from '../lib/feeds'
 import { FEED_COMMENT_MAX_LENGTH, FEED_POST_MAX_LENGTH } from '../lib/feedContent'
 import { EMOJI_PICKER_CONFIG } from '../lib/emoji'
+import { DEFAULT_FEED_TIMEFRAME, FEED_TIMEFRAMES, filterFeedsByTimeframe, readStoredFeedTimeframe, resolveTimeframe, storeFeedTimeframe } from '../lib/feedTimeframe'
+import { FEED_PAGE_SIZE, clampPageIndex, feedPagePosition, paginateFeeds, sortFeedsByDateDesc } from '../lib/feedPagination'
+import { useMediaUrl } from '../hooks/useMediaUrl'
 import {
   addSampleComment,
   deleteSampleComment,
@@ -60,10 +63,8 @@ import {
   setSampleReaction,
   updateSampleComment,
 } from '../lib/sampleFeedInteractions'
-import { growSampleHistory, loadSampleHistory, writeSampleHistory } from '../lib/sampleFeedHistory'
-import { DEFAULT_FEED_TIMEFRAME, FEED_TIMEFRAMES, filterFeedsByTimeframe, readStoredFeedTimeframe, resolveTimeframe, storeFeedTimeframe } from '../lib/feedTimeframe'
-import { FEED_PAGE_SIZE, clampPageIndex, feedPagePosition, paginateFeeds, sortFeedsByDateDesc } from '../lib/feedPagination'
-import { useMediaUrl } from '../hooks/useMediaUrl'
+import { appendSamplePost, growSampleHistory, loadSampleHistory, writeSampleHistory } from '../lib/sampleFeedHistory'
+import { createSamplePost } from '../data/sampleFeeds'
 
 const MEDIA_ACCEPT = 'image/jpeg,image/png,image/gif,image/webp,video/mp4,video/quicktime,video/x-msvideo,.jpg,.jpeg,.png,.gif,.webp,.mp4,.mov,.avi'
 const MAX_MEDIA = 10
@@ -79,16 +80,8 @@ const FEED_TIMEFRAME_SHORTCUTS = FEED_TIMEFRAMES.map((option) => ({
   label: TIMEFRAME_SHORT_LABELS[option.id] || option.label,
 }))
 
-// While the sample feed is on screen there are no real database events, so the
-// page grows fresh sample posts on a timer. Growth is silent: new posts are
-// written to the persistent history in the background and only surface when the
-// reader reloads the page or presses Refresh.
-const SAMPLE_AUTO_CREATE_MS = 30000
-
-// Sample-feed mutations (reactions, comments, edits) are coalesced and
-// persisted on a short debounce instead of writing the whole history on every
-// interaction, so a burst of taps produces a single storage write.
-const SAMPLE_WRITE_DEBOUNCE_MS = 400
+const SAMPLE_AUTO_CREATE_MS = 15000
+const SAMPLE_WRITE_DEBOUNCE_MS = 300
 
 // Third-party share destinations. Each entry turns a post's deep link and its
 // share text into the platform's compose/intent URL, so the same post can be
@@ -187,12 +180,14 @@ export default function FeedsPage() {
   // show progress without swapping the whole feed out for the loading state.
   const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState('')
+  const [loadError, setLoadError] = useState('')
   const [notice, setNotice] = useState('')
   const [contacts, setContacts] = useState([])
-  // True when the page is showing the built-in sample feed rather than the live
-  // database feed. The seed keeps the random sample accounts stable per session.
   const [usingSamples, setUsingSamples] = useState(false)
   const [sampleSeed] = useState(() => Date.now())
+  const sampleDirtyRef = useRef(false)
+  const sampleWriteTimerRef = useRef(null)
+  const latestSampleFeedsRef = useRef([])
 
   // Timeframe filter and page-level post navigation. The chosen timeframe is
   // seeded from and written back to device storage so the applied window
@@ -202,12 +197,6 @@ export default function FeedsPage() {
   // Scroll anchor for the post list, so changing page returns the reader to the
   // top of the new page instead of leaving them mid-scroll.
   const listRef = useRef(null)
-  // Persistence bookkeeping for sample-feed mutations: `dirty` marks that the
-  // on-screen list has an unsaved change, `writeTimer` coalesces writes, and
-  // `latest` lets a flush on exit persist the most recent list.
-  const sampleDirtyRef = useRef(false)
-  const sampleWriteTimerRef = useRef(null)
-  const latestSampleFeedsRef = useRef([])
 
   const [composerOpen, setComposerOpen] = useState(false)
   const [composerId, setComposerId] = useState(null)
@@ -237,45 +226,28 @@ export default function FeedsPage() {
   const [menuFeedId, setMenuFeedId] = useState(null)
   const [reportTarget, setReportTarget] = useState(null)
 
-  // Shows the built-in sample feed. Posts are restored from the persistent
-  // history when present (so silently grown posts survive refreshes and
-  // sessions), otherwise a fresh baseline spanning the rolling history window is
-  // generated and persisted.
-  const showSamples = useCallback(() => {
-    // The freshly loaded history matches what is already in storage, so nothing
-    // is pending a write until the reader actually mutates it.
+  const showSamples = useCallback((reason = '') => {
     sampleDirtyRef.current = false
     setFeeds(loadSampleHistory({ now: Date.now(), seed: sampleSeed }))
     setUsingSamples(true)
-    setError('')
+    setLoadError('')
+    setNotice(reason ? `Community preview is active. ${reason}` : 'Community preview is active.')
   }, [sampleSeed])
 
-  // Identity used to attribute a sample-feed comment or reaction to the signed-in
-  // member (the live feed derives this from the database instead).
-  const viewer = useMemo(() => ({
-    id: user?.id,
-    name: user?.fullName || user?.name || 'You',
-    avatarUrl: user?.avatarUrl || null,
-  }), [user])
-
-  // Applies a local mutation to the sample feed, so a reaction, comment or
-  // moderation action taken against a sample post behaves exactly like the live
-  // feed. The pure helpers in sampleFeedInteractions return a new list without
-  // mutating the previous one. Persisting is left to the debounced writer below,
-  // so the storage write never runs inside a state updater (which React may
-  // invoke twice) and rapid interactions coalesce into one write.
   const applySampleUpdate = useCallback((mutate) => {
-    setFeeds((prev) => {
-      const next = mutate(prev)
-      if (next === prev) return prev
+    setFeeds((previous) => {
+      const next = mutate(previous)
+      if (next === previous) return previous
       sampleDirtyRef.current = true
       return next
     })
   }, [])
 
-  const loadFeed = useCallback(async () => {
+  const loadFeed = useCallback(async ({ preserveLoading = false } = {}) => {
+    if (!preserveLoading) setLoading(true)
+    setLoadError('')
     if (!feedAvailable) {
-      showSamples()
+      showSamples('The live database is not configured.')
       setLoading(false)
       return
     }
@@ -284,13 +256,12 @@ export default function FeedsPage() {
       if (next.length) {
         setFeeds(next)
         setUsingSamples(false)
+        setLoadError('')
       } else {
-        showSamples()
+        showSamples('The live database returned no posts.')
       }
-      setError('')
-    } catch {
-      // Keep the page usable: fall back to the sample feed instead of a dead end.
-      showSamples()
+    } catch (loadError) {
+      showSamples(loadError?.message || 'The live feed could not be loaded.')
     } finally {
       setLoading(false)
     }
@@ -304,7 +275,7 @@ export default function FeedsPage() {
   const refreshFeed = useCallback(async () => {
     setRefreshing(true)
     try {
-      await loadFeed()
+      await loadFeed({ preserveLoading: true })
     } finally {
       setRefreshing(false)
     }
@@ -323,51 +294,28 @@ export default function FeedsPage() {
     }
   }, [feedAvailable, loadFeed])
 
-  // Silent background growth for the sample feed. With no database events to
-  // listen to, a fresh sample post is grown onto the persistent history on a
-  // timer. The new post is written to storage only — never to the on-screen
-  // list — so it stays invisible until the reader reloads the page or presses
-  // Refresh, which re-reads the history.
   useEffect(() => {
     if (!usingSamples) return undefined
     let tick = 0
-    const id = setInterval(() => {
+    const timer = window.setInterval(() => {
       tick += 1
       growSampleHistory({ now: Date.now(), seed: sampleSeed + tick })
+      setFeeds((previous) => appendSamplePost(previous, { now: Date.now(), seed: sampleSeed + tick }))
     }, SAMPLE_AUTO_CREATE_MS)
-    return () => clearInterval(id)
+    return () => window.clearInterval(timer)
   }, [usingSamples, sampleSeed])
 
-  // Persists sample-feed mutations after a short debounce. Deferring the write
-  // keeps the large history serialisation off the interaction path and lets a
-  // burst of reactions, edits or deletes collapse into a single storage write.
   useEffect(() => {
     latestSampleFeedsRef.current = feeds
     if (!usingSamples || !sampleDirtyRef.current) return undefined
-    clearTimeout(sampleWriteTimerRef.current)
-    sampleWriteTimerRef.current = setTimeout(() => {
+    window.clearTimeout(sampleWriteTimerRef.current)
+    sampleWriteTimerRef.current = window.setTimeout(() => {
       sampleDirtyRef.current = false
       writeSampleHistory(feeds)
     }, SAMPLE_WRITE_DEBOUNCE_MS)
-    return () => clearTimeout(sampleWriteTimerRef.current)
+    return () => window.clearTimeout(sampleWriteTimerRef.current)
   }, [feeds, usingSamples])
 
-  // Flushes a pending write when the page is hidden or the component unmounts,
-  // so a reaction made just before leaving the feed is never lost to the
-  // debounce window.
-  useEffect(() => {
-    const flush = () => {
-      if (!sampleDirtyRef.current) return
-      clearTimeout(sampleWriteTimerRef.current)
-      sampleDirtyRef.current = false
-      writeSampleHistory(latestSampleFeedsRef.current)
-    }
-    window.addEventListener('pagehide', flush)
-    return () => {
-      window.removeEventListener('pagehide', flush)
-      flush()
-    }
-  }, [])
 
   useEffect(() => {
     const loadContacts = async () => {
@@ -487,6 +435,27 @@ export default function FeedsPage() {
     setError('')
     setNotice('')
     setComposerBusy(true)
+    if (usingSamples) {
+      if (composerId) {
+        applySampleUpdate((posts) => posts.map((post) => post.id === composerId
+          ? { ...post, content: composerText, media: composerMedia, edited: true, updatedAt: new Date().toISOString() }
+          : post))
+        setNotice('Preview post updated.')
+      } else {
+        const post = createSamplePost({ now: Date.now(), seed: sampleSeed })
+        post.userId = String(user?.id || 'sample-you')
+        post.userName = user?.fullName || user?.name || 'You'
+        post.userAvatar = user?.avatarUrl || null
+        post.content = composerText
+        post.media = composerMedia
+        post.isAdminPost = isAdmin
+        applySampleUpdate((posts) => [post, ...posts])
+        setNotice('Preview post published.')
+      }
+      resetComposer()
+      setComposerBusy(false)
+      return
+    }
     try {
       if (composerId) {
         await updateFeedPost({ id: composerId, content: composerText, media: composerMedia })
@@ -509,7 +478,7 @@ export default function FeedsPage() {
     setMenuFeedId(null)
     if (usingSamples) {
       applySampleUpdate((posts) => deleteSamplePost(posts, { postId: feedId }))
-      setNotice('Post deleted.')
+      setNotice('Preview post deleted.')
       return
     }
     try {
@@ -525,7 +494,7 @@ export default function FeedsPage() {
     setMenuFeedId(null)
     if (usingSamples) {
       applySampleUpdate((posts) => setSamplePostStatus(posts, { postId: feedId, status }))
-      setNotice(status === 'active' ? 'Post restored.' : 'Post hidden from the public feed.')
+      setNotice(status === 'active' ? 'Preview post restored.' : 'Preview post status updated.')
       return
     }
     try {
@@ -572,14 +541,14 @@ export default function FeedsPage() {
     }
   }
 
-  const reactToComment = async (commentId, emoji, feedId) => {
+  const reactToComment = async (commentId, emoji) => {
     if (!user?.id) return
     setCommentReactionPickerId(null)
     setPickerTarget(null)
     const mine = findComment(feeds, commentId)?.reactedBy?.[String(user.id)]
     const next = mine === emoji ? '' : emoji
     if (usingSamples) {
-      applySampleUpdate((posts) => setSampleCommentReaction(posts, { postId: feedId, commentId, userId: user.id, emoji: next }))
+      applySampleUpdate((posts) => setSampleCommentReaction(posts, { postId: activeCommentFeedId, commentId, userId: user.id, emoji: next }))
       return
     }
     try {
@@ -595,9 +564,16 @@ export default function FeedsPage() {
     const text = parentId ? (replyInputs[parentId] || '') : commentInput
     if (!text.trim()) return
     if (usingSamples) {
-      applySampleUpdate((posts) => addSampleComment(posts, { postId: feedId, parentId, content: text, author: viewer, now: Date.now() }))
-      if (parentId) { setReplyInputs((prev) => ({ ...prev, [parentId]: '' })); setActiveReplyId(null) }
+      applySampleUpdate((posts) => addSampleComment(posts, {
+        postId: feedId,
+        parentId,
+        content: text,
+        author: { id: user?.id, name: user?.fullName || user?.name || 'You', avatarUrl: user?.avatarUrl || null },
+        now: Date.now(),
+      }))
+      if (parentId) { setReplyInputs((previous) => ({ ...previous, [parentId]: '' })); setActiveReplyId(null) }
       else setCommentInput('')
+      setNotice('Preview comment added.')
       return
     }
     try {
@@ -610,11 +586,12 @@ export default function FeedsPage() {
     }
   }
 
-  const saveCommentEdit = async (commentId, feedId) => {
+  const saveCommentEdit = async (commentId) => {
     if (!editingComment.text.trim()) return
     if (usingSamples) {
-      applySampleUpdate((posts) => updateSampleComment(posts, { postId: feedId, commentId, content: editingComment.text, now: Date.now() }))
+      applySampleUpdate((posts) => updateSampleComment(posts, { postId: activeCommentFeedId, commentId, content: editingComment.text, now: Date.now() }))
       setEditingComment({ id: null, text: '' })
+      setNotice('Preview comment updated.')
       return
     }
     try {
@@ -626,10 +603,11 @@ export default function FeedsPage() {
     }
   }
 
-  const removeComment = async (commentId, feedId) => {
+  const removeComment = async (commentId) => {
     if (!window.confirm('Delete this comment?')) return
     if (usingSamples) {
-      applySampleUpdate((posts) => deleteSampleComment(posts, { postId: feedId, commentId }))
+      applySampleUpdate((posts) => deleteSampleComment(posts, { postId: activeCommentFeedId, commentId }))
+      setNotice('Preview comment deleted.')
       return
     }
     try {
@@ -640,9 +618,10 @@ export default function FeedsPage() {
     }
   }
 
-  const moderateComment = async (commentId, status, feedId) => {
+  const moderateComment = async (commentId, status) => {
     if (usingSamples) {
-      applySampleUpdate((posts) => setSampleCommentStatus(posts, { postId: feedId, commentId, status }))
+      applySampleUpdate((posts) => setSampleCommentStatus(posts, { postId: activeCommentFeedId, commentId, status }))
+      setNotice('Preview comment status updated.')
       return
     }
     try {
@@ -746,12 +725,12 @@ export default function FeedsPage() {
               <input
                 value={editingComment.text}
                 onChange={(e) => setEditingComment({ id: comment.id, text: e.target.value })}
-                onKeyDown={(e) => { if (e.key === 'Enter') saveCommentEdit(comment.id, feedId) }}
+                onKeyDown={(e) => { if (e.key === 'Enter') saveCommentEdit(comment.id) }}
                 data-testid="comment-edit-input"
                 maxLength={FEED_COMMENT_MAX_LENGTH}
                 className="flex-1 rounded-lg border border-border bg-background px-2 py-1 text-sm"
               />
-              <button onClick={() => saveCommentEdit(comment.id, feedId)} className="text-xs font-semibold text-primary">Save</button>
+              <button onClick={() => saveCommentEdit(comment.id)} className="text-xs font-semibold text-primary">Save</button>
               <button onClick={() => setEditingComment({ id: null, text: '' })} className="text-xs text-muted-foreground">Cancel</button>
             </span>
           ) : (
@@ -785,7 +764,7 @@ export default function FeedsPage() {
                 <div className="fixed inset-0 z-10" onClick={() => setCommentReactionPickerId(null)} />
                 <div className="absolute bottom-full left-0 z-20 mb-1.5 flex items-center gap-1.5 rounded-full border border-border bg-card px-2 py-1.5 shadow-lg">
                   {FEED_REACTION_EMOJIS.map((emoji) => (
-                    <button key={emoji} onClick={() => reactToComment(comment.id, emoji, feedId)} className={`${EMOJI_PICKER_CONFIG.quickReactionTextClass} transition hover:scale-125`}>{emoji}</button>
+                    <button key={emoji} onClick={() => reactToComment(comment.id, emoji)} className={`${EMOJI_PICKER_CONFIG.quickReactionTextClass} transition hover:scale-125`}>{emoji}</button>
                   ))}
                   <button
                     onClick={() => { setPickerTarget({ kind: 'comment', id: comment.id, feedId }); setCommentReactionPickerId(null) }}
@@ -804,7 +783,7 @@ export default function FeedsPage() {
           {(String(comment.userId) === String(user?.id)) && (
             <>
               <button onClick={() => setEditingComment({ id: comment.id, text: comment.content })} className="hover:underline">Edit</button>
-              <button onClick={() => removeComment(comment.id, feedId)} className="text-destructive hover:underline">Delete</button>
+              <button onClick={() => removeComment(comment.id)} className="text-destructive hover:underline">Delete</button>
             </>
           )}
           {String(comment.userId) !== String(user?.id) && (
@@ -817,12 +796,12 @@ export default function FeedsPage() {
           )}
           {isAdmin && comment.status === 'active' && (
             <>
-              <button onClick={() => moderateComment(comment.id, 'hidden', feedId)} className="hover:underline">Hide</button>
-              <button onClick={() => moderateComment(comment.id, 'removed', feedId)} className="text-destructive hover:underline">Remove</button>
+              <button onClick={() => moderateComment(comment.id, 'hidden')} className="hover:underline">Hide</button>
+              <button onClick={() => moderateComment(comment.id, 'removed')} className="text-destructive hover:underline">Remove</button>
             </>
           )}
           {isAdmin && comment.status !== 'active' && (
-            <button onClick={() => moderateComment(comment.id, 'active', feedId)} className="hover:underline">Restore</button>
+            <button onClick={() => moderateComment(comment.id, 'active')} className="hover:underline">Restore</button>
           )}
         </div>
 
@@ -857,7 +836,7 @@ export default function FeedsPage() {
           <h1 className="text-xl font-bold">Feed</h1>
           <div className="ml-auto flex items-center gap-2">
             {isAdmin && (
-              <span className="hidden rounded-full bg-badge-blue/15 px-2 py-1 text-xs font-medium text-badge-blue sm:inline">Admin posting</span>
+              <span className="hidden rounded-full bg-badge-blue/15 px-2 py-1 text-xs font-medium text-badge-blue sm:inline">Official posting</span>
             )}
             <button
               onClick={refreshFeed}
@@ -931,35 +910,27 @@ export default function FeedsPage() {
         {error && <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">{error}</p>}
         {notice && <p role="status" className="rounded-lg border border-primary/30 bg-primary/10 p-3 text-sm text-primary">{notice}</p>}
         {usingSamples && (
-          <div
-            aria-hidden="true"
-            className="overflow-hidden rounded-xl border border-border bg-gradient-to-r from-primary/5 via-muted/40 to-primary/5"
-          >
-            <svg viewBox="0 0 400 48" preserveAspectRatio="none" className="h-12 w-full text-primary/25" role="presentation" focusable="false">
-              <defs>
-                <pattern id="feed-decor-dots" width="24" height="24" patternUnits="userSpaceOnUse">
-                  <circle cx="4" cy="4" r="1.6" fill="currentColor" />
-                  <circle cx="16" cy="16" r="1.2" fill="currentColor" />
-                </pattern>
-                <linearGradient id="feed-decor-fade" x1="0" y1="0" x2="1" y2="0">
-                  <stop offset="0" stopColor="white" stopOpacity="0" />
-                  <stop offset="0.5" stopColor="white" stopOpacity="1" />
-                  <stop offset="1" stopColor="white" stopOpacity="0" />
-                </linearGradient>
-                <mask id="feed-decor-mask">
-                  <rect width="400" height="48" fill="url(#feed-decor-fade)" />
-                </mask>
-              </defs>
-              <rect width="400" height="48" fill="url(#feed-decor-dots)" mask="url(#feed-decor-mask)" />
-              <path d="M0 24 H120 M280 24 H400" stroke="currentColor" strokeWidth="1" strokeLinecap="round" />
-              <circle cx="200" cy="24" r="7" fill="none" stroke="currentColor" strokeWidth="1.5" />
-              <circle cx="200" cy="24" r="2.5" fill="currentColor" />
-            </svg>
+          <div className="relative overflow-hidden rounded-2xl border border-amber-400/40 bg-gradient-to-r from-amber-400/10 via-primary/10 to-fuchsia-400/10 px-4 py-3" role="status">
+            <div className="absolute inset-y-0 left-0 w-1 animate-pulse bg-amber-400" aria-hidden="true" />
+            <p className="font-semibold text-foreground">Community preview</p>
+            <p className="text-xs text-muted-foreground">Live activity is unavailable right now, so this preview stays on this device.</p>
           </div>
         )}
-
         {loading ? (
           <p className="py-12 text-center text-sm text-muted-foreground">Loading feed…</p>
+        ) : loadError ? (
+          <div className="flex flex-col items-center py-16 text-center">
+            <ChatBubbleOvalLeftEllipsisIcon className="mb-2 h-12 w-12 text-destructive/60" />
+            <p className="font-medium text-foreground">Could not load the live feed</p>
+            <p className="mt-1 max-w-md text-sm text-muted-foreground" role="alert">{loadError}</p>
+            <button
+              type="button"
+              onClick={() => loadFeed()}
+              className="mt-4 rounded-full bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
+            >
+              Retry
+            </button>
+          </div>
         ) : feeds.length === 0 ? (
           <div className="flex flex-col items-center py-16 text-center">
             <ChatBubbleOvalLeftEllipsisIcon className="mb-2 h-12 w-12 text-muted-foreground/40" />
@@ -992,7 +963,7 @@ export default function FeedsPage() {
                       <div className="flex items-center gap-2">
                         <span className="font-bold text-foreground">{feed.userName}</span>
                         {feed.isAdminPost && (
-                          <span className="rounded-full bg-primary px-2 py-0.5 text-[10px] font-medium text-primary-foreground">Admin</span>
+                          <span className="rounded-full bg-primary px-2 py-0.5 text-[10px] font-medium text-primary-foreground">Official</span>
                         )}
                         {feed.language && (
                           <span title={`Written in ${feed.language}`} className="rounded-full bg-badge-blue/15 px-2 py-0.5 text-[10px] font-medium text-badge-blue">

@@ -1,5 +1,5 @@
 export async function prepareAdminMfa(auth, email) {
-  if (!auth?.mfa) throw new Error('Administrator MFA is not configured.')
+  if (!auth?.mfa) throw new Error('Workspace verification is not configured.')
 
   const { data: assurance, error: assuranceError } = await auth.mfa.getAuthenticatorAssuranceLevel()
   if (assuranceError) throw assuranceError
@@ -19,7 +19,7 @@ export async function prepareAdminMfa(auth, email) {
 
   const { data: enrollment, error: enrollmentError } = await auth.mfa.enroll({
     factorType: 'totp',
-    friendlyName: `Nexus admin (${email || 'account'})`,
+    friendlyName: `Nexus workspace (${email || 'account'})`,
   })
   if (enrollmentError) throw enrollmentError
   if (!enrollment?.id || !enrollment.totp?.qr_code || !enrollment.totp.secret) {
@@ -35,7 +35,7 @@ export async function prepareAdminMfa(auth, email) {
 }
 
 export async function verifyAdminMfaCode(auth, factorId, code) {
-  if (!auth?.mfa) throw new Error('Administrator MFA is not configured.')
+  if (!auth?.mfa) throw new Error('Workspace verification is not configured.')
   const normalizedCode = String(code || '').trim()
   if (!factorId || !/^\d{6}$/.test(normalizedCode)) {
     throw new Error('Enter the six-digit code from your authenticator app.')

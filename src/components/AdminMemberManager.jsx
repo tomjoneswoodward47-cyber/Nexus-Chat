@@ -13,7 +13,7 @@ import { useLoadingPresentation } from '../hooks/useLoadingPresentation'
 // has to answer "which of the members I already have are admins / premium".
 const ROLE_FILTERS = [
   { id: 'all', label: 'All' },
-  { id: 'admins', label: 'Admins' },
+  { id: 'admins', label: 'Workspace team' },
   { id: 'premium', label: 'Premium' },
 ]
 
@@ -122,7 +122,7 @@ export default function AdminMemberManager() {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h2 className="text-xl font-semibold">Manage members</h2>
-          <p className="mt-1 text-sm text-muted-foreground">Edit profiles, give or remove admin access, and grant the blue Premium Member badge. Badges are never assigned automatically.</p>
+          <p className="mt-1 text-sm text-muted-foreground">Edit profiles, give or remove workspace access, and grant the blue Premium Member badge. Badges are never assigned automatically.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <SegmentedControl
@@ -183,7 +183,7 @@ export default function AdminMemberManager() {
                   <Link to={`/admin/users/${m.id}/conversations`} className="truncate hover:underline focus-visible:underline">
                     {m.full_name || m.member_id}
                   </Link>
-                  {isAdmin && <span className="rounded-full bg-primary/15 px-2 py-0.5 text-xs text-primary">Admin</span>}
+                  {isAdmin && <span className="rounded-full bg-primary/15 px-2 py-0.5 text-xs text-primary">Workspace team</span>}
                   {isPremium && <span className="rounded-full bg-badge-blue/15 px-2 py-0.5 text-xs text-badge-blue">Premium</span>}
                 </p>
                 <p className="truncate text-sm text-muted-foreground">{m.email} · #{m.member_id} · {m.email_verified ? 'email confirmed' : 'email not confirmed'}</p>
@@ -197,8 +197,8 @@ export default function AdminMemberManager() {
                 </button>
                 {!isSelf && (
                   <button disabled={busy} className="rounded-xl border border-border px-3 py-1.5 text-sm disabled:opacity-50"
-                    onClick={() => { if (window.confirm(isAdmin ? 'Remove admin access?' : 'Give this member admin access?')) run(() => setAdminRole(m.id, !isAdmin), isAdmin ? 'Admin access removed.' : 'Admin access granted.') }}>
-                    {isAdmin ? 'Remove admin' : 'Make admin'}
+                    onClick={() => { if (window.confirm(isAdmin ? 'Remove workspace access?' : 'Give this member workspace access?')) run(() => setAdminRole(m.id, !isAdmin), isAdmin ? 'Workspace access removed.' : 'Workspace access granted.') }}>
+                    {isAdmin ? 'Remove workspace access' : 'Grant workspace access'}
                   </button>
                 )}
               </div>

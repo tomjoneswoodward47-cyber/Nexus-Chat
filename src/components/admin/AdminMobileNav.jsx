@@ -56,7 +56,7 @@ export default function AdminMobileNav() {
   return (
     <>
       {moreOpen && (
-        <div className="fixed inset-0 z-50 lg:hidden" role="dialog" aria-modal="true" aria-label="All admin sections">
+        <div className="fixed inset-0 z-50 lg:hidden" role="dialog" aria-modal="true" aria-label="All workspace sections">
           <button
             type="button"
             aria-label="Close section menu"
@@ -64,7 +64,7 @@ export default function AdminMobileNav() {
             className="absolute inset-0 bg-background/70 backdrop-blur-sm"
           />
           <div className="absolute inset-x-0 bottom-0 max-h-[80vh] overflow-y-auto rounded-t-3xl border-t border-border bg-card p-4 pb-[calc(env(safe-area-inset-bottom)+5rem)] shadow-[0_-10px_40px_rgba(15,23,42,0.25)]">
-            <p className="px-1 pb-3 text-xs font-semibold uppercase tracking-[0.28em] text-primary">Admin sections</p>
+            <p className="px-1 pb-3 text-xs font-semibold uppercase tracking-[0.28em] text-primary">Workspace sections</p>
             <div className="grid grid-cols-2 gap-2">
               {ADMIN_NAV_ITEMS.map((item) => {
                 const active = isActive(location.pathname, item.path)
@@ -90,7 +90,7 @@ export default function AdminMobileNav() {
 
       <nav
         role="navigation"
-        aria-label="Admin sections"
+        aria-label="Workspace sections"
         data-admin-bottom-nav
         className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-card/95 pb-[env(safe-area-inset-bottom)] text-foreground shadow-[0_-6px_20px_rgba(15,23,42,0.12)] backdrop-blur-xl lg:hidden"
       >

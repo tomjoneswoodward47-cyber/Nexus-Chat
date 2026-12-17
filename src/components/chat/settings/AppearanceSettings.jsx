@@ -67,7 +67,7 @@ export default function AppearanceSettings() {
 
       <div className="nx-card rounded-2xl border border-border bg-card p-4 space-y-3">
         <p className="font-semibold text-foreground">Verification badge color</p>
-        <p className="text-sm text-muted-foreground">The blue verified check is shown for Premium Members (granted by an admin) and for members who verified their identity.</p>
+        <p className="text-sm text-muted-foreground">The blue verified check is shown for Premium Members (granted by the workspace team) and for members who verified their identity.</p>
         {[['Verified badge (blue)', badgeBlue, setBadgeBlue, '#0A9CFF', 'fill-badge-blue']].map(([label, val, set, def, fill]) => (
           <div key={label} className="flex items-center gap-3">
             <BadgeCheck className={`w-6 h-6 ${fill} text-background`} />

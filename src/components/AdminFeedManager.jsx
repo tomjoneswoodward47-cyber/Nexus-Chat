@@ -143,7 +143,7 @@ export default function AdminFeedManager() {
         <div>
           <h2 className="text-xl font-semibold">Feed management</h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            Publish official posts and moderate member content. Hidden and removed posts stay visible to admins only.
+            Publish official posts and moderate member content. Hidden and removed posts stay visible to the workspace team only.
           </p>
         </div>
       </div>
@@ -219,7 +219,7 @@ export default function AdminFeedManager() {
                   <div className="min-w-0">
                     <p className="font-semibold">
                       {post.userName}
-                      {post.isAdminPost && <span className="ml-2 rounded-full bg-primary/15 px-2 py-0.5 text-xs text-primary">Admin</span>}
+                      {post.isAdminPost && <span className="ml-2 rounded-full bg-primary/15 px-2 py-0.5 text-xs text-primary">Official</span>}
                       {post.status !== 'active' && <span className="ml-2 rounded-full bg-destructive/10 px-2 py-0.5 text-xs text-destructive">{post.status}</span>}
                     </p>
                     <p className="text-xs text-muted-foreground" title={`Posted ${formatExactTime(post.createdAt)}`}>

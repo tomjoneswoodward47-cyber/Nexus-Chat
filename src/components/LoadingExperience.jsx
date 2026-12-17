@@ -63,7 +63,7 @@ export function AdminPageSkeleton({ exiting = false }) {
   return (
     <div
       role="status"
-      aria-label="Loading admin page"
+      aria-label="Loading workspace page"
       aria-busy="true"
       className={`space-y-8 ${exiting ? 'motion-safe:animate-[loading-splash-exit_180ms_ease-in_forwards]' : ''}`}
     >

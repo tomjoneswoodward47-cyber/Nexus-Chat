@@ -77,7 +77,7 @@ export default function AdminMaintenance() {
         <AdminStatCard label="Last checked" value={lastChecked ? formatDateTime(lastChecked).split(',')[0] : '—'} icon={ShieldCheck} hint={lastChecked ? formatDateTime(lastChecked) : ''} />
       </div>
 
-      <AdminCard title="Health monitoring" description="Live database statistics sampled through the server's privileged connection.">
+      <AdminCard title="Health monitoring" description="Live database statistics measured through the server's privileged connection.">
         {healthError && <AdminNotice tone="danger">{healthError}</AdminNotice>}
         {healthLoading && !health ? (
           <p className="text-sm text-muted-foreground">Sampling…</p>

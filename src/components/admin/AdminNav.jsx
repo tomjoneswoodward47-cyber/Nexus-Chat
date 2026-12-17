@@ -22,7 +22,7 @@ export const ADMIN_NAV_ITEMS = [
 // (src/components/admin/AdminMobileNav.jsx) instead of this.
 export default function AdminNav({ onNavigate }) {
   return (
-    <nav aria-label="Admin sections" className="space-y-1">
+    <nav aria-label="Workspace sections" className="space-y-1">
       {ADMIN_NAV_ITEMS.map((item) => (
         <NavLink
           key={item.id}

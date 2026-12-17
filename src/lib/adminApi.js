@@ -31,7 +31,7 @@ export async function callAdminApi(path, body) {
       body: JSON.stringify(body || {}),
     })
   } catch {
-    throw new AdminApiError('The admin server could not be reached. This is expected in a local preview.', 0)
+    throw new AdminApiError('The workspace server could not be reached in this environment.', 0)
   }
   const payload = await response.json().catch(() => null)
   if (!response.ok || (payload && payload.ok === false)) {

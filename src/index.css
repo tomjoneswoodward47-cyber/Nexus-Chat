@@ -431,8 +431,14 @@
   /* Composer keeps the 8px vertical rhythm and adopts the shared chat gutter
      horizontally so it lines up with the header and message list. */
   .chat-composer {
+    position: sticky;
+    bottom: 0;
+    z-index: 20;
     padding: var(--chat-gap) max(var(--chat-page-pad), env(safe-area-inset-right))
       var(--chat-gap) max(var(--chat-page-pad), env(safe-area-inset-left));
+    padding-bottom: max(var(--chat-gap), env(safe-area-inset-bottom));
+    -webkit-backdrop-filter: blur(12px);
+    backdrop-filter: blur(12px);
   }
   /* Textarea auto-grows; the JS hook mirrors scrollHeight while this cap keeps
      the composer from ever exceeding the available viewport. */

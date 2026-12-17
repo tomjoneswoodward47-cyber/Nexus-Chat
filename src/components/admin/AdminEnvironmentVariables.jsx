@@ -195,7 +195,7 @@ export default function AdminEnvironmentVariables() {
                 </label>
               </div>
               <div className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
-                <StatusItem label="Admin server" state={variable.server} />
+                <StatusItem label="Workspace server" state={variable.server} />
                 <StatusItem label="Vercel Production" state={variable.vercel} />
                 <StatusItem label="GitHub Actions" state={variable.github} />
                 <StatusItem label="Supabase Edge" state={variable.supabaseEdge} />

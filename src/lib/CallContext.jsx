@@ -72,6 +72,34 @@ function traceEnd(callId, options) {
   } catch { /* tracing is best-effort */ }
 }
 
+const CALL_HISTORY_RETRY_DELAY_MS = 3000
+
+async function persistCallHistory(chatId, payload, userId) {
+  try {
+    await sendCallHistoryMessage(chatId, userId, payload)
+  } catch (error) {
+    console.error('Could not persist call history.', error)
+    traceEvent(payload.callId, 'history_persist_failed', {
+      chatIdRef: refHash(chatId),
+      outcome: payload.outcome,
+      error: error?.message || String(error),
+      retry: 1,
+    })
+    await new Promise((resolve) => globalThis.setTimeout(resolve, CALL_HISTORY_RETRY_DELAY_MS))
+    try {
+      await sendCallHistoryMessage(chatId, userId, payload)
+    } catch (retryError) {
+      console.error('Call history persistence retry exhausted.', retryError)
+      traceEvent(payload.callId, 'history_persist_failed', {
+        chatIdRef: refHash(chatId),
+        outcome: payload.outcome,
+        error: retryError?.message || String(retryError),
+        retry: 2,
+      })
+    }
+  }
+}
+
 const RING_TIMEOUT_MS = 45000
 const ENDED_DISMISS_MS = 2500
 const SUBSCRIBE_TIMEOUT_MS = 8000
@@ -330,7 +358,7 @@ export function CallProvider({ children }) {
     const callerId = current.direction === 'outgoing' ? userIdRef.current : current.peerId
     const connected = current.startedAt != null
     const duration = connected ? Math.max(0, Math.floor((Date.now() - current.startedAt) / 1000)) : 0
-    sendCallHistoryMessage(chatId, userIdRef.current, {
+    void persistCallHistory(chatId, {
       callId: current.id,
       kind: current.kind,
       outcome,
@@ -338,7 +366,7 @@ export function CallProvider({ children }) {
       callerId,
       startedAt: current.startedAt ? new Date(current.startedAt).toISOString() : null,
       endedAt: new Date().toISOString(),
-    }).catch(() => { /* history is best-effort */ })
+    }, userIdRef.current)
   }, [])
 
   // Ends the local call. `notify` tells the other side; remote-initiated endings
@@ -852,7 +880,7 @@ export function CallProvider({ children }) {
       // Keep the attempted call in the conversation: from the caller's side it
       // reads "Contact was busy", and from ours it is a missed call. Keyed by the
       // callId, so it collapses with whatever the caller records.
-      sendCallHistoryMessage(String(payload.chatId || ''), userIdRef.current, {
+      void persistCallHistory(String(payload.chatId || ''), {
         callId: String(payload.callId),
         kind: busyKind,
         outcome: CALL_OUTCOMES.BUSY,
@@ -860,7 +888,7 @@ export function CallProvider({ children }) {
         callerId: String(payload.fromUserId),
         startedAt: null,
         endedAt: new Date().toISOString(),
-      }).catch(() => { /* history is best-effort */ })
+      }, userIdRef.current)
       return
     }
     const channel = await openCallChannel(payload.callId)

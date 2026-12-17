@@ -223,7 +223,7 @@ export default function VerificationSettings() {
       setSelfie(null)
       setIdDoc(null)
       setForm(EMPTY_FORM)
-      setInfo('Your documents were submitted for admin review.')
+      setInfo('Your documents were submitted for review.')
     } catch (err) {
       setError(err.message || 'Verification could not be submitted.')
     } finally {
@@ -280,10 +280,10 @@ export default function VerificationSettings() {
             {status === 'approved'
               ? `Your identity is verified via ${tierLabel}. The blue verified check is shown on your profile.`
               : status === 'pending'
-                ? 'Your documents were received and are waiting for admin review. The blue verified check appears once an admin approves them; this page updates automatically.'
+                ? 'Your documents were received and are waiting for review. The blue verified check appears once a reviewer approves them; this page updates automatically.'
                 : status === 'rejected'
                   ? `Your documents were not accepted${record.reviewer_note ? ` — reason: ${record.reviewer_note}` : ''}. Please submit again.`
-                  : 'Verify your identity to earn the blue verified check. Government ID submissions are reviewed by an admin.'}
+                  : 'Verify your identity to earn the blue verified check. Government ID submissions are reviewed by the workspace team.'}
           </p>
         </div>
       </div>
@@ -296,7 +296,7 @@ export default function VerificationSettings() {
               className="flex w-full flex-col items-start gap-1 rounded-2xl border border-primary bg-primary/10 p-3 text-left"
             >
               <span className="flex items-center gap-2 text-sm font-semibold text-foreground"><ShieldCheck className="w-4 h-4 text-primary" /> Manual</span>
-              <span className="text-xs text-muted-foreground">Government ID + selfie. Reviewed by an admin.</span>
+              <span className="text-xs text-muted-foreground">Government ID + selfie. Reviewed by the workspace team.</span>
             </button>
           </div>
 
@@ -348,7 +348,7 @@ export default function VerificationSettings() {
 
           <button onClick={submitManual} disabled={!selfie || !idDoc || !!busy}
             className="w-full inline-flex items-center justify-center gap-2 rounded-2xl bg-primary px-4 py-3 text-sm font-semibold text-primary-foreground disabled:opacity-50">
-            {busy ? <><LoaderCircle className="w-4 h-4 animate-spin" /> {busy}</> : 'Submit for admin review'}
+            {busy ? <><LoaderCircle className="w-4 h-4 animate-spin" /> {busy}</> : 'Submit for review'}
           </button>
           <p className="text-xs text-muted-foreground">
             Face matching runs on your device. Your photos are stored privately and only reviewers (for manual submissions) can see them.

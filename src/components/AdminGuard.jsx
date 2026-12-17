@@ -17,7 +17,7 @@ export default function AdminGuard({ children }) {
   const pending = loading || verified !== true
   const presentation = useLoadingPresentation(pending)
   const splash = presentation.visible
-    ? <LoadingSplash label="Verifying administrator access" exiting={presentation.exiting} />
+    ? <LoadingSplash label="Verifying workspace access" exiting={presentation.exiting} />
     : null
 
   useEffect(() => {
@@ -63,7 +63,7 @@ export default function AdminGuard({ children }) {
       : <Navigate to="/app" replace />
   }
 
-  if (pending) return splash || <LoadingSplash label="Verifying administrator access" />
+  if (pending) return splash || <LoadingSplash label="Verifying workspace access" />
 
   return <>{children}{splash}</>
 }

@@ -25,7 +25,7 @@ export default function AdminLayout() {
     navigate('/admin/login', { replace: true })
   }
 
-  const identity = user?.fullName || user?.nexusIdDisplay || user?.email || 'Administrator'
+  const identity = user?.fullName || user?.nexusIdDisplay || user?.email || 'Workspace member'
   const secondary = user?.email || user?.nexusIdDisplay || ''
 
   return (
@@ -46,8 +46,8 @@ export default function AdminLayout() {
             </span>
           </span>
           <span className="min-w-0">
-            <span className="block truncate text-sm font-bold leading-tight">Nexus Admin</span>
-            <span className="block truncate text-[11px] text-muted-foreground">Workspace administration</span>
+            <span className="block truncate text-sm font-bold leading-tight">Nexus Workspace</span>
+            <span className="block truncate text-[11px] text-muted-foreground">Workspace operations</span>
           </span>
         </div>
 
@@ -83,7 +83,7 @@ export default function AdminLayout() {
                 <ShieldCheck className="h-4 w-4 text-cyan-300 nx-glow-strong" />
               </span>
             </span>
-            <span className="truncate text-sm font-bold">Nexus Admin</span>
+            <span className="truncate text-sm font-bold">Nexus Workspace</span>
           </div>
           <div className="flex items-center gap-2">
             <IconButton

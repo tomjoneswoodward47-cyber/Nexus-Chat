@@ -1,7 +1,13 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { isPinnedToBottom, SCROLL_PIN_THRESHOLD } from '../src/lib/chatScroll.js'
+import {
+  chatScrollKey,
+  isPinnedToBottom,
+  readChatScrollPosition,
+  SCROLL_PIN_THRESHOLD,
+  writeChatScrollPosition,
+} from '../src/lib/chatScroll.js'
 
 // Contract guards for the mobile-keyboard chat scrolling fix: opening the
 // on-screen keyboard must keep the composer above it, never scroll the page or
@@ -21,6 +27,19 @@ test('the bottom-pin decision tolerates sub-pixel and momentum slack but not a r
   assert.equal(isPinnedToBottom({ scrollHeight: 1000, scrollTop: 0, clientHeight: 600 }), false)
   // An unmeasured or empty container reads as pinned, like an empty thread.
   assert.equal(isPinnedToBottom(), true)
+})
+
+test('chat scroll position is isolated and persisted for remount restoration', () => {
+  const values = new Map()
+  const storage = {
+    getItem: (key) => values.has(key) ? values.get(key) : null,
+    setItem: (key, value) => values.set(key, String(value)),
+  }
+  assert.equal(chatScrollKey('chat-1', 'user-1'), 'nexus-chat-scroll:user-1:chat-1')
+  assert.equal(writeChatScrollPosition('chat-1', 'user-1', 420.5, storage), true)
+  assert.equal(readChatScrollPosition('chat-1', 'user-1', storage), 420.5)
+  assert.equal(readChatScrollPosition('chat-2', 'user-1', storage), null)
+  assert.equal(readChatScrollPosition('chat-1', 'user-2', storage), null)
 })
 
 test('the chat scrolls its own message list instead of calling scrollIntoView', () => {
@@ -46,7 +65,7 @@ test('auto-scroll respects the reader and never fights the keyboard animation', 
   assert.match(normalized, /frame = 0;? if \(pinnedRef\.current\) scrollToBottom\('auto'\) \}\)/)
   assert.match(normalized, /if \(frame\) window\.cancelAnimationFrame\(frame\)/)
   // Scroll position tracking uses the shared pure decision.
-  assert.match(normalized, /if \(el\) pinnedRef\.current = isPinnedToBottom\(el\)/)
+  assert.match(normalized, /pinnedRef\.current = isPinnedToBottom\(el\)/)
   // Opening a thread starts pinned to its newest message.
   assert.match(normalized, /pinnedRef\.current = true/)
 })
@@ -65,4 +84,17 @@ test('the composer caps its growth by the visible viewport, not the layout viewp
   const input = sourceOf('../src/components/chat/MessageInput.jsx')
   assert.match(input, /window\.visualViewport\?\.height \|\| window\.innerHeight/)
   assert.match(input, /const cap = Math\.min\(available \* 0\.4, 180\)/)
+})
+
+test('the composer is sticky and re-pins after its size changes', () => {
+  const view = sourceOf('../src/components/chat/ChatView.jsx')
+  const css = sourceOf('../src/index.css')
+  assert.match(view, /data-chat-composer/)
+  assert.match(view, /typeof ResizeObserver/)
+  assert.match(view, /pinnedRef\.current\) scrollToBottom\('auto'\)/)
+  assert.match(view, /readChatScrollPosition\(chat\.id, user\?\.id\)/)
+  assert.match(view, /writeChatScrollPosition\(chat\.id, user\?\.id, el\.scrollTop\)/)
+  assert.match(css, /position:\s*sticky/)
+  assert.match(css, /bottom:\s*0/)
+  assert.match(css, /padding-bottom:\s*max\(var\(--chat-gap\), env\(safe-area-inset-bottom\)\)/)
 })

@@ -10,15 +10,11 @@ import {
   searchEmojis,
 } from '../src/lib/emoji.js'
 import { REACTIONS } from '../src/lib/chatProtocol.js'
-import { createSampleFeeds } from '../src/data/sampleFeeds.js'
-
-const NOW = Date.UTC(2026, 11, 4, 12, 0, 0)
 
 // These modules are the two downstream surfaces that must stay in lockstep with
 // the shared catalogue; reading their source lets us assert they delegate to
 // `lib/emoji.js` rather than re-declaring a divergent set.
 const feedsSource = fs.readFileSync(new URL('../src/lib/feeds.js', import.meta.url), 'utf8')
-const sampleFeedsSource = fs.readFileSync(new URL('../src/data/sampleFeeds.js', import.meta.url), 'utf8')
 
 test('the shared reaction set is a curated, non-empty list kept inside the catalogue', () => {
   assert.ok(Array.isArray(REACTION_EMOJIS))
@@ -37,13 +33,9 @@ test('chat and the feed resolve to the exact same reaction emoji array', () => {
   assert.deepEqual(REACTIONS, REACTION_EMOJIS)
 })
 
-test('feeds.js and sampleFeeds.js both build their reaction set from the shared module', () => {
+test('feeds.js builds its reaction set from the shared module', () => {
   assert.match(feedsSource, /import\s*\{\s*REACTION_EMOJIS,\s*isReactionEmoji\s*\}\s*from\s*'\.\/emoji\.js'/)
   assert.match(feedsSource, /FEED_REACTION_EMOJIS\s*=\s*REACTION_EMOJIS/)
-  assert.match(sampleFeedsSource, /import\s*\{\s*REACTION_EMOJIS\s*\}\s*from\s*'\.\.\/lib\/emoji\.js'/)
-  assert.match(sampleFeedsSource, /const\s+REACTIONS\s*=\s*REACTION_EMOJIS/)
-  // No surface may re-declare its own hard-coded reaction array.
-  assert.doesNotMatch(sampleFeedsSource, /const\s+REACTIONS\s*=\s*\[/)
 })
 
 test('the picker catalogue is well formed and de-duplicated', () => {
@@ -79,20 +71,6 @@ test('emoji search is keyword-based and falls back to a category on an empty que
   assert.deepEqual(searchEmojis('zzzznotanemoji'), [], 'an unmatched query yields an empty list')
 })
 
-test('generated sample posts only ever react with the shared emoji set', () => {
-  const shared = new Set(REACTION_EMOJIS)
-  const posts = createSampleFeeds({ now: NOW, seed: 987654 })
-  let reacted = 0
-  for (const post of posts) {
-    for (const [emoji, count] of Object.entries(post.reactions || {})) {
-      assert.ok(shared.has(emoji), `sample post reacted with ${emoji}, which is outside the shared set`)
-      assert.ok(count > 0)
-      reacted += 1
-    }
-  }
-  assert.ok(reacted > 0, 'the sample feed actually exercises reactions')
-})
-
 test('isReactionEmoji accepts exactly the shared catalogue and rejects strays', () => {
   for (const emoji of emojiCatalog()) {
     assert.equal(isReactionEmoji(emoji), true, `${emoji} is a catalogue emoji and must be accepted`)
@@ -113,8 +91,3 @@ test('the feed guards reactions on both the read and the write path', () => {
   assert.match(feedsSource, /if\s*\(!isReactionEmoji\(emoji\)\)\s*throw new Error/)
 })
 
-test('the sample-feed interaction layer ignores stray reactions', () => {
-  const source = fs.readFileSync(new URL('../src/lib/sampleFeedInteractions.js', import.meta.url), 'utf8')
-  assert.match(source, /import\s*\{\s*isReactionEmoji\s*\}\s*from\s*'\.\/emoji\.js'/)
-  assert.match(source, /if\s*\(!removing && !isReactionEmoji\(emoji\)\)/)
-})

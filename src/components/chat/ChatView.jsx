@@ -20,7 +20,7 @@ import { peerIdOf, chatDisplayName, isPreviewableMessage, cacheChatPreviewText }
 import { requiresE2EEEncryption } from '../../lib/crypto/envelope'
 import { resolveMessages, decodeContent, encodeReply } from '../../lib/chatProtocol'
 import { blockUser, unblockUser, getBlockedUserIds, isModerationAvailable } from '../../lib/moderation'
-import { isPinnedToBottom } from '../../lib/chatScroll'
+import { isPinnedToBottom, readChatScrollPosition, writeChatScrollPosition } from '../../lib/chatScroll'
 
 // Single placeholder for any encrypted message we cannot read yet (missing peer
 // key or a payload from another key), so pending and failed never look different.
@@ -66,6 +66,8 @@ export default function ChatView({ chat, onBack, autoStartCall = false }) {
   // scroll an ancestor — scrolling every scrollable ancestor is what used to
   // move the whole chat page (and the composer) when the mobile keyboard opened.
   const scrollRef = useRef(null)
+  const composerRef = useRef(null)
+  const restoredScrollChatRef = useRef('')
   // Whether the reader is parked at the bottom of the thread. New messages and
   // keyboard resizes only re-pin to the bottom while this is true, so a reader
   // who scrolled up keeps their place.
@@ -250,8 +252,10 @@ export default function ChatView({ chat, onBack, autoStartCall = false }) {
   // rounding so "at the bottom" is not lost to a pixel of slack.
   const handleListScroll = useCallback(() => {
     const el = scrollRef.current
-    if (el) pinnedRef.current = isPinnedToBottom(el)
-  }, [])
+    if (!el) return
+    pinnedRef.current = isPinnedToBottom(el)
+    writeChatScrollPosition(chat.id, user?.id, el.scrollTop)
+  }, [chat.id, user?.id])
 
   useEffect(() => {
     setMessages(chat?.messages || [])
@@ -334,10 +338,32 @@ export default function ChatView({ chat, onBack, autoStartCall = false }) {
     }
   }, [scrollToBottom])
 
+  // Composer growth (multi-line text, reply row, stickers, upload/errors) changes
+  // the message viewport but not the message list itself. Observe the actual
+  // composer height and re-pin only when the reader was already at the bottom.
+  useEffect(() => {
+    const composer = composerRef.current
+    if (!composer || typeof ResizeObserver === 'undefined') return undefined
+    let frame = 0
+    const observer = new ResizeObserver(() => {
+      if (frame) window.cancelAnimationFrame(frame)
+      frame = window.requestAnimationFrame(() => {
+        frame = 0
+        if (pinnedRef.current) scrollToBottom('auto')
+      })
+    })
+    observer.observe(composer)
+    return () => {
+      if (frame) window.cancelAnimationFrame(frame)
+      observer.disconnect()
+    }
+  }, [scrollToBottom])
+
   // Cached plaintext and in-flight attempts belong to one conversation only.
   useEffect(() => {
     // A newly opened thread always starts pinned to its newest message.
     pinnedRef.current = true
+    restoredScrollChatRef.current = ''
     setDecryptedMessages({})
     decryptFailuresRef.current = new Map()
     if (decryptRetryTimerRef.current) {
@@ -346,6 +372,28 @@ export default function ChatView({ chat, onBack, autoStartCall = false }) {
     }
     decryptAttemptsRef.current = new Set()
   }, [chat?.id])
+
+  // Restore the exact scroll position for this account and conversation once its
+  // message DOM has laid out. A saved bottom position stays pinned; a saved
+  // reader position remains restored instead of being yanked back to new messages.
+  useEffect(() => {
+    const restoreKey = `${chat?.id || ''}:${user?.id || ''}`
+    if (!restoreKey || restoredScrollChatRef.current === restoreKey) return undefined
+    const frame = window.requestAnimationFrame(() => {
+      const el = scrollRef.current
+      if (!el) return
+      const saved = readChatScrollPosition(chat.id, user?.id)
+      if (saved == null) {
+        pinnedRef.current = true
+        scrollToBottom('auto')
+      } else {
+        el.scrollTop = Math.min(saved, Math.max(0, el.scrollHeight - el.clientHeight))
+        pinnedRef.current = isPinnedToBottom(el)
+      }
+      restoredScrollChatRef.current = restoreKey
+    })
+    return () => window.cancelAnimationFrame(frame)
+  }, [chat?.id, user?.id, messages, scrollToBottom])
 
   // A fresh message list (realtime sync, refetch, or a local append) clears the
   // attempt set so messages that failed before are retried once — never in a loop.
@@ -643,7 +691,9 @@ export default function ChatView({ chat, onBack, autoStartCall = false }) {
       </div>
 
       {sendError && <p role="alert" className="border-t border-destructive/30 bg-destructive/10 chat-page-x py-2 text-sm text-destructive break-words">{sendError}</p>}
-      <MessageInput onSendMessage={handleSendMessage} reply={reply} onCancelReply={() => setReply(null)} chatId={chat.id} focusSignal={focusSignal} />
+      <div ref={composerRef} data-chat-composer className="sticky bottom-0 z-20 flex-shrink-0">
+        <MessageInput onSendMessage={handleSendMessage} reply={reply} onCancelReply={() => setReply(null)} chatId={chat.id} focusSignal={focusSignal} />
+      </div>
 
       {profileOpen && peerId && (
         <ContactInfoDialog

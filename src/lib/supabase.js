@@ -349,7 +349,7 @@ export async function findMemberByNexusId(nexusId) {
   })
   if (error) {
     if (error.code === 'PGRST202' || String(error.message || '').includes('lookup_member_by_nexus_id')) {
-      throw new Error('Recipient lookup migration is not installed. An administrator must run the reviewed Supabase migrations first.')
+      throw new Error('Recipient lookup migration is not installed. A workspace operator must run the reviewed Supabase migrations first.')
     }
     throw error
   }

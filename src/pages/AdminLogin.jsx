@@ -52,22 +52,22 @@ export default function AdminLogin() {
     setError('')
     void (async () => {
       if (isAppwriteAuthEnabled()) {
-        throw new Error('Privileged admin sign-in is disabled with Appwrite authentication until its MFA workflow is configured.')
+        throw new Error('Privileged workspace sign-in is unavailable until its verification workflow is configured.')
       }
       await clearAdminSession()
       const result = await prepareAdminMfa(supabase?.auth, adminUserEmail)
       if (!active) return
       if (result.mode === 'verified') {
         const established = await establishAdminSession()
-        if (!established) throw new Error('The secure admin session could not be established. Check server configuration and try again.')
-        void sendSecurityAlertEmail().catch((error) => console.error('Admin sign-in alert email failed', error))
+        if (!established) throw new Error('The secure workspace session could not be established. Check server configuration and try again.')
+        void sendSecurityAlertEmail().catch((error) => console.error('Workspace sign-in alert email failed', error))
         if (active) navigate(next, { replace: true })
         return
       }
       setMfaStep(result)
     })().catch((mfaError) => {
       if (!active) return
-      setError(mfaError?.message || 'Administrator MFA could not be prepared.')
+      setError(mfaError?.message || 'Workspace verification could not be prepared.')
       setMfaStep({ mode: 'error' })
     })
     return () => { active = false }
@@ -83,7 +83,7 @@ export default function AdminLogin() {
       return
     }
     if (password.length < MIN_PASSWORD_LENGTH) {
-      setError(`Admin passwords are at least ${MIN_PASSWORD_LENGTH} characters long.`)
+      setError(`Workspace passwords are at least ${MIN_PASSWORD_LENGTH} characters long.`)
       return
     }
 
@@ -91,16 +91,16 @@ export default function AdminLogin() {
     setBusy(true)
     try {
       if (isAppwriteAuthEnabled()) {
-        throw new Error('Privileged admin sign-in is disabled with Appwrite authentication until its MFA workflow is configured.')
+        throw new Error('Privileged workspace sign-in is unavailable until its verification workflow is configured.')
       }
       await clearAdminSession()
       const result = await login(normalizedEmail, password)
       if (result?.user?.role !== 'admin') {
-        setError('This account does not have admin access.')
+        setError('This account does not have workspace access.')
         return
       }
     } catch (loginError) {
-      setError(loginError?.message || 'Admin sign in failed.')
+      setError(loginError?.message || 'Workspace sign in failed.')
     } finally {
       setBusy(false)
     }
@@ -114,8 +114,8 @@ export default function AdminLogin() {
     try {
       await verifyAdminMfaCode(supabase?.auth, mfaStep.factorId, mfaCode)
       const established = await establishAdminSession()
-      if (!established) throw new Error('The secure admin session could not be established. Check server configuration and try again.')
-      void sendSecurityAlertEmail().catch((alertError) => console.error('Admin sign-in alert email failed', alertError))
+      if (!established) throw new Error('The secure workspace session could not be established. Check server configuration and try again.')
+      void sendSecurityAlertEmail().catch((alertError) => console.error('Workspace sign-in alert email failed', alertError))
       navigate(next, { replace: true })
     } catch (mfaError) {
       setError(mfaError?.message || 'Authenticator verification failed.')
@@ -141,22 +141,22 @@ export default function AdminLogin() {
 
   return (
     <AuthShell
-      title="Admin sign in"
-      subtitle="This area is restricted to Nexus administrators. All access is verified against the server."
+      title="Workspace sign in"
+      subtitle="This area is restricted to authorized Nexus workspace members. All access is verified against the server."
       compact
     >
       <div className="w-full">
         {signedInNonAdmin ? (
           <div className="space-y-4">
             <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
-              You are signed in as {user.email}, which does not have admin access.
+              You are signed in as {user.email}, which does not have workspace access.
             </p>
             <div className="flex flex-wrap gap-2">
               <ChatButton
                 onClick={async () => { await logout(); setError('') }}
                 className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground"
               >
-                Sign in as an administrator
+                Sign in as a workspace member
               </ChatButton>
               <ChatButton onClick={() => navigate('/app')} className="rounded-lg border border-border px-4 py-2 text-sm">
                 Back to Nexus
@@ -165,9 +165,9 @@ export default function AdminLogin() {
           </div>
         ) : user?.role === 'admin' ? (
           <section className="space-y-5" aria-live="polite">
-            {mfaStep.mode === 'loading' && <p className="text-sm text-muted-foreground">Preparing secure administrator verification…</p>}
+            {mfaStep.mode === 'loading' &&             <p className="text-sm text-muted-foreground">Preparing secure workspace verification…</p>}
             {mfaStep.mode === 'error' && (
-              <p role="alert" className="text-sm text-destructive">{error || 'Administrator MFA could not be prepared.'}</p>
+              <p role="alert" className="text-sm text-destructive">{error || 'Workspace verification could not be prepared.'}</p>
             )}
             {(mfaStep.mode === 'challenge' || mfaStep.mode === 'enroll') && (
               <>
@@ -185,7 +185,7 @@ export default function AdminLogin() {
                   <div className="space-y-3 rounded-lg border border-border p-4">
                     <img
                       src={`data:image/svg+xml;utf-8,${encodeURIComponent(mfaStep.qrCode)}`}
-                      alt="QR code for administrator authenticator setup"
+                      alt="QR code for workspace authenticator setup"
                       className="mx-auto h-48 w-48 bg-white p-2"
                     />
                     <label htmlFor="admin-totp-secret" className="block text-sm font-medium text-muted-foreground">
@@ -243,7 +243,7 @@ export default function AdminLogin() {
         ) : (
           <>
             <p className="mb-5 flex items-center gap-2 text-sm text-muted-foreground">
-              <ShieldCheckIcon className="h-5 w-5 text-primary" /> Administrator credentials required.
+              <ShieldCheckIcon className="h-5 w-5 text-primary" /> Workspace credentials required.
             </p>
             <form onSubmit={handleSubmit} className="space-y-5">
               <div>
@@ -257,7 +257,7 @@ export default function AdminLogin() {
                   maxLength={MAX_EMAIL_LENGTH}
                   required
                   className="w-full rounded-lg border border-input bg-background px-4 py-3 text-base text-foreground outline-none transition focus:border-primary focus:ring-primary"
-                  placeholder="admin@nexus-chat-world.com"
+                  placeholder="you@nexus-chat-world.com"
                 />
               </div>
               <div>
@@ -290,7 +290,7 @@ export default function AdminLogin() {
                 disabled={busy || loading}
                 className="w-full rounded-lg bg-primary px-4 py-3 text-sm font-semibold text-primary-foreground transition hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50"
               >
-                {busy ? 'Verifying…' : 'Sign in to admin'}
+                {busy ? 'Verifying…' : 'Sign in to workspace'}
               </ChatButton>
             </form>
           </>

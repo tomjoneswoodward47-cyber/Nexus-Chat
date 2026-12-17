@@ -20,3 +20,35 @@ export const SCROLL_PIN_THRESHOLD = 48
 export function isPinnedToBottom({ scrollHeight = 0, scrollTop = 0, clientHeight = 0 } = {}) {
   return scrollHeight - scrollTop - clientHeight <= SCROLL_PIN_THRESHOLD
 }
+
+export function chatScrollKey(chatId, userId) {
+  const chat = String(chatId || '').trim()
+  const user = String(userId || '').trim()
+  if (!chat || !user) return ''
+  return `nexus-chat-scroll:${user}:${chat}`
+}
+
+export function readChatScrollPosition(chatId, userId, storage = globalThis.sessionStorage) {
+  const key = chatScrollKey(chatId, userId)
+  if (!key) return null
+  try {
+    const raw = storage?.getItem(key)
+    if (raw == null || raw === '') return null
+    const value = Number(raw)
+    return Number.isFinite(value) && value >= 0 ? value : null
+  } catch {
+    return null
+  }
+}
+
+export function writeChatScrollPosition(chatId, userId, scrollTop, storage = globalThis.sessionStorage) {
+  const key = chatScrollKey(chatId, userId)
+  if (!key) return false
+  try {
+    const value = Math.max(0, Number(scrollTop) || 0)
+    storage?.setItem(key, String(value))
+    return true
+  } catch {
+    return false
+  }
+}

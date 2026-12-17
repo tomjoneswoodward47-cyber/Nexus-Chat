@@ -21,7 +21,7 @@ export function AdminPill({ tone = 'neutral', children, className = '' }) {
   )
 }
 
-export function AdminPageHeader({ eyebrow = 'Admin workspace', title, description, actions }) {
+export function AdminPageHeader({ eyebrow = 'Workspace operations', title, description, actions }) {
   return (
     <header className="flex flex-col gap-4 border-b border-border pb-6 sm:flex-row sm:items-end sm:justify-between">
       <div className="min-w-0">

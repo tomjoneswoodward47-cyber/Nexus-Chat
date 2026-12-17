@@ -109,7 +109,7 @@ function isSchemaCacheError(error) {
 
 function adminLoadErrorMessage(error, label) {
   if (isSchemaCacheError(error)) {
-    return `${label} is not available yet. An administrator must apply the latest Supabase schema (docs/supabase-schema.sql), which installs the admin conversation helpers and reloads the PostgREST schema cache.`
+    return `${label} is not available yet. A workspace operator must apply the latest Supabase schema (docs/supabase-schema.sql), which installs the conversation helpers and reloads the PostgREST schema cache.`
   }
   return error?.message || `Could not load ${label}.`
 }

@@ -17,6 +17,35 @@ public class CallAudioRoutePlugin extends Plugin {
     private AudioDeviceInfo originalCommunicationDevice;
 
     @PluginMethod
+    public void getRoute(PluginCall call) {
+        try {
+            AudioManager audio = audioManager();
+            boolean speaker = false;
+            boolean bluetooth = false;
+            boolean wired = false;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                AudioDeviceInfo device = audio.getCommunicationDevice();
+                if (device != null) {
+                    speaker = device.getType() == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER;
+                    bluetooth = device.getType() == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
+                        device.getType() == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP;
+                    wired = device.getType() == AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
+                        device.getType() == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
+                        device.getType() == AudioDeviceInfo.TYPE_USB_HEADSET;
+                }
+            } else {
+                speaker = audio.isSpeakerphoneOn();
+            }
+            JSObject result = new JSObject();
+            result.put("route", speaker ? "loudspeaker" : (bluetooth ? "bluetooth" : (wired ? "wired" : "earpiece")));
+            result.put("enabled", speaker);
+            call.resolve(result);
+        } catch (Exception error) {
+            call.reject("The current audio route could not be read.", error);
+        }
+    }
+
+    @PluginMethod
     public synchronized void setSpeakerphone(PluginCall call) {
         Boolean enabled = call.getBoolean("enabled");
         if (enabled == null) {

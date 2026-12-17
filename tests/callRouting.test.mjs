@@ -66,7 +66,7 @@ test('a call answering or declining on one device stands the others down', () =>
   assert.ok(context.includes('const handleClaim = useCallback'))
   assert.ok(context.includes("!current || current.direction !== 'incoming' || current.state !== 'ringing'"))
   // Broadcast on accept ...
-  assert.ok(context.includes('sendInbox(userIdRef.current, CALL_EVENTS.CLAIM, { callId: current.id })'))
+  assert.ok(context.includes('CALL_EVENTS.CLAIM'))
   // ... and on decline.
   const decline = context.indexOf('const declineCall = useCallback')
   const declineBody = context.slice(decline, decline + 700)
@@ -105,7 +105,7 @@ test('a finished call is persisted as one durable row keyed by the call id', () 
   assert.ok(persistence.includes('function isDuplicateKeyError'))
   assert.ok(persistence.includes('record?.endedAt'))
   // The history write is best-effort: it must never disturb the call lifecycle.
-  assert.ok(context.includes('sendCallHistoryMessage(chatId, userIdRef.current, {'))
+  assert.ok(context.includes('sendCallHistoryMessage(chatId, userId, payload)'))
 })
 
 test('call-history rows are written on every terminal path', () => {

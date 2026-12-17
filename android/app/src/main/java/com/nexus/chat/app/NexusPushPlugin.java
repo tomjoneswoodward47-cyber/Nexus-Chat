@@ -2,6 +2,7 @@ package com.nexus.chat.app;
 
 import android.Manifest;
 import android.content.Context;
+import android.content.Intent;
 import android.os.Build;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
@@ -107,6 +108,15 @@ public class NexusPushPlugin extends Plugin {
             return;
         }
         requestPermissionForAlias("notifications", call, "notificationsCallback");
+    }
+
+    @PluginMethod
+    public void dismissCall(PluginCall call) {
+        Intent intent = new Intent(getContext(), IncomingCallService.class);
+        intent.setAction(IncomingCallService.ACTION_END);
+        getContext().startService(intent);
+        pendingCall = null;
+        call.resolve();
     }
 
     @PermissionCallback

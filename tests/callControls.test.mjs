@@ -26,7 +26,7 @@ test('the control bar exposes a mic mute control with distinct muted feedback', 
   assert.ok(overlay.includes("{call.muted ? 'Muted' : 'Mute'}"))
 })
 
-test('the speaker control is a toggle switch with a sliding knob and route label', () => {
+test('the speaker control switches routes with a sliding knob and route label', () => {
   assert.ok(overlay.includes('{speakerphoneSupported && ('))
   assert.ok(overlay.includes('Switch to loudspeaker'))
   assert.ok(overlay.includes('Switch to earpiece'))

@@ -40,9 +40,21 @@ public class MainActivity extends BridgeActivity {
         payload.put("fromName", intent.getStringExtra("fromName"));
         payload.put("fromAvatar", intent.getStringExtra("fromAvatar"));
         payload.put("kind", intent.getStringExtra("kind"));
+        payload.put("seq", parsePositiveLong(intent.getStringExtra("seq"), 1));
+        payload.put("expiresAt", parsePositiveLong(intent.getStringExtra("expiresAt"), System.currentTimeMillis() + 45000));
+        payload.put("sipStage", "183".equals(intent.getStringExtra("sipStage")) ? "183" : "180");
 
         // Clear the action so a re-delivered intent (config change / process restore) does not re-ring.
         intent.setAction(null);
         NexusPushPlugin.emitCall(this, payload);
+    }
+
+    private static long parsePositiveLong(String value, long fallback) {
+        try {
+            long parsed = Long.parseLong(value);
+            return parsed > 0 ? parsed : fallback;
+        } catch (Exception error) {
+            return fallback;
+        }
     }
 }

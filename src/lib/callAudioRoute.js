@@ -51,6 +51,18 @@ export async function setCallSpeakerphone(enabled) {
   await audioRoute.setSpeakerphone({ enabled: Boolean(enabled) })
 }
 
+export function subscribeToCallAudioRoute(onRoute) {
+  const audioRoute = plugin()
+  if (typeof audioRoute?.addListener !== 'function') return () => {}
+  let handle
+  Promise.resolve(audioRoute.addListener('routeChanged', (route) => {
+    if (typeof onRoute === 'function') onRoute(route || {})
+  })).then((listener) => { handle = listener }).catch(() => {})
+  return () => {
+    try { handle?.remove?.() } catch { /* listener already detached */ }
+  }
+}
+
 // Labels browsers use for the two call outputs. There is no stable device id for
 // a phone's earpiece, so the requested route is matched against the enumerated
 // outputs by label and falls back to the system default when nothing matches.
@@ -144,7 +156,7 @@ export async function resetCallAudioRoute({ audioElement } = {}) {
 
 // Persisted speaker routing preference. Read before a call is created so a new
 // session starts on the route the user chose last time, and written whenever the
-// in-call toggle succeeds. Kept free of browser imports so it is unit testable.
+// route selection succeeds. Kept free of browser imports so it is unit testable.
 export function readCallSpeakerPreference() {
   try {
     return globalThis.localStorage?.getItem(SPEAKER_PREFERENCE_KEY) === 'true'

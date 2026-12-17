@@ -7,6 +7,11 @@ import android.content.Intent;
 import android.content.pm.ServiceInfo;
 import android.os.Build;
 import android.os.IBinder;
+import android.media.AudioManager;
+import android.media.Ringtone;
+import android.media.RingtoneManager;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
 import androidx.annotation.Nullable;
 import androidx.core.content.ContextCompat;
 import java.io.Serializable;
@@ -26,6 +31,9 @@ public class IncomingCallService extends Service {
     public static final String ACTION_END = "com.nexus.chat.app.action.END_INCOMING_CALL";
     public static final String EXTRA_PAYLOAD = "payload";
     public static final int NOTIFICATION_ID = 0x4E58; // "NX"
+    private Ringtone ringer;
+    private Vibrator vibrator;
+    private boolean ringerAndVibrationStarted;
 
     /** Starts the service with the incoming-call payload. */
     public static void start(Context context, Map<String, Object> payload) {
@@ -38,10 +46,7 @@ public class IncomingCallService extends Service {
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         if (intent != null && ACTION_END.equals(intent.getAction())) {
-            // Call answered/dismissed: drop the notification and stop.
-            CallNotifications.cancel(this);
-            stopSelf();
-            return START_NOT_STICKY;
+            return endIncomingCall();
         }
 
         HashMap<String, Object> payload = readPayload(intent);
@@ -51,6 +56,7 @@ public class IncomingCallService extends Service {
         }
 
         Notification notification = CallNotifications.buildIncomingCallNotification(this, payload);
+        startRingerAndVibration();
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL);
@@ -63,6 +69,53 @@ public class IncomingCallService extends Service {
             CallNotifications.showIncomingCall(this, payload);
         }
         return START_NOT_STICKY;
+    }
+
+    private int endIncomingCall() {
+        stopRingerAndVibration();
+        CallNotifications.cancel(this);
+        stopSelf();
+        return START_NOT_STICKY;
+    }
+
+    private void startRingerAndVibration() {
+        if (ringerAndVibrationStarted) return;
+        ringerAndVibrationStarted = true;
+        try {
+            AudioManager audio = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+            if (audio == null || audio.getRingerMode() == AudioManager.RINGER_MODE_SILENT) return;
+            ringer = RingtoneManager.getRingtone(this, RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE));
+            ringer.play();
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                vibrator = (Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
+                if (vibrator != null) {
+                    vibrator.vibrate(VibrationEffect.createWaveform(new long[] { 0, 1000, 1000 }, 0));
+                }
+            } else {
+                vibrator = (Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
+                if (vibrator != null) vibrator.vibrate(new long[] { 0, 1000, 1000 }, 0);
+            }
+        } catch (Exception error) {
+            stopRingerAndVibration();
+        }
+    }
+
+    private void stopRingerAndVibration() {
+        if (ringer != null) {
+            try { ringer.stop(); } catch (Exception ignored) { }
+            ringer = null;
+        }
+        if (vibrator != null) {
+            try { vibrator.cancel(); } catch (Exception ignored) { }
+            vibrator = null;
+        }
+        ringerAndVibrationStarted = false;
+    }
+
+    @Override
+    public void onDestroy() {
+        stopRingerAndVibration();
+        super.onDestroy();
     }
 
     @Nullable

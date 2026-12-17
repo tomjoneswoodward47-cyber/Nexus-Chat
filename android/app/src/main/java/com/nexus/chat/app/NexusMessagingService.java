@@ -39,6 +39,9 @@ public class NexusMessagingService extends FirebaseMessagingService {
         payload.put("fromName", data.get("fromName"));
         payload.put("fromAvatar", data.get("fromAvatar"));
         payload.put("kind", "video".equals(data.get("kind")) ? "video" : "voice");
+        payload.put("seq", parsePositiveLong(data.get("seq"), 1));
+        payload.put("expiresAt", parsePositiveLong(data.get("expiresAt"), System.currentTimeMillis() + 45000));
+        payload.put("sipStage", "183".equals(data.get("sipStage")) ? "183" : "180");
 
         Context context = getApplicationContext();
         try {
@@ -47,6 +50,16 @@ public class NexusMessagingService extends FirebaseMessagingService {
             // Foreground-service start can be rejected on some OEM/API combinations;
             // fall back to posting the incoming-call notification directly.
             CallNotifications.showIncomingCall(context, payload);
+        }
+
+    }
+
+    private static long parsePositiveLong(String value, long fallback) {
+        try {
+            long parsed = Long.parseLong(value);
+            return parsed > 0 ? parsed : fallback;
+        } catch (Exception error) {
+            return fallback;
         }
     }
 }

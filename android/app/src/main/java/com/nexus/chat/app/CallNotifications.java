@@ -40,6 +40,9 @@ public final class CallNotifications {
     private static final String EXTRA_FROM_NAME = "fromName";
     private static final String EXTRA_FROM_AVATAR = "fromAvatar";
     private static final String EXTRA_KIND = "kind";
+    private static final String EXTRA_SEQ = "seq";
+    private static final String EXTRA_EXPIRES_AT = "expiresAt";
+    private static final String EXTRA_SIP_STAGE = "sipStage";
 
     private CallNotifications() {}
 
@@ -68,7 +71,9 @@ public final class CallNotifications {
             .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
             .build();
-        channel.setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE), attributes);
+        // The foreground service owns the system ringtone lifecycle. Keeping the
+        // channel silent prevents the notification and service from ringing twice.
+        channel.setSound(null, attributes);
 
         manager.createNotificationChannel(channel);
     }
@@ -147,6 +152,9 @@ public final class CallNotifications {
         intent.putExtra(EXTRA_FROM_NAME, stringValue(payload, "fromName", null));
         intent.putExtra(EXTRA_FROM_AVATAR, stringValue(payload, "fromAvatar", null));
         intent.putExtra(EXTRA_KIND, stringValue(payload, "kind", "voice"));
+        intent.putExtra(EXTRA_SEQ, stringValue(payload, "seq", "1"));
+        intent.putExtra(EXTRA_EXPIRES_AT, stringValue(payload, "expiresAt", String.valueOf(System.currentTimeMillis() + 45000)));
+        intent.putExtra(EXTRA_SIP_STAGE, stringValue(payload, "sipStage", "180"));
         return intent;
     }
 

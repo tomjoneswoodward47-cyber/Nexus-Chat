@@ -611,7 +611,7 @@ test('the outgoing pre-connection screen exposes the audio route and mute contro
 test('the inactive call API exposes every control the overlay reads', () => {
   const api = sourceOf('../src/lib/callContextState.jsx')
   for (const method of [
-    'toggleSpeakerphone',
+    'switchSpeakerphoneRoute',
     'switchCamera',
     'toggleMute',
     'toggleCamera',

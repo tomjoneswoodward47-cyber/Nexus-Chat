@@ -13,7 +13,7 @@ export const INACTIVE_CALL_API = {
   transferCall: async () => {},
   toggleMute: () => {},
   toggleCamera: () => {},
-  toggleSpeakerphone: async () => {},
+  switchSpeakerphoneRoute: async () => {},
   speakerphoneSupported: false,
   switchCamera: async () => {},
   startVideo: async () => {},

@@ -151,7 +151,7 @@ export default function VoiceCallOverlay() {
     toggleMute,
     toggleCamera,
     switchCamera,
-    toggleSpeakerphone,
+    switchSpeakerphoneRoute,
     speakerphoneSupported,
     localStream,
     remoteStream,
@@ -225,12 +225,12 @@ export default function VoiceCallOverlay() {
   // the outgoing ring onward, and for an active voice call so it can be upgraded
   // to video without dropping the audio session.
   const showCameraToggle = inCall || (isOutgoingRinging && call.kind === CALL_KINDS.VIDEO)
-  const toggleSpeakerphoneFromUi = async () => {
+  const switchAudioRouteFromUi = async () => {
     if (speakerphoneBusy) return
     setSpeakerphoneBusy(true)
     setSpeakerphoneError('')
     try {
-      await toggleSpeakerphone()
+      await switchSpeakerphoneRoute()
     } catch (error) {
       setSpeakerphoneError(error?.message || 'The audio route could not be changed.')
     } finally {
@@ -265,7 +265,7 @@ export default function VoiceCallOverlay() {
 
       {speakerphoneSupported && (
         <ControlButton
-          onClick={toggleSpeakerphoneFromUi}
+          onClick={switchAudioRouteFromUi}
           disabled={speakerphoneBusy || call.audioRoutePending}
           pressed={call.speakerphone === true}
           label={call.speakerphone ? 'Switch to earpiece' : 'Switch to loudspeaker'}

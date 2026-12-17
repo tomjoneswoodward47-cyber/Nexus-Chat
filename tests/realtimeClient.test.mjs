@@ -119,6 +119,22 @@ test('startRealtimeInbox is inert when VITE_REALTIME_URL is unset', async () => 
   assert.equal(handle, null)
 })
 
+test('startRealtimeInbox does not construct a socket when token minting is unavailable', async () => {
+  let factoryCalls = 0
+  const handle = await startRealtimeInbox({
+    userId: 'u1',
+    env: { VITE_REALTIME_URL: 'wss://rt.example.com/connection/websocket' },
+    getAccessToken: async () => 'supabase-access-token',
+    fetchImpl: async () => ({ ok: false, status: 503 }),
+    centrifugeFactory: async () => {
+      factoryCalls += 1
+      return FakeCentrifuge
+    },
+  })
+  assert.equal(handle, null)
+  assert.equal(factoryCalls, 0)
+})
+
 test('startRealtimeInbox connects, joins the inbox, and routes events to handlers', async () => {
   const received = []
   const handle = await startRealtimeInbox({

@@ -103,9 +103,19 @@ export async function startRealtimeInbox({
   const id = trim(userId)
   if (!url || !id) return null
 
+  const initialTokens = await fetchRealtimeTokens({ getAccessToken, fetchImpl, endpoint })
+  if (!initialTokens.token) return null
+
+  let initialTokenUsed = false
   const signaling = createRealtimeSignaling({
     url,
-    fetchTokens: () => fetchRealtimeTokens({ getAccessToken, fetchImpl, endpoint }),
+    fetchTokens: async () => {
+      if (!initialTokenUsed) {
+        initialTokenUsed = true
+        return initialTokens
+      }
+      return fetchRealtimeTokens({ getAccessToken, fetchImpl, endpoint })
+    },
     ...(centrifugeFactory ? { centrifugeFactory } : {}),
   })
   await signaling.start()

@@ -25,10 +25,13 @@ there or in a provider's secret store. See
 classes, where each value is set, the redaction rules, and the open-source distribution
 guidelines.
 
-Operator-only credentials (`LIVE_SMOKE_*`, `CREDENTIAL_VAULT_KEY`, `VERCEL_TOKEN`) never
-enter a product build or a deployment; they exist only while an operator runs a manual
-script. The opt-in live smoke test stays inert until `LIVE_SMOKE_ENABLED` is truthy, and
-it refuses to run when `LIVE_SMOKE_EMAIL_BASE`, `LIVE_SMOKE_PASSWORD`, a code source
+`LIVE_SMOKE_*` and `CREDENTIAL_VAULT_KEY` are operator/local-only and never enter the
+product runtime. The Admin deployment APIs use `VERCEL_TOKEN` and GitHub provider tokens
+as server-only credentials; set them directly in Vercel, never with a `VITE_` prefix.
+The local Vercel sync script reads its token from the shell or `.env.local` but does not
+copy it into the generated application environment. The opt-in live smoke test stays
+inert until `LIVE_SMOKE_ENABLED` is truthy, and it refuses to run when
+`LIVE_SMOKE_EMAIL_BASE`, `LIVE_SMOKE_PASSWORD`, a code source
 (`LIVE_SMOKE_MAILBOX_URL` or `OTP_HASH_SECRET`) or the Supabase credentials are missing.
 
 ## Validation
@@ -125,7 +128,8 @@ Required repository secrets (Settings → Secrets and variables → Actions):
 
 - `VERCEL_DEPLOY_HOOK_URL` — Vercel Production deploy hook for `main`. When unset,
   the deploy step is skipped with a notice so an unconfigured fork stays green.
-- `VERCEL_TOKEN` — Vercel API token, used to verify the deployment and to roll back.
+- `VERCEL_TOKEN` — Vercel API token used to verify and roll back deployments; a
+  server-side copy also powers the Admin deployment and environment controls.
 - `VERCEL_PROJECT_ID` — Vercel project id.
 - `VERCEL_ORG_ID` — Vercel team/org id (omit for a personal project).
 

@@ -10,14 +10,14 @@ real values live only in ignored files or in a provider's secret store.
 
 ## 1. Credential classes
 
-Every variable belongs to exactly one class. The class decides where the value
-lives and which guard protects it.
+Each deployment copy belongs to one class. A provider-management token may also
+be stored separately in CI when a workflow needs the same provider access.
 
 | Class | Shipped to the browser? | Lives in | Examples |
 | --- | --- | --- | --- |
 | **Browser-safe** (`VITE_` prefix) | Yes — embedded in the JS bundle at build time | `.env` / `.env.local` and Vercel `plain` variables | `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `VITE_SUPABASE_PUBLISHABLE_KEY`, `VITE_AUTH_PROVIDER`, `VITE_TURN_URL`, `VITE_STUN_URL` |
-| **Server-only runtime** | No — read only by `api/`, `server/` and Supabase Edge Functions | `.env.local` / Vercel (encrypted) / Supabase secrets / GitHub repo secrets | `SUPABASE_SERVICE_ROLE_KEY`, `OTP_HASH_SECRET`, `ADMIN_SESSION_SECRET`, `RESEND_API_KEY`, `SUPABASE_DB_URL` |
-| **Operator-only** | No — never part of any product runtime | `.env.local` or an exported shell variable, only while a manual script runs | `LIVE_SMOKE_*`, `VERCEL_TOKEN`, `VERCEL_PROJECT_ID` |
+| **Server-only runtime** | No — read only by `api/`, `server/` and Supabase Edge Functions | `.env.local` / Vercel (encrypted) / Supabase secrets / GitHub repo secrets | `SUPABASE_SERVICE_ROLE_KEY`, `OTP_HASH_SECRET`, `ADMIN_SESSION_SECRET`, `RESEND_API_KEY`, `SUPABASE_DB_URL`, `VERCEL_TOKEN`, `GITHUB_DEPLOY_TOKEN`, `GITHUB_ENV_SYNC_TOKEN` |
+| **Operator-only** | No — never part of any product runtime | `.env.local` or an exported shell variable, only while a manual script runs | `LIVE_SMOKE_*` |
 | **Local-only** | No — unlocks a local encrypted store | `.env.local` or an exported shell variable | `CREDENTIAL_VAULT_KEY` |
 | **CI secrets** | No — injected by the workflow runner | GitHub → Settings → Secrets and variables → Actions | `VERCEL_DEPLOY_HOOK_URL`, `VERCEL_TOKEN`, `SUPABASE_DB_URL`, `CREDENTIAL_VAULT_KEY` |
 
@@ -61,8 +61,38 @@ node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 
 `scripts/generate-runtime-env.js` merges local files into `.env.production` and
 `.vercel-runtime-env.json`; only the keys in its allow-list are written, so
-operator-only credentials (`LIVE_SMOKE_*`, `CREDENTIAL_VAULT_KEY`) can never
-reach the generated runtime environment or a deployment.
+operator credentials (`LIVE_SMOKE_*`, `CREDENTIAL_VAULT_KEY`,
+`VERCEL_TOKEN`, `GITHUB_DEPLOY_TOKEN`, `GITHUB_ENV_SYNC_TOKEN`) are not copied
+into the generated application environment. The Admin deployment APIs require
+their own server-side provider credentials set directly in Vercel.
+
+### Admin database-variable sync
+
+The Admin **Production deployment → Database variables (.env)** panel reports
+only whether each allow-listed Supabase value is configured; it never reads
+provider values back to the browser. Admins may enter replacement values or
+sync configured values from the current server runtime. Blank fields are
+unchanged. Values are written only to Vercel Production and/or the configured
+GitHub repository; local `.env` files are not modified, and Vercel changes
+require a new deployment before the running app uses them.
+
+Vercel stores non-public database credentials as encrypted environment
+variables. GitHub stores server credentials as Actions secrets, encrypting
+them with the repository's LibSodium public key; browser-safe Supabase URLs and
+keys use Actions variables. The GitHub token must have repository Actions
+secrets/variables write access. Use `GITHUB_ENV_SYNC_TOKEN` for a dedicated
+least-privilege token, or grant the existing `GITHUB_DEPLOY_TOKEN` the required
+permissions. Set `VERCEL_TOKEN`, `VERCEL_PROJECT_ID`, and optional
+`VERCEL_ORG_ID` directly in Vercel; these provider-management credentials are
+not copied by the local environment sync script. The Admin panel displays
+missing provider settings and reports
+partial sync failures; successful writes cannot be rolled back from the panel
+because providers do not reveal stored secret values.
+
+Supabase Edge Functions receive the project URL, API keys, and database URL
+from Supabase automatically. Its `SUPABASE_` prefix is reserved, so the panel
+does not try to copy these values into Edge secrets; `SUPABASE_POOLER_URL` is
+reported as unsupported there. Cloudflare is not a target of this panel.
 
 ## 4. Secret redaction
 

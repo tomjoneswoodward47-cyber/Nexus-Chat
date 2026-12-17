@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { LoaderCircle, RefreshCw, Rocket, RotateCcw, Settings2 } from 'lucide-react'
 import AdminDeployPanel from '../components/AdminDeployPanel'
+import AdminEnvironmentVariables from '../components/admin/AdminEnvironmentVariables'
 import { callAdminApi } from '../lib/adminApi'
 import {
   AdminActionButton,
@@ -106,6 +107,8 @@ export default function AdminDeployment() {
           </ul>
         )}
       </AdminCard>
+
+      <AdminEnvironmentVariables />
 
       <AdminCard
         title="Deployment history"

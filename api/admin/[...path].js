@@ -3,10 +3,11 @@ import diagnosticsHandler from '../../server/admin/diagnostics.js'
 import maintenanceHandler from '../../server/admin/maintenance.js'
 import deployHandler from '../../server/admin/deploy.js'
 import schemaHandler from '../../server/admin/schema.js'
+import environmentHandler from '../../server/admin/environment.js'
 
 // One Hobby-plan-friendly Serverless Function fronting the admin routes
 // (/api/admin/session, /api/admin/diagnostics, /api/admin/maintenance,
-// /api/admin/deploy, /api/admin/schema). Consolidating them keeps the URL space
+// /api/admin/deploy, /api/admin/schema, /api/admin/environment). Consolidating them keeps the URL space
 // identical, so no frontend changes are needed while staying under Vercel's
 // per-deployment function limit.
 const ROUTES = {
@@ -15,6 +16,7 @@ const ROUTES = {
   maintenance: maintenanceHandler,
   deploy: deployHandler,
   schema: schemaHandler,
+  environment: environmentHandler,
 }
 
 export default async function handler(req, res) {

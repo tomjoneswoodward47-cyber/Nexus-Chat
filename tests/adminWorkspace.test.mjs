@@ -98,7 +98,7 @@ test('the dedicated admin layout is not the member shell', () => {
 
 test('the consolidated admin router registers every admin endpoint', () => {
   const router = fs.readFileSync(path.join(root, 'api/admin/[...path].js'), 'utf8')
-  for (const key of ['session', 'diagnostics', 'maintenance', 'deploy', 'schema']) {
+  for (const key of ['session', 'diagnostics', 'maintenance', 'deploy', 'schema', 'environment']) {
     assert.ok(new RegExp(`\\b${key}:\\s*\\w+Handler`).test(router), `the ${key} route is missing`)
   }
 })

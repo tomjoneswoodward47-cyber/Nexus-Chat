@@ -2,14 +2,10 @@ import { useCallback, useEffect, useState } from 'react'
 import { CheckCircle2, LoaderCircle, RefreshCw, XCircle } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { appwriteData, isAppwriteAuthEnabled } from '../lib/appwrite'
+import { buildBrowserConfigChecks } from '../lib/adminDiagnostics'
 import { AdminActionButton, AdminPageHeader } from '../components/admin/AdminUI'
 
-const BROWSER_CHECKS = [
-  { service: 'Supabase', key: 'VITE_SUPABASE_URL', configured: Boolean(import.meta.env.VITE_SUPABASE_URL) },
-  { service: 'Supabase', key: 'VITE_SUPABASE_ANON_KEY', configured: Boolean(import.meta.env.VITE_SUPABASE_ANON_KEY || import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY) },
-  { service: 'Appwrite', key: 'VITE_APPWRITE_ENDPOINT', configured: Boolean(import.meta.env.VITE_APPWRITE_ENDPOINT) },
-  { service: 'Appwrite', key: 'VITE_APPWRITE_PROJECT_ID', configured: Boolean(import.meta.env.VITE_APPWRITE_PROJECT_ID) },
-]
+const BROWSER_CHECKS = buildBrowserConfigChecks(import.meta.env)
 
 async function authHeader() {
   const { data } = await supabase.auth.getSession()

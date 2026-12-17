@@ -117,6 +117,8 @@ create table if not exists public.members (
   email text not null unique,
   email_verified boolean not null default false,
   avatar_url text,
+  online boolean not null default false,
+  last_seen timestamptz,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
@@ -1018,15 +1020,44 @@ do $$ begin alter publication supabase_realtime add table public.content_reports
 -- of ids, following the same shape as lookup_member_by_nexus_id and
 -- list_my_contacts: security definer, directory fields only, authenticated only.
 create or replace function public.list_member_profiles(p_ids uuid[])
-returns table (id uuid, member_id text, full_name text, first_name text, last_name text, avatar_url text)
+returns table (
+  id uuid,
+  member_id text,
+  full_name text,
+  first_name text,
+  last_name text,
+  avatar_url text,
+  online boolean,
+  last_seen timestamptz
+)
 language sql stable security definer set search_path = public as $$
-  select m.id, m.member_id, m.full_name, m.first_name, m.last_name, m.avatar_url
+  select m.id, m.member_id, m.full_name, m.first_name, m.last_name, m.avatar_url,
+         m.online, m.last_seen
   from public.members m
   where m.id = any(coalesce(p_ids, array[]::uuid[]))
   limit 500
 $$;
 revoke execute on function public.list_member_profiles(uuid[]) from public, anon;
 grant execute on function public.list_member_profiles(uuid[]) to authenticated, service_role;
+
+create or replace function public.heartbeat_member_presence(p_online boolean default true)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  update public.members
+  set online = coalesce(p_online, true),
+      last_seen = case
+        when coalesce(p_online, true) then now()
+        else coalesce(last_seen, now())
+      end
+  where id = auth.uid();
+end;
+$$;
+revoke execute on function public.heartbeat_member_presence(boolean) from public, anon;
+grant execute on function public.heartbeat_member_presence(boolean) to authenticated, service_role;
 
 -- ===========================================================================
 -- Deployment record   2026-10-20

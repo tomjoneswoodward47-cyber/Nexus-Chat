@@ -326,6 +326,24 @@
     min-height: 36px;
   }
   .chat-surface { box-shadow: 0 4px 20px hsl(var(--foreground) / 0.06); }
+  .presence-dot {
+    width: 8px;
+    height: 8px;
+    flex: 0 0 8px;
+    border-radius: 9999px;
+  }
+  .presence-online {
+    background: #22c55e;
+    box-shadow: 0 0 8px 2px rgb(34 197 94 / 55%);
+  }
+  .presence-recent {
+    background: #f97316;
+    box-shadow: 0 0 7px 2px rgb(249 115 22 / 45%);
+  }
+  .presence-offline {
+    background: #ef4444;
+    box-shadow: 0 0 6px 1px rgb(239 68 68 / 38%);
+  }
   /* App shell for the chat routes. On mobile it follows the *visible* viewport
      (`--vv-height`, written by useViewportInsets) so the composer always ends up
      on screen — above the bottom navigation when the keyboard is closed, and at

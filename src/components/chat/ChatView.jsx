@@ -21,6 +21,9 @@ import { requiresE2EEEncryption } from '../../lib/crypto/envelope'
 import { resolveMessages, decodeContent, encodeReply } from '../../lib/chatProtocol'
 import { blockUser, unblockUser, getBlockedUserIds, isModerationAvailable } from '../../lib/moderation'
 import { isPinnedToBottom, readChatScrollPosition, writeChatScrollPosition } from '../../lib/chatScroll'
+import { supabase, isSupabaseConfigured } from '../../lib/supabase'
+import { isAppwriteAuthEnabled } from '../../lib/appwrite'
+import { formatPresenceStatus } from '../../lib/presenceStatus'
 
 // Single placeholder for any encrypted message we cannot read yet (missing peer
 // key or a payload from another key), so pending and failed never look different.
@@ -89,12 +92,73 @@ export default function ChatView({ chat, onBack, autoStartCall = false }) {
   // refetch never re-acknowledges the same message (which would loop).
   const receiptStateRef = useRef(new Map())
   const [threadVisible, setThreadVisible] = useState(() => typeof document === 'undefined' || document.visibilityState !== 'hidden')
+  const [peerPresence, setPeerPresence] = useState(() => formatPresenceStatus())
 
   const { call, initiateCall, videoSupported } = useCall()
   const { user } = useAuth()
   const didAutoStartCall = useRef(false)
   const peerId = peerIdOf(chat, user?.id)
   const peerName = chatDisplayName(chat, user?.id)
+
+  useEffect(() => {
+    if (!isSupabaseConfigured() || isAppwriteAuthEnabled() || !supabase) return undefined
+
+    const heartbeat = async (online) => {
+      try {
+        await supabase.rpc('heartbeat_member_presence', { p_online: online })
+      } catch (error) {
+        console.warn('Could not update member presence:', error?.message || error)
+      }
+    }
+    const updateVisiblePresence = () => {
+      void heartbeat(document.visibilityState === 'visible')
+    }
+
+    updateVisiblePresence()
+    const interval = window.setInterval(updateVisiblePresence, 30000)
+    const onVisibility = () => updateVisiblePresence()
+    const onPageHide = () => { void heartbeat(false) }
+
+    document.addEventListener('visibilitychange', onVisibility)
+    window.addEventListener('pagehide', onPageHide)
+
+    return () => {
+      window.clearInterval(interval)
+      document.removeEventListener('visibilitychange', onVisibility)
+      window.removeEventListener('pagehide', onPageHide)
+      void heartbeat(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!peerId || isAppwriteAuthEnabled() || !supabase) {
+      setPeerPresence(formatPresenceStatus())
+      return undefined
+    }
+
+    let active = true
+    const refreshPresence = async () => {
+      try {
+        const { data, error } = await supabase.rpc('list_member_profiles', { p_ids: [peerId] })
+        if (error) throw error
+        const profile = Array.isArray(data) ? data.find((row) => String(row.id) === String(peerId)) : null
+        if (active) setPeerPresence(formatPresenceStatus({
+          online: Boolean(profile?.online),
+          lastSeen: profile?.last_seen,
+        }))
+      } catch (error) {
+        console.warn('Could not load recipient presence:', error?.message || error)
+        if (active) setPeerPresence(formatPresenceStatus())
+      }
+    }
+
+    refreshPresence()
+    const interval = window.setInterval(refreshPresence, 30000)
+    return () => {
+      active = false
+      window.clearInterval(interval)
+    }
+  }, [peerId])
 
   // Recipient action menu (avatar / name / username in the header).
   const [recipientMenuOpen, setRecipientMenuOpen] = useState(false)
@@ -600,9 +664,21 @@ export default function ChatView({ chat, onBack, autoStartCall = false }) {
                     <LockClosedIcon className="w-3.5 h-3.5 text-primary flex-shrink-0" title="End-to-end encrypted" />
                   )}
                 </div>
-                <p className="text-xs sm:text-sm text-muted-foreground truncate">
-                  {call?.state === 'connected' ? 'On call' : chat.type === 'group' ? 'Group conversation' : 'Private conversation'}
-                </p>
+                <div className="flex min-w-0 items-center gap-1.5 text-xs sm:text-sm text-muted-foreground">
+                  {chat.type !== 'group' && peerId && (
+                    <span
+                      aria-label={peerPresence.label}
+                      className={`presence-dot ${peerPresence.dotClass}`}
+                    />
+                  )}
+                  <p className="truncate">
+                    {call?.state === 'connected'
+                      ? 'On call'
+                      : chat.type === 'group'
+                        ? 'Group conversation'
+                        : peerPresence.label}
+                  </p>
+                </div>
               </div>
             </button>
 

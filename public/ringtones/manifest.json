@@ -1,0 +1,233 @@
+[
+  {
+    "id": "electronic_dance",
+    "name": "Electronic Dance",
+    "asset": "/ringtones/electronic_dance.wav",
+    "sha256": "fb48bc95f85fa5a53371beba5541e6becec0db18b7328e0a4bdc1c90590f9ba7",
+    "bytes": 256044
+  },
+  {
+    "id": "elegant",
+    "name": "Elegant",
+    "asset": "/ringtones/elegant.wav",
+    "sha256": "b9e99426d6293a502260b849cd1346d2a2a92a288d5d331eba32d60e53bcbcc8",
+    "bytes": 256044
+  },
+  {
+    "id": "fixed_telephone",
+    "name": "Fixed Telephone",
+    "asset": "/ringtones/fixed_telephone.wav",
+    "sha256": "4b3d3f829675db31c2ab94ff2e4102a8347c9b25455a63b1456ee99e13861427",
+    "bytes": 256044
+  },
+  {
+    "id": "interstellar",
+    "name": "Interstellar",
+    "asset": "/ringtones/interstellar.wav",
+    "sha256": "d710105dc99d7fbf9b1869d47ca2d74eab9f23641ccc6873ffefcb5e8569ab5f",
+    "bytes": 256044
+  },
+  {
+    "id": "kalimba",
+    "name": "Kalimba",
+    "asset": "/ringtones/kalimba.wav",
+    "sha256": "67a0c6b1c61aaa6e89bc012041c9fc9ec0cb156b25bafcfebe47d42431db03a0",
+    "bytes": 256044
+  },
+  {
+    "id": "ukulele",
+    "name": "Ukulele",
+    "asset": "/ringtones/ukulele.wav",
+    "sha256": "f0e82fc989c57399af8dbd68c37e772ece08ecf9c8c045a37de29c19be2d78e5",
+    "bytes": 256044
+  },
+  {
+    "id": "vigorous",
+    "name": "Vigorous",
+    "asset": "/ringtones/vigorous.wav",
+    "sha256": "43178ce31963701e973e6739de226fbf16341c70fe95d1d8a47f1c4128a7b2d3",
+    "bytes": 256044
+  },
+  {
+    "id": "praise",
+    "name": "Praise",
+    "asset": "/ringtones/praise.wav",
+    "sha256": "d24bdeaa04ffdaa3a0cb47abb8d7af5eca1368cc4490edc1b6014961b879337a",
+    "bytes": 256044
+  },
+  {
+    "id": "opening",
+    "name": "Opening",
+    "asset": "/ringtones/opening.wav",
+    "sha256": "7bdedf0642c8e614263391e45ca3c324adab7bc6de479c764c68321c7ecb7b92",
+    "bytes": 256044
+  },
+  {
+    "id": "beacon",
+    "name": "Beacon",
+    "asset": "/ringtones/beacon.wav",
+    "sha256": "875a815d5727bbc7d693c41700cb0edebf599815c0af86a4d9ab8a76123a3886",
+    "bytes": 256044
+  },
+  {
+    "id": "by_the_seaside",
+    "name": "By The Seaside",
+    "asset": "/ringtones/by_the_seaside.wav",
+    "sha256": "b15776ebf1f385d9404ec68b1b720bb4ad27a52dca3bee9e7037e2fc33f485ae",
+    "bytes": 256044
+  },
+  {
+    "id": "silk",
+    "name": "Silk",
+    "asset": "/ringtones/silk.wav",
+    "sha256": "45e59d373ef5864827ac7b0013c4b072b9947c845150b2d8dba677de8b5ebec7",
+    "bytes": 256044
+  },
+  {
+    "id": "harp",
+    "name": "Harp",
+    "asset": "/ringtones/harp.wav",
+    "sha256": "5bdf4d9af082273fa4495c4bd795dba7dbb4974cc0dab9413694fd148e6b7fff",
+    "bytes": 256044
+  },
+  {
+    "id": "piano_riff",
+    "name": "Piano Riff",
+    "asset": "/ringtones/piano_riff.wav",
+    "sha256": "922c0e5fa5165b45cc88e81f77eb2026d7893ed291b54d7921e39e0f2c48011d",
+    "bytes": 256044
+  },
+  {
+    "id": "iphone_opening",
+    "name": "Iphone Opening",
+    "asset": "/ringtones/iphone_opening.wav",
+    "sha256": "65feef5fd0e3be62f450c2a5cdd071a746ae2c4f2aeebf820ee6348ecd41f025",
+    "bytes": 256044
+  },
+  {
+    "id": "iphone_reflection",
+    "name": "Iphone Reflection",
+    "asset": "/ringtones/iphone_reflection.wav",
+    "sha256": "8d8871b26eaf16be56207ea29fd1845e591bbd5b99a22a3fa08cf9638abc738b",
+    "bytes": 256044
+  },
+  {
+    "id": "iphone_marquee",
+    "name": "Iphone Marquee",
+    "asset": "/ringtones/iphone_marquee.wav",
+    "sha256": "45f5eb416327d4407fb7cc3db564bdcb9cf3f2eb752cb37475f23ea1d7b21094",
+    "bytes": 256044
+  },
+  {
+    "id": "iphone_radar",
+    "name": "Iphone Radar",
+    "asset": "/ringtones/iphone_radar.wav",
+    "sha256": "ebcd124fa436f687899ed2df33f3f66bd70eae040fd93ce8964e67d38a1c5c1e",
+    "bytes": 256044
+  },
+  {
+    "id": "iphone_beacon",
+    "name": "Iphone Beacon",
+    "asset": "/ringtones/iphone_beacon.wav",
+    "sha256": "a3ba5393091eefb33c852a757931f6a9e8ff7f3e771f95cdb7dbab0e29de75c1",
+    "bytes": 256044
+  },
+  {
+    "id": "iphone_silk",
+    "name": "Iphone Silk",
+    "asset": "/ringtones/iphone_silk.wav",
+    "sha256": "501bb9589a7eb3ff185a05ebd84d47877857fc77e2e7280723e742cf84c16bba",
+    "bytes": 256044
+  },
+  {
+    "id": "samsung_over_the_horizon",
+    "name": "Samsung Over The Horizon",
+    "asset": "/ringtones/samsung_over_the_horizon.wav",
+    "sha256": "0302ba102beb4f6e3184d15bc64d46792db86ba35533cb2cdd6276a00223d2ae",
+    "bytes": 256044
+  },
+  {
+    "id": "samsung_morning_flower",
+    "name": "Samsung Morning Flower",
+    "asset": "/ringtones/samsung_morning_flower.wav",
+    "sha256": "b8956cd138d6acb98c1f977095284f1a4dec02878f19f6aa02b2a2c209b08a29",
+    "bytes": 256044
+  },
+  {
+    "id": "samsung_horizon_bells",
+    "name": "Samsung Horizon Bells",
+    "asset": "/ringtones/samsung_horizon_bells.wav",
+    "sha256": "5cedf91cc61145564dccdb22135dd8dd10889d06b97a6d46313a6f433cef8dc1",
+    "bytes": 256044
+  },
+  {
+    "id": "samsung_serenity",
+    "name": "Samsung Serenity",
+    "asset": "/ringtones/samsung_serenity.wav",
+    "sha256": "a635637d48b8ba474aa7581b4448063abfe78ea6b3c747acc0fe3f7c15c99d3b",
+    "bytes": 256044
+  },
+  {
+    "id": "redmi_mi_remix",
+    "name": "Redmi Mi Remix",
+    "asset": "/ringtones/redmi_mi_remix.wav",
+    "sha256": "40040d799c3f9c3304bba1c182e5fc68de8181e2fb5a90b461b4256a79d8eb64",
+    "bytes": 256044
+  },
+  {
+    "id": "redmi_mi_jazz",
+    "name": "Redmi Mi Jazz",
+    "asset": "/ringtones/redmi_mi_jazz.wav",
+    "sha256": "4c145ebfc2ecf0b082637d74adce1b31319f9d924d775b964390e0935b8ebb50",
+    "bytes": 256044
+  },
+  {
+    "id": "redmi_mi_electronic",
+    "name": "Redmi Mi Electronic",
+    "asset": "/ringtones/redmi_mi_electronic.wav",
+    "sha256": "a14de6ed794ca59f30fd92ad8681318ef37ba2b039b0e5f290cdc6b5e082c8ea",
+    "bytes": 256044
+  },
+  {
+    "id": "redmi_dawn",
+    "name": "Redmi Dawn",
+    "asset": "/ringtones/redmi_dawn.wav",
+    "sha256": "1e8b550eb321755a021a5f00cc43474b4b128325d0d21f3383acdd6458e8d182",
+    "bytes": 256044
+  },
+  {
+    "id": "nokia_tune_classic",
+    "name": "Nokia Tune Classic",
+    "asset": "/ringtones/nokia_tune_classic.wav",
+    "sha256": "3c1bf9af8bf695cd2abb6950da88bf4ba560502d9c24cc3a10256f01ad851225",
+    "bytes": 256044
+  },
+  {
+    "id": "nokia_pulse",
+    "name": "Nokia Pulse",
+    "asset": "/ringtones/nokia_pulse.wav",
+    "sha256": "7c15acf2e8f79541e65294c3271d57dc844ea9fea63139a035eb8127fce31ddf",
+    "bytes": 256044
+  },
+  {
+    "id": "nokia_aria",
+    "name": "Nokia Aria",
+    "asset": "/ringtones/nokia_aria.wav",
+    "sha256": "1e444cfbbd6afddede62b2960721ec09d27d90aaf80c4a29589165c04cf73dd9",
+    "bytes": 256044
+  },
+  {
+    "id": "nokia_horizon",
+    "name": "Nokia Horizon",
+    "asset": "/ringtones/nokia_horizon.wav",
+    "sha256": "e1aef9aac470696af9eea74a73efd4215c4930d234b91fa8853c69b7309f840c",
+    "bytes": 256044
+  },
+  {
+    "id": "system_default",
+    "name": "Device Default",
+    "asset": "",
+    "sha256": "",
+    "bytes": 0
+  }
+]

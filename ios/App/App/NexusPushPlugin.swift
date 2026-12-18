@@ -15,7 +15,8 @@ public class NexusPushPlugin: CAPPlugin, CAPBridgedPlugin, CXProviderDelegate {
         CAPPluginMethod(name: "getToken", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "requestPermissions", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "dismissCall", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "setRingtone", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "setRingtone", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "downloadRingtone", returnType: CAPPluginReturnPromise)
     ]
 
     private var cachedToken: String?
@@ -23,6 +24,7 @@ public class NexusPushPlugin: CAPPlugin, CAPBridgedPlugin, CXProviderDelegate {
     private var callProviderConfiguration: CXProviderConfiguration?
     private var callUuidByCallId: [String: UUID] = [:]
     private var callIdByUuid: [UUID: String] = [:]
+    private var ringtonePlayer: AVAudioPlayer?
 
     override public func load() {
         let configuration = CXProviderConfiguration(localizedName: "Nexus Chat")
@@ -30,10 +32,6 @@ public class NexusPushPlugin: CAPPlugin, CAPBridgedPlugin, CXProviderDelegate {
         configuration.maximumCallGroups = 1
         configuration.maximumCallsPerCallGroup = 1
         configuration.includesCallsInRecents = false
-        let ringtoneId = UserDefaults.standard.string(forKey: "nexus.call.ringtone") ?? "system_default"
-        if ringtoneId != "system_default" {
-            configuration.ringtoneSound = "\(ringtoneId).wav"
-        }
         configuration.iconTemplateImageData = nil
         callProviderConfiguration = configuration
         let provider = CXProvider(configuration: configuration)
@@ -58,6 +56,7 @@ public class NexusPushPlugin: CAPPlugin, CAPBridgedPlugin, CXProviderDelegate {
 
     @objc func dismissCall(_ call: CAPPluginCall) {
         let callId = call.getString("callId") ?? ""
+        stopRingtone()
         endCallKitCall(callId: callId)
         UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: callId.isEmpty ? [] : ["nexus-call-\(callId)"])
         UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: callId.isEmpty ? [] : ["nexus-call-\(callId)"])
@@ -72,13 +71,36 @@ public class NexusPushPlugin: CAPPlugin, CAPBridgedPlugin, CXProviderDelegate {
         configuration.maximumCallGroups = 1
         configuration.maximumCallsPerCallGroup = 1
         configuration.includesCallsInRecents = false
-        if ringtoneId != "system_default" {
-            configuration.ringtoneSound = "\(ringtoneId).wav"
-        }
         let provider = CXProvider(configuration: configuration)
         provider.setDelegate(self, queue: DispatchQueue.main)
         callProvider = provider
         call.resolve([:])
+    }
+
+    @objc func downloadRingtone(_ call: CAPPluginCall) {
+        guard let ringtoneId = call.getString("ringtoneId"),
+              let assetUrl = call.getString("assetUrl"),
+              let url = URL(string: assetUrl) else {
+            call.reject("A ringtone id and asset URL are required.")
+            return
+        }
+        URLSession.shared.downloadTask(with: url) { location, _, error in
+            guard error == nil, let location = location else {
+                call.reject("Could not download the ringtone.")
+                return
+            }
+            do {
+                let directory = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+                    .appendingPathComponent("ringtones", isDirectory: true)
+                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+                let destination = directory.appendingPathComponent("\(ringtoneId).wav")
+                try? FileManager.default.removeItem(at: destination)
+                try FileManager.default.moveItem(at: location, to: destination)
+                call.resolve(["uri": destination.absoluteString])
+            } catch {
+                call.reject("Could not cache the ringtone.", nil, error)
+            }
+        }.resume()
     }
 
     @objc public func notifyToken(_ hexToken: String) {
@@ -119,10 +141,39 @@ public class NexusPushPlugin: CAPPlugin, CAPBridgedPlugin, CXProviderDelegate {
             if let error = error {
                 NSLog("Nexus CallKit incoming call report failed: \(error.localizedDescription)")
             }
+            startRingtone()
+        }
+
+        private func startRingtone() {
+            stopRingtone()
+            let ringtoneId = UserDefaults.standard.string(forKey: "nexus.call.ringtone") ?? "system_default"
+            guard ringtoneId != "system_default" else { return }
+            let cached = (try? FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true))?
+                .appendingPathComponent("ringtones/\(ringtoneId).wav")
+            let url = (cached?.isFileURL == true && FileManager.default.fileExists(atPath: cached!.path) ? cached : nil)
+                ?? Bundle.main.url(forResource: ringtoneId, withExtension: "wav", subdirectory: "ringtones")
+                ?? Bundle.main.url(forResource: ringtoneId, withExtension: "wav")
+            guard let url = url else { return }
+            do {
+                let player = try AVAudioPlayer(contentsOf: url)
+                player.numberOfLoops = -1
+                player.volume = 1.0
+                player.prepareToPlay()
+                player.play()
+                ringtonePlayer = player
+            } catch {
+                NSLog("Nexus ringtone playback failed: \(error.localizedDescription)")
+            }
+        }
+
+        private func stopRingtone() {
+            ringtonePlayer?.stop()
+            ringtonePlayer = nil
         }
     }
 
     private func endCallKitCall(callId: String) {
+        stopRingtone()
         guard let uuid = callUuidByCallId[callId] else { return }
         callProvider?.reportCall(with: uuid, endedAt: Date(), reason: .remoteEnded)
         callUuidByCallId.removeValue(forKey: callId)
@@ -130,6 +181,7 @@ public class NexusPushPlugin: CAPPlugin, CAPBridgedPlugin, CXProviderDelegate {
     }
 
     public func providerDidReset(_ provider: CXProvider) {
+        stopRingtone()
         callUuidByCallId.removeAll()
         callIdByUuid.removeAll()
     }
@@ -137,6 +189,7 @@ public class NexusPushPlugin: CAPPlugin, CAPBridgedPlugin, CXProviderDelegate {
     public func providerDidBegin(_ provider: CXProvider) {}
 
     public func provider(_ provider: CXProvider, perform action: CXAnswerCallAction) {
+        stopRingtone()
         let callId = callIdByUuid[action.callUUID] ?? action.callUUID.uuidString
         let session = AVAudioSession.sharedInstance()
         do {
@@ -150,6 +203,7 @@ public class NexusPushPlugin: CAPPlugin, CAPBridgedPlugin, CXProviderDelegate {
     }
 
     public func provider(_ provider: CXProvider, perform action: CXEndCallAction) {
+        stopRingtone()
         let callId = callIdByUuid[action.callUUID] ?? action.callUUID.uuidString
         endCallKitCall(callId: callId)
         action.fulfill()

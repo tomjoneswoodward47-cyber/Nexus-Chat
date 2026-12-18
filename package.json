@@ -24,6 +24,7 @@
     "test:native-notifications": "node --test tests/nativeNotifications.test.mjs",
     "test:realtime": "node --test tests/signalCrypto.test.mjs tests/centrifugoToken.test.mjs tests/realtimeSignaling.test.mjs",
     "test:callpush": "node --test tests/callPush.test.mjs tests/callPushRelay.test.mjs tests/pushLatency.test.mjs",
+    "check:ringtones": "node scripts/check-ringtone-assets.mjs",
     "e2e:call": "npm --prefix backend run e2e:call",
     "e2e:all": "npm --prefix backend run e2e:all",
     "bench:push": "node scripts/push-latency-benchmark.mjs --write",

@@ -9,6 +9,7 @@ import { isAppwriteAuthEnabled } from '../../../lib/appwrite'
 import { getNotificationPermission, requestNotificationPermission } from '../../../lib/notifications'
 import { isNativeNotificationsAvailable } from '../../../lib/nativeNotifications'
 import { CALL_RINGTONES, readCallRingtoneId, setNativeCallRingtone, writeCallRingtoneId } from '../../../lib/callRingtones'
+import { downloadRingtone } from '../../../lib/ringtoneDownloadManager'
 
 export default function NotificationsSettings() {
   const [notificationSound, setNotificationSound] = useSetting('notificationSound', true)
@@ -218,6 +219,7 @@ export default function NotificationsSettings() {
   const handleSelectCallRingtone = useCallback(async (ringtoneId) => {
     setCallRingtoneId(writeCallRingtoneId(ringtoneId))
     await setNativeCallRingtone(ringtoneId)
+    await downloadRingtone(ringtoneId)
   }, [])
 
   const handlePreviewCallRingtone = useCallback((preset) => {

@@ -15,11 +15,17 @@ test('callee incoming ringing hides Loudspeaker until pickup', () => {
 })
 
 test('ringtone catalog contains every requested preset and bundled assets', () => {
-  const catalog = read('../src/lib/callRingtones.js')
+  const catalog = read('../src/lib/ringtones.manifest.ts')
   for (const name of [
     'electronic_dance', 'elegant', 'fixed_telephone', 'interstellar', 'kalimba',
     'ukulele', 'vigorous', 'praise', 'opening', 'beacon', 'by_the_seaside',
     'silk', 'harp', 'piano_riff',
+    'iphone_opening', 'iphone_reflection', 'iphone_marquee', 'iphone_radar',
+    'iphone_beacon', 'iphone_silk',
+    'samsung_over_the_horizon', 'samsung_morning_flower',
+    'samsung_horizon_bells', 'samsung_serenity',
+    'redmi_mi_remix', 'redmi_mi_jazz', 'redmi_mi_electronic', 'redmi_dawn',
+    'nokia_tune_classic', 'nokia_pulse', 'nokia_aria', 'nokia_horizon',
   ]) assert.match(catalog, new RegExp(`id: '${name}'`))
 })
 

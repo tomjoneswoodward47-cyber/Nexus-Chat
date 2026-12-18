@@ -24,6 +24,7 @@ import java.io.Serializable;
 import java.util.HashMap;
 import java.util.Map;
 import java.time.Instant;
+import java.io.File;
 
 /**
  * Foreground service that keeps the process alive while a call is incoming/active.
@@ -148,12 +149,10 @@ public class IncomingCallService extends Service {
             if (ringerMode == AudioManager.RINGER_MODE_NORMAL) {
                 String ringtoneId = getRingtoneId();
                 if (!"system_default".equals(ringtoneId)) {
-                    int resourceId = getResources().getIdentifier("nexus_" + ringtoneId, "raw", getPackageName());
-                    if (resourceId == 0) {
-                        resourceId = getResources().getIdentifier(ringtoneId, "raw", getPackageName());
-                    }
-                    if (resourceId != 0) {
-                        fallbackRinger = MediaPlayer.create(this, resourceId);
+                    boolean presetStarted = false;
+                    File cached = new File(getFilesDir(), "ringtones/" + ringtoneId + ".wav");
+                    if (cached.isFile() && cached.length() > 100) {
+                        fallbackRinger = MediaPlayer.create(this, android.net.Uri.fromFile(cached));
                         if (fallbackRinger != null) {
                             fallbackRinger.setAudioAttributes(new AudioAttributes.Builder()
                                 .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
@@ -161,8 +160,28 @@ public class IncomingCallService extends Service {
                                 .build());
                             fallbackRinger.setLooping(true);
                             fallbackRinger.start();
+                            presetStarted = true;
                         }
-                    } else {
+                    }
+                    if (!presetStarted) {
+                        int resourceId = getResources().getIdentifier("nexus_" + ringtoneId, "raw", getPackageName());
+                        if (resourceId == 0) {
+                            resourceId = getResources().getIdentifier(ringtoneId, "raw", getPackageName());
+                        }
+                        if (resourceId != 0) {
+                            fallbackRinger = MediaPlayer.create(this, resourceId);
+                            if (fallbackRinger != null) {
+                                fallbackRinger.setAudioAttributes(new AudioAttributes.Builder()
+                                    .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
+                                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                                    .build());
+                                fallbackRinger.setLooping(true);
+                                fallbackRinger.start();
+                                presetStarted = true;
+                            }
+                        }
+                    }
+                    if (!presetStarted) {
                         ringer = RingtoneManager.getRingtone(this, RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE));
                         if (ringer != null) {
                             ringer.setAudioAttributes(new AudioAttributes.Builder()

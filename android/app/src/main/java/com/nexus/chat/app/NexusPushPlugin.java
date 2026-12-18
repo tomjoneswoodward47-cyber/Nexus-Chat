@@ -23,6 +23,12 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
 import java.util.Map;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.util.concurrent.Executors;
 
 /**
  * Native bridge for incoming-call push.
@@ -171,6 +177,43 @@ public class NexusPushPlugin extends Plugin {
             .putString("ringtone", ringtoneId.trim())
             .apply();
         call.resolve(new JSObject());
+    }
+
+    @PluginMethod
+    public void downloadRingtone(PluginCall call) {
+        String ringtoneId = call.getString("ringtoneId");
+        String assetUrl = call.getString("assetUrl");
+        if (ringtoneId == null || assetUrl == null) {
+            call.reject("A ringtone id and asset URL are required.");
+            return;
+        }
+        Executors.newSingleThreadExecutor().execute(() -> {
+            HttpURLConnection connection = null;
+            try {
+                File directory = new File(getContext().getFilesDir(), "ringtones");
+                if (!directory.exists() && !directory.mkdirs()) throw new Exception("Could not create ringtone cache.");
+                File file = new File(directory, ringtoneId + ".wav");
+                connection = (HttpURLConnection) new URL(assetUrl).openConnection();
+                connection.setConnectTimeout(10000);
+                connection.setReadTimeout(10000);
+                connection.setRequestMethod("GET");
+                connection.connect();
+                if (connection.getResponseCode() != 200) throw new Exception("Ringtone download failed.");
+                try (InputStream input = connection.getInputStream();
+                     FileOutputStream output = new FileOutputStream(file)) {
+                    byte[] buffer = new byte[8192];
+                    int read;
+                    while ((read = input.read(buffer)) != -1) output.write(buffer, 0, read);
+                }
+                JSObject result = new JSObject();
+                result.put("uri", file.toURI().toString());
+                call.resolve(result);
+            } catch (Exception error) {
+                call.reject("Could not download the ringtone.", error);
+            } finally {
+                if (connection != null) connection.disconnect();
+            }
+        });
     }
 
     @PermissionCallback

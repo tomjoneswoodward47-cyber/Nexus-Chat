@@ -108,6 +108,9 @@ export function createCallToneController({ volume = 0.22 } = {}) {
       if (ringerActive) return true
       stopRingback()
       ringerActive = true
+      if (globalThis.Capacitor?.isNativePlatform?.()) {
+        return true
+      }
       startCallVibration()
       if (readFromStorageQuick('notificationSound', true) === false) return true
       return startPattern('ringer')

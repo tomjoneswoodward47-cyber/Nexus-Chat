@@ -5,6 +5,8 @@ import android.os.Bundle;
 import com.getcapacitor.BridgeActivity;
 import java.util.HashMap;
 import java.util.Map;
+import java.time.Instant;
+import android.os.Build;
 
 public class MainActivity extends BridgeActivity {
     @Override
@@ -54,6 +56,12 @@ public class MainActivity extends BridgeActivity {
             long parsed = Long.parseLong(value);
             return parsed > 0 ? parsed : fallback;
         } catch (Exception error) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                try {
+                    long parsed = Instant.parse(value).toEpochMilli();
+                    return parsed > 0 ? parsed : fallback;
+                } catch (Exception ignored) { }
+            }
             return fallback;
         }
     }

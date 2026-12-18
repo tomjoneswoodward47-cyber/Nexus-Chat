@@ -3,10 +3,17 @@ package com.nexus.chat.app;
 import android.Manifest;
 import android.content.Context;
 import android.content.Intent;
+import android.content.ComponentName;
+import android.telecom.PhoneAccount;
+import android.telecom.PhoneAccountHandle;
+import android.telecom.TelecomManager;
+import android.graphics.Color;
 import android.os.Build;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.os.VibratorManager;
+import android.media.AudioManager;
+import android.app.NotificationManager;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.PermissionState;
 import com.getcapacitor.Plugin;
@@ -59,6 +66,18 @@ public class NexusPushPlugin extends Plugin {
 
     @PluginMethod
     public void startVibration(PluginCall call) {
+        AudioManager audio = (AudioManager) getContext().getSystemService(Context.AUDIO_SERVICE);
+        if (audio != null && audio.getRingerMode() == AudioManager.RINGER_MODE_SILENT) {
+            call.resolve(new JSObject());
+            return;
+        }
+        NotificationManager notifications = (NotificationManager) getContext().getSystemService(Context.NOTIFICATION_SERVICE);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M
+            && notifications != null
+            && notifications.getCurrentInterruptionFilter() != NotificationManager.INTERRUPTION_FILTER_ALL) {
+            call.resolve(new JSObject());
+            return;
+        }
         Vibrator device = getVibrator();
         if (device != null) {
             long[] pattern = new long[] { 0, 1000, 1000 };
@@ -75,6 +94,7 @@ public class NexusPushPlugin extends Plugin {
     public void stopVibration(PluginCall call) {
         Vibrator device = getVibrator();
         if (device != null) device.cancel();
+        IncomingCallService.end(getContext());
         CallNotifications.cancel(getContext());
         call.resolve(new JSObject());
     }
@@ -82,12 +102,35 @@ public class NexusPushPlugin extends Plugin {
     @Override
     public void load() {
         instance = this;
+        registerSelfManagedPhoneAccount();
         // Replay anything that arrived before the WebView existed.
         if (cachedToken != null) {
             notifyListeners("pushToken", tokenPayload(cachedToken), true);
         }
         if (pendingCall != null) {
             notifyListeners("callNotification", pendingCall, true);
+        }
+    }
+
+    private void registerSelfManagedPhoneAccount() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
+        TelecomManager telecom = (TelecomManager) getContext().getSystemService(Context.TELECOM_SERVICE);
+        if (telecom == null) return;
+        ComponentName component = new ComponentName(getContext(), NexusConnectionService.class);
+        PhoneAccountHandle handle = new PhoneAccountHandle(component, "nexus-chat");
+        PhoneAccount account = PhoneAccount.builder(handle, "Nexus Chat")
+            .setCapabilities(PhoneAccount.CAPABILITY_SELF_MANAGED)
+            .setHighlightColor(Color.parseColor("#2563EB"))
+            .build();
+        telecom.registerPhoneAccount(account);
+    }
+
+    public static void emitCallAction(Context context, String type, String callId) {
+        JSObject data = new JSObject();
+        data.put("type", type);
+        data.put("callId", callId);
+        if (instance != null) {
+            instance.notifyListeners("callAction", data, true);
         }
     }
 
@@ -112,9 +155,7 @@ public class NexusPushPlugin extends Plugin {
 
     @PluginMethod
     public void dismissCall(PluginCall call) {
-        Intent intent = new Intent(getContext(), IncomingCallService.class);
-        intent.setAction(IncomingCallService.ACTION_END);
-        getContext().startService(intent);
+        IncomingCallService.end(getContext());
         pendingCall = null;
         call.resolve();
     }

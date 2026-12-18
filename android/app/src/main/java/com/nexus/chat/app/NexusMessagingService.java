@@ -1,11 +1,13 @@
 package com.nexus.chat.app;
 
 import android.content.Context;
+import android.os.Build;
 import androidx.annotation.NonNull;
 import com.google.firebase.messaging.FirebaseMessagingService;
 import com.google.firebase.messaging.RemoteMessage;
 import java.util.HashMap;
 import java.util.Map;
+import java.time.Instant;
 
 /**
  * Receives Firebase Cloud Messaging traffic for Nexus Chat.
@@ -27,8 +29,9 @@ public class NexusMessagingService extends FirebaseMessagingService {
         super.onMessageReceived(message);
 
         Map<String, String> data = message.getData();
-        if (data == null || !"call".equals(data.get("type"))) {
-            return; // Calls only.
+        String messageType = data == null ? null : data.get("type");
+        if (data == null || !("call".equals(messageType) || "call_state".equals(messageType))) {
+            return;
         }
 
         Map<String, Object> payload = new HashMap<>();
@@ -42,8 +45,16 @@ public class NexusMessagingService extends FirebaseMessagingService {
         payload.put("seq", parsePositiveLong(data.get("seq"), 1));
         payload.put("expiresAt", parsePositiveLong(data.get("expiresAt"), System.currentTimeMillis() + 45000));
         payload.put("sipStage", "183".equals(data.get("sipStage")) ? "183" : "180");
+        payload.put("status", data.get("status"));
 
         Context context = getApplicationContext();
+        String status = data.get("status");
+        if ("ACCEPTED".equals(status) || "DECLINED".equals(status)
+            || "CANCELED".equals(status) || "MISSED".equals(status)
+            || "ENDED".equals(status)) {
+            IncomingCallService.end(context);
+            return;
+        }
         try {
             IncomingCallService.start(context, payload);
         } catch (Exception error) {
@@ -59,6 +70,12 @@ public class NexusMessagingService extends FirebaseMessagingService {
             long parsed = Long.parseLong(value);
             return parsed > 0 ? parsed : fallback;
         } catch (Exception error) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                try {
+                    long parsed = Instant.parse(value).toEpochMilli();
+                    return parsed > 0 ? parsed : fallback;
+                } catch (Exception ignored) { }
+            }
             return fallback;
         }
     }

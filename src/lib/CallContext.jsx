@@ -234,6 +234,7 @@ export function CallProvider({ children }) {
   // The active self-hosted signalling client, set once it connects. When null
   // (the default), call control falls back to the Supabase Realtime inbox.
   const backendRef = useRef(null)
+  const callActionRef = useRef({ answer: null, decline: null, end: null })
   const toneControllerRef = useRef(createCallToneController())
   const toneStateRef = useRef(createCallToneState())
 
@@ -270,23 +271,23 @@ export function CallProvider({ children }) {
   // and reactivates it, which causes dropouts and distortion. Pass `force` when
   // the OS session may have been reset underneath us — notably when remote audio
   // first starts flowing, which is when the platform finalises the session.
-  const applyAudioRoute = useCallback(async (enabled, { force = false } = {}) => {
+  const applyAudioRoute = useCallback(async (enabled, { force = false, active = false } = {}) => {
     if (!speakerphoneSupported) return null
     const next = Boolean(enabled)
     if (!force && appliedRouteRef.current === next) return null
     const audioElement = typeof document !== 'undefined' ? document.getElementById(AUDIO_ELEMENT_ID) : null
-    const output = await applyCallAudioRoute({ enabled: next, audioElement })
+    const output = await applyCallAudioRoute({ enabled: next, audioElement, active })
     appliedRouteRef.current = next
     patchCall({ audioOutput: output })
     return output
   }, [patchCall, speakerphoneSupported])
 
-  const toggleSpeakerphone = useCallback(async () => {
+  const switchSpeakerphoneRoute = useCallback(async () => {
     const current = callRef.current
     if (!current || current.state === 'ended') return
     const speakerphone = !current.speakerphone
     const audioElement = typeof document !== 'undefined' ? document.getElementById(AUDIO_ELEMENT_ID) : null
-    const output = await applyCallAudioRoute({ enabled: speakerphone, audioElement })
+    const output = await applyCallAudioRoute({ enabled: speakerphone, audioElement, active: true })
     if (callRef.current?.id !== current.id || callRef.current.state === 'ended') {
       appliedRouteRef.current = null
       await resetCallAudioRoute()
@@ -480,6 +481,7 @@ export function CallProvider({ children }) {
     toneControllerRef.current.stopAll()
     callSync.stopAlert(current?.id, 'connected')
     toneStateRef.current = reduceCallToneState(toneStateRef.current, { type: 'active' })
+    void applyAudioRoute(current.speakerphone === true, { force: true, active: true })
     if (typeof window !== 'undefined') {
       window.clearTimeout(ringTimerRef.current)
       window.clearInterval(durationTimerRef.current)
@@ -497,7 +499,7 @@ export function CallProvider({ children }) {
       if (!active || active.state !== 'connected') return
       patchCall({ duration: Math.floor((Date.now() - active.startedAt) / 1000) })
     }, 1000)
-  }, [patchCall, startQualityLoop])
+  }, [applyAudioRoute, patchCall, startQualityLoop])
 
   const handleConnectionState = useCallback((state) => {
     const current = callRef.current
@@ -1233,6 +1235,11 @@ export function CallProvider({ children }) {
         }
         handleRing(call)
       },
+      onAction: (action) => {
+        if (action.type === 'answer') callActionRef.current.answer?.()
+        if (action.type === 'decline') callActionRef.current.decline?.()
+        if (action.type === 'end') callActionRef.current.end?.()
+      },
     }).then((fn) => {
       if (active) stop = fn
       else fn()
@@ -1455,6 +1462,7 @@ export function CallProvider({ children }) {
     toneControllerRef.current.stopAll()
     toneStateRef.current = reduceCallToneState(toneStateRef.current, { type: 'answered-200' })
     patchCall({ state: 'connecting', error: '' })
+    void applyAudioRoute(current.speakerphone === true, { force: true, active: true })
     traceEvent(current.id, CALL_TRACE.ACCEPTED)
     primeAudio()
     try {
@@ -1481,7 +1489,7 @@ export function CallProvider({ children }) {
     // Tell our own other devices (which are subscribed to our inbox) that this
     // call is now being handled here, so they stop ringing it.
     sendInbox(userIdRef.current, CALL_EVENTS.CLAIM, { callId: current.id })
-  }, [endCallInternal, ensureTransport, noteTransportFailure, patchCall, sendInbox])
+  }, [applyAudioRoute, endCallInternal, ensureTransport, noteTransportFailure, patchCall, sendInbox])
 
   const declineCall = useCallback(() => {
     const current = callRef.current
@@ -1511,6 +1519,8 @@ export function CallProvider({ children }) {
   const endCall = useCallback(() => {
     endCallInternal({ error: '' })
   }, [endCallInternal])
+
+  callActionRef.current = { answer: acceptCall, decline: declineCall, end: endCall }
 
   // Blind transfer: hand an active call to another contact. The target is rung
   // first (so a failed transfer leaves the live call untouched), then the peer
@@ -1646,7 +1656,7 @@ export function CallProvider({ children }) {
     transferCall,
     toggleMute,
     toggleCamera,
-    toggleSpeakerphone,
+    switchSpeakerphoneRoute,
     speakerphoneSupported,
     switchCamera,
     startVideo,
@@ -1662,7 +1672,7 @@ export function CallProvider({ children }) {
     transferCall,
     toggleMute,
     toggleCamera,
-    toggleSpeakerphone,
+    switchSpeakerphoneRoute,
     speakerphoneSupported,
     switchCamera,
     startVideo,

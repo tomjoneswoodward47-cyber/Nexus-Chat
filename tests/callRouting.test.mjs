@@ -69,7 +69,7 @@ test('a call answering or declining on one device stands the others down', () =>
   assert.ok(context.includes('CALL_EVENTS.CLAIM'))
   // ... and on decline.
   const decline = context.indexOf('const declineCall = useCallback')
-  const declineBody = context.slice(decline, decline + 700)
+  const declineBody = context.slice(decline, decline + 1200)
   assert.ok(declineBody.includes('CALL_EVENTS.CLAIM'), 'declining must also stop the call ringing elsewhere')
   // Every inbox transport listens for the claim.
   assert.ok(context.includes(".on('broadcast', { event: CALL_EVENTS.CLAIM }"))

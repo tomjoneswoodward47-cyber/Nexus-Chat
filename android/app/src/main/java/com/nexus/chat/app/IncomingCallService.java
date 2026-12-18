@@ -10,13 +10,19 @@ import android.os.IBinder;
 import android.media.AudioManager;
 import android.media.Ringtone;
 import android.media.RingtoneManager;
+import android.media.MediaPlayer;
+import android.media.AudioAttributes;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
+import android.app.NotificationManager;
+import android.os.Handler;
+import android.os.Looper;
 import androidx.annotation.Nullable;
 import androidx.core.content.ContextCompat;
 import java.io.Serializable;
 import java.util.HashMap;
 import java.util.Map;
+import java.time.Instant;
 
 /**
  * Foreground service that keeps the process alive while a call is incoming/active.
@@ -32,14 +38,24 @@ public class IncomingCallService extends Service {
     public static final String EXTRA_PAYLOAD = "payload";
     public static final int NOTIFICATION_ID = 0x4E58; // "NX"
     private Ringtone ringer;
+    private MediaPlayer fallbackRinger;
     private Vibrator vibrator;
     private boolean ringerAndVibrationStarted;
+    private String activeCallId;
+    private final Handler timeoutHandler = new Handler(Looper.getMainLooper());
+    private final Runnable timeoutStop = this::endIncomingCall;
 
     /** Starts the service with the incoming-call payload. */
     public static void start(Context context, Map<String, Object> payload) {
         Intent intent = new Intent(context, IncomingCallService.class);
         intent.setAction(ACTION_START);
         intent.putExtra(EXTRA_PAYLOAD, new HashMap<>(payload));
+        ContextCompat.startForegroundService(context, intent);
+    }
+
+    public static void end(Context context) {
+        Intent intent = new Intent(context, IncomingCallService.class);
+        intent.setAction(ACTION_END);
         ContextCompat.startForegroundService(context, intent);
     }
 
@@ -54,9 +70,11 @@ public class IncomingCallService extends Service {
             stopSelf();
             return START_NOT_STICKY;
         }
+        activeCallId = stringValue(payload, "callId", null);
 
         Notification notification = CallNotifications.buildIncomingCallNotification(this, payload);
         startRingerAndVibration();
+        scheduleExpiry(payload);
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL);
@@ -78,14 +96,70 @@ public class IncomingCallService extends Service {
         return START_NOT_STICKY;
     }
 
+    private void scheduleExpiry(HashMap<String, Object> payload) {
+        timeoutHandler.removeCallbacks(timeoutStop);
+        long expiresAt = parseLong(stringValue(payload, "expiresAt", null), 0);
+        if (expiresAt <= 0) return;
+        long delay = Math.max(0, expiresAt - System.currentTimeMillis());
+        timeoutHandler.postDelayed(timeoutStop, delay);
+    }
+
+    private void startFallbackRinger() {
+        try {
+            if (ringer != null) {
+                try { ringer.stop(); } catch (Exception ignored) { }
+            }
+            fallbackRinger = MediaPlayer.create(this, RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE));
+            if (fallbackRinger == null) return;
+            fallbackRinger.setAudioAttributes(new AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build());
+            fallbackRinger.setLooping(true);
+            fallbackRinger.start();
+        } catch (Exception error) {
+            stopFallbackRinger();
+        }
+    }
+
+    private void stopFallbackRinger() {
+        if (fallbackRinger != null) {
+            try {
+                if (fallbackRinger.isPlaying()) fallbackRinger.stop();
+                fallbackRinger.release();
+            } catch (Exception ignored) { }
+            fallbackRinger = null;
+        }
+    }
+
     private void startRingerAndVibration() {
         if (ringerAndVibrationStarted) return;
         ringerAndVibrationStarted = true;
         try {
             AudioManager audio = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
-            if (audio == null || audio.getRingerMode() == AudioManager.RINGER_MODE_SILENT) return;
-            ringer = RingtoneManager.getRingtone(this, RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE));
-            ringer.play();
+            if (audio == null) return;
+            NotificationManager notifications = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+            boolean dndActive = notifications != null
+                && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M
+                && notifications.getCurrentInterruptionFilter() != NotificationManager.INTERRUPTION_FILTER_ALL;
+            int ringerMode = audio.getRingerMode();
+            if (ringerMode == AudioManager.RINGER_MODE_SILENT || dndActive) return;
+            if (ringerMode == AudioManager.RINGER_MODE_NORMAL) {
+                ringer = RingtoneManager.getRingtone(this, RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE));
+                if (ringer != null) {
+                    ringer.setAudioAttributes(new AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build());
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                        ringer.setLooping(true);
+                    }
+                    ringer.play();
+                    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
+                        startFallbackRinger();
+                    }
+                }
+            }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 vibrator = (Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
                 if (vibrator != null) {
@@ -101,15 +175,18 @@ public class IncomingCallService extends Service {
     }
 
     private void stopRingerAndVibration() {
+        timeoutHandler.removeCallbacks(timeoutStop);
         if (ringer != null) {
             try { ringer.stop(); } catch (Exception ignored) { }
             ringer = null;
         }
+        stopFallbackRinger();
         if (vibrator != null) {
             try { vibrator.cancel(); } catch (Exception ignored) { }
             vibrator = null;
         }
         ringerAndVibrationStarted = false;
+        activeCallId = null;
     }
 
     @Override
@@ -122,6 +199,26 @@ public class IncomingCallService extends Service {
     @Override
     public IBinder onBind(Intent intent) {
         return null;
+    }
+
+    private static String stringValue(Map<String, Object> payload, String key, String fallback) {
+        Object value = payload == null ? null : payload.get(key);
+        return value == null ? fallback : value.toString();
+    }
+
+    private static long parseLong(String value, long fallback) {
+        try {
+            long parsed = Long.parseLong(value);
+            return parsed > 0 ? parsed : fallback;
+        } catch (Exception error) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                try {
+                    long parsed = Instant.parse(value).toEpochMilli();
+                    return parsed > 0 ? parsed : fallback;
+                } catch (Exception ignored) { }
+            }
+            return fallback;
+        }
     }
 
     @SuppressWarnings("unchecked")

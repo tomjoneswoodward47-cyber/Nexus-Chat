@@ -34,12 +34,12 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification, withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
         let userInfo = notification.request.content.userInfo
-        if (userInfo["type"] as? String) == "call" {
+        if ["call", "call_state"].contains(userInfo["type"] as? String ?? "") {
             NexusPushPlugin.shared.notifyCall(userInfo)
             if #available(iOS 14.0, *) {
-                completionHandler([.banner, .sound, .list])
+                completionHandler(userInfo["type"] as? String == "call" ? [.banner, .list] : [])
             } else {
-                completionHandler([.alert, .sound])
+                completionHandler(userInfo["type"] as? String == "call" ? [.alert] : [])
             }
         } else {
             completionHandler([.banner, .sound])
@@ -48,14 +48,14 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler completionHandler: @escaping () -> Void) {
         let userInfo = response.notification.request.content.userInfo
-        if (userInfo["type"] as? String) == "call" {
+        if ["call", "call_state"].contains(userInfo["type"] as? String ?? "") {
             NexusPushPlugin.shared.notifyCall(userInfo)
         }
         completionHandler()
     }
 
     func application(_ application: UIApplication, didReceiveRemoteNotification userInfo: [AnyHashable: Any], fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void) {
-        if (userInfo["type"] as? String) == "call" {
+        if ["call", "call_state"].contains(userInfo["type"] as? String ?? "") {
             NexusPushPlugin.shared.notifyCall(userInfo)
             beginCallBackgroundTask()
         }

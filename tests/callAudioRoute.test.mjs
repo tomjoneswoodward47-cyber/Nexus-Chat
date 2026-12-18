@@ -66,13 +66,23 @@ test('speakerphone routing delegates to the native plugin', async () => {
     await setCallSpeakerphone(true)
     await resetCallAudioRoute()
     assert.deepEqual(calls, [
-      ['setSpeakerphone', { enabled: true }],
+      ['setSpeakerphone', { enabled: true, active: true }],
       ['reset'],
     ])
   } finally {
     if (previous === undefined) delete globalThis.Capacitor
     else globalThis.Capacitor = previous
   }
+})
+
+test('native route activation is deferred until an active call answer', async () => {
+  const android = sourceOf('../android/app/src/main/java/com/nexus/chat/app/CallAudioRoutePlugin.java')
+  const ios = sourceOf('../ios/App/App/CallAudioRoutePlugin.swift')
+  const context = sourceOf('../src/lib/CallContext.jsx')
+  assert.match(android, /if \(activateCommunication\)/)
+  assert.match(ios, /if \(active\)/)
+  assert.match(ios, /try session\.setCategory/)
+  assert.match(context, /applyAudioRoute\(current\.speakerphone === true, \{ force: true, active: true \}\)/)
 })
 
 test('unsupported platforms fail explicitly instead of pretending to change routes', async () => {
@@ -229,14 +239,14 @@ test('the unified route helper dispatches native and web without a device gap', 
   assert.ok(source.includes('isNativeCallAudioRouteAvailable() || isWebCallAudioRouteAvailable()'))
   // One apply path drives the plugin on native and setSinkId on the web.
   assert.ok(source.includes('if (isNativeCallAudioRouteAvailable())'))
-  assert.ok(source.includes('await setCallSpeakerphone(next)'))
+  assert.ok(source.includes('await setCallSpeakerphone(next, active)'))
   assert.ok(source.includes('await element.setSinkId(sink.sinkId)'))
   assert.ok(source.includes("'System default'"))
 })
 
 test('the call context routes through the unified helper and stores the active output', () => {
   const context = sourceOf('../src/lib/CallContext.jsx')
-  assert.ok(context.includes('applyCallAudioRoute({ enabled: next, audioElement })'))
+  assert.ok(context.includes('applyCallAudioRoute({ enabled: next, audioElement, active })'))
   assert.ok(context.includes('describeCallAudioRoute(speakerphone)'))
   assert.ok(context.includes('patchCall({ speakerphone, audioOutput: output })'))
   // No native-only call survives in the provider, so the web build is not short-circuited.

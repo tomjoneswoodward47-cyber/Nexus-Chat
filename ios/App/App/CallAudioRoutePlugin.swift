@@ -52,6 +52,7 @@ public class CallAudioRoutePlugin: CAPPlugin, CAPBridgedPlugin {
             call.reject("The speakerphone state is required.")
             return
         }
+        let active = call.getBool("active") ?? true
 
         let session = AVAudioSession.sharedInstance()
         if originalCategory == nil {
@@ -62,7 +63,9 @@ public class CallAudioRoutePlugin: CAPPlugin, CAPBridgedPlugin {
 
         do {
             try session.setCategory(.playAndRecord, mode: .voiceChat, options: [.allowBluetooth, .allowBluetoothA2DP])
-            try session.setActive(true)
+            if (active) {
+                try session.setActive(true)
+            }
             try session.overrideOutputAudioPort(enabled ? .speaker : .none)
             call.resolve(["enabled": enabled])
         } catch {

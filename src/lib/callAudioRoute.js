@@ -43,12 +43,12 @@ export function isCallAudioRouteAvailable() {
   return isNativeCallAudioRouteAvailable() || isWebCallAudioRouteAvailable()
 }
 
-export async function setCallSpeakerphone(enabled) {
+export async function setCallSpeakerphone(enabled, active = true) {
   const audioRoute = plugin()
   if (typeof audioRoute?.setSpeakerphone !== 'function') {
     throw new Error('Speaker routing is not available on this device.')
   }
-  await audioRoute.setSpeakerphone({ enabled: Boolean(enabled) })
+  await audioRoute.setSpeakerphone({ enabled: Boolean(enabled), active: Boolean(active) })
 }
 
 export function subscribeToCallAudioRoute(onRoute) {
@@ -109,10 +109,10 @@ function routeDescriptor(mode, active, matched, label) {
 // Applies a route to the live output. Native builds drive the plugin; browsers
 // drive setSinkId on the shared remote-audio element. Never throws for an
 // unsupported browser — it returns a "System default" descriptor instead.
-export async function applyCallAudioRoute({ enabled, audioElement } = {}) {
+export async function applyCallAudioRoute({ enabled, audioElement, active = true } = {}) {
   const next = Boolean(enabled)
   if (isNativeCallAudioRouteAvailable()) {
-    await setCallSpeakerphone(next)
+    await setCallSpeakerphone(next, active)
     return routeDescriptor('native', next, true, next ? 'Loudspeaker' : 'Earpiece')
   }
   if (isWebCallAudioRouteAvailable()) {

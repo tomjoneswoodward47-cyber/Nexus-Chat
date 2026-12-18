@@ -15,6 +15,7 @@
 export const NEXUS_PUSH_PLUGIN = 'NexusPush'
 export const PUSH_TOKEN_EVENT = 'pushToken'
 export const PUSH_CALL_EVENT = 'callNotification'
+export const PUSH_CALL_ACTION_EVENT = 'callAction'
 export const CALL_PUSH_ENDPOINT = '/api/realtime/call'
 export const CALL_SUBSCRIPTIONS_TABLE = 'call_push_subscriptions'
 
@@ -96,7 +97,7 @@ export async function registerDeviceToken({ client, userId, token, platform }) {
   return true
 }
 
-export async function subscribeToPushEvents({ onToken, onCall } = {}) {
+export async function subscribeToPushEvents({ onToken, onCall, onAction } = {}) {
   const plugin = rawPlugin()
   if (!plugin?.addListener) return () => {}
   const handles = []
@@ -112,6 +113,11 @@ export async function subscribeToPushEvents({ onToken, onCall } = {}) {
       if (call) onCall(call)
     }))
   }
+  if (onAction) {
+    handles.push(await plugin.addListener(PUSH_CALL_ACTION_EVENT, (data) => {
+      if (data && typeof data.type === 'string') onAction(data)
+    }))
+  }
   return () => {
     for (const handle of handles) {
       try { handle?.remove?.() } catch { /* listener already detached */ }
@@ -124,7 +130,7 @@ export async function subscribeToPushEvents({ onToken, onCall } = {}) {
  * device token (now and on every token refresh), and forwards incoming pushed
  * calls. Returns a stop function; a no-op when not running natively.
  */
-export async function startCallPush({ client, getUserId, onCall, onToken } = {}) {
+export async function startCallPush({ client, getUserId, onCall, onAction, onToken } = {}) {
   if (!isPushSupported()) return () => {}
 
   await requestNotificationPermission()
@@ -144,6 +150,7 @@ export async function startCallPush({ client, getUserId, onCall, onToken } = {})
   const stop = await subscribeToPushEvents({
     onToken: ({ token, platform }) => register(token, platform),
     onCall,
+    onAction,
   })
 
   const device = await getDeviceToken()

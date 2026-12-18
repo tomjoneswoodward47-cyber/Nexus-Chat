@@ -64,8 +64,7 @@ public final class CallNotifications {
         channel.setDescription(context.getString(R.string.call_channel_description));
         channel.enableLights(true);
         channel.setLightColor(Color.BLUE);
-        channel.enableVibration(true);
-        channel.setVibrationPattern(new long[] { 0, 1000, 1000, 1000 });
+        channel.enableVibration(false);
 
         AudioAttributes attributes = new AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)

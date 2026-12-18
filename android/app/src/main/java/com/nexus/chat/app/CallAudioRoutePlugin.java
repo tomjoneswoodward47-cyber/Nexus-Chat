@@ -15,6 +15,43 @@ public class CallAudioRoutePlugin extends Plugin {
     private Integer originalMode;
     private Boolean originalSpeakerphone;
     private AudioDeviceInfo originalCommunicationDevice;
+    private AudioManager.OnCommunicationDeviceChangedListener communicationDeviceListener;
+
+    @Override
+    public void load() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            AudioManager audio = audioManager();
+            communicationDeviceListener = (device) -> notifyListeners("routeChanged", routeObject(device));
+            audio.addOnCommunicationDeviceChangedListener(getContext().getMainExecutor(), communicationDeviceListener);
+        }
+    }
+
+    @Override
+    protected void handleOnDestroy() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && communicationDeviceListener != null) {
+            audioManager().removeOnCommunicationDeviceChangedListener(communicationDeviceListener);
+        }
+        restoreAudioRoute();
+        super.handleOnDestroy();
+    }
+
+    private JSObject routeObject(AudioDeviceInfo device) {
+        JSObject result = new JSObject();
+        if (device == null) {
+            result.put("route", "system");
+            result.put("enabled", false);
+            return result;
+        }
+        boolean speaker = device.getType() == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER;
+        boolean bluetooth = device.getType() == AudioDeviceInfo.TYPE_BLUETOOTH_SCO
+            || device.getType() == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP;
+        boolean wired = device.getType() == AudioDeviceInfo.TYPE_WIRED_HEADPHONES
+            || device.getType() == AudioDeviceInfo.TYPE_WIRED_HEADSET
+            || device.getType() == AudioDeviceInfo.TYPE_USB_HEADSET;
+        result.put("route", speaker ? "loudspeaker" : (bluetooth ? "bluetooth" : (wired ? "wired" : "earpiece")));
+        result.put("enabled", speaker);
+        return result;
+    }
 
     @PluginMethod
     public void getRoute(PluginCall call) {
@@ -52,6 +89,8 @@ public class CallAudioRoutePlugin extends Plugin {
             call.reject("The speakerphone state is required.");
             return;
         }
+        Boolean active = call.getBoolean("active");
+        boolean activateCommunication = active == null || active;
 
         try {
             AudioManager audio = audioManager();
@@ -63,18 +102,24 @@ public class CallAudioRoutePlugin extends Plugin {
                     originalSpeakerphone = audio.isSpeakerphoneOn();
                 }
             }
-            audio.setMode(AudioManager.MODE_IN_COMMUNICATION);
+            if (activateCommunication) {
+                audio.setMode(AudioManager.MODE_IN_COMMUNICATION);
+            }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                int deviceType = enabled ? AudioDeviceInfo.TYPE_BUILTIN_SPEAKER : AudioDeviceInfo.TYPE_BUILTIN_EARPIECE;
-                AudioDeviceInfo device = null;
-                for (AudioDeviceInfo output : audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS)) {
-                    if (output.getType() == deviceType) {
-                        device = output;
-                        break;
+                if (!enabled) {
+                    audio.clearCommunicationDevice();
+                } else {
+                    int deviceType = AudioDeviceInfo.TYPE_BUILTIN_SPEAKER;
+                    AudioDeviceInfo device = null;
+                    for (AudioDeviceInfo output : audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS)) {
+                        if (output.getType() == deviceType) {
+                            device = output;
+                            break;
+                        }
                     }
-                }
-                if (device == null || !audio.setCommunicationDevice(device)) {
-                    throw new IllegalStateException("The selected audio route is unavailable.");
+                    if (device == null || !audio.setCommunicationDevice(device)) {
+                        throw new IllegalStateException("The selected audio route is unavailable.");
+                    }
                 }
             } else {
                 audio.setSpeakerphoneOn(enabled);
@@ -100,12 +145,6 @@ public class CallAudioRoutePlugin extends Plugin {
         } catch (Exception error) {
             call.reject("The audio route could not be restored.", error);
         }
-    }
-
-    @Override
-    protected synchronized void handleOnDestroy() {
-        restoreAudioRoute();
-        super.handleOnDestroy();
     }
 
     private AudioManager audioManager() {

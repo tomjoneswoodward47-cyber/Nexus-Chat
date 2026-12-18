@@ -69,7 +69,10 @@ export function createCallSync({ toneController, BroadcastChannelImpl, onDismiss
       tones.stopRinger()
     }
     if (expiresAt) {
-      const delay = Math.max(0, new Date(expiresAt).getTime() - Date.now())
+      const expiresMs = typeof expiresAt === 'number'
+        ? expiresAt
+        : (String(expiresAt).match(/^\d+$/) ? Number(expiresAt) : new Date(expiresAt).getTime())
+      const delay = Math.max(0, expiresMs - Date.now())
       expiresTimer = setTimeout(() => stopAlert(callId, 'expired'), delay)
     }
     broadcast({ type: 'CALL_STATE', callId, status: 'RINGING', seq, surface })

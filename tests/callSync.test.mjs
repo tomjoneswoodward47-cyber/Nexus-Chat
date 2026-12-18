@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { createCallSync } from '../src/lib/callSync.js'
 
 function fakeTones() {
@@ -37,4 +38,16 @@ test('accept conflict dismisses the local alert', async () => {
   const accepted = await sync.acceptCall('c3', async () => ({ conflict: true, seq: 2 }))
   assert.equal(accepted, false)
   assert.equal(sync.activeAlertCallId, null)
+})
+
+test('native ringing and route sources preserve continuous lifecycle and settings', () => {
+  const android = readFileSync(new URL('../android/app/src/main/java/com/nexus/chat/app/IncomingCallService.java', import.meta.url), 'utf8')
+  const ios = readFileSync(new URL('../ios/App/App/NexusPushPlugin.swift', import.meta.url), 'utf8')
+  assert.match(android, /RingtoneManager\.getDefaultUri\(RingtoneManager\.TYPE_RINGTONE\)/)
+  assert.match(android, /ringer\.setLooping\(true\)/)
+  assert.match(android, /RINGER_MODE_SILENT/)
+  assert.match(android, /stopRingerAndVibration/)
+  assert.match(ios, /CXProviderConfiguration/)
+  assert.match(ios, /reportNewIncomingCall/)
+  assert.doesNotMatch(ios, /ringtoneSound\s*=/)
 })

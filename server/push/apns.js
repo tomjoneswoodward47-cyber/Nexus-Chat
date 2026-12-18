@@ -105,7 +105,6 @@ export function apnsPayload(call) {
   return {
     aps: {
       alert: apnsContent(call),
-      sound: 'default',
       'interruption-level': 'time-sensitive',
       'mutable-content': 1,
       'content-available': 1,

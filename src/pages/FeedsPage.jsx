@@ -25,7 +25,6 @@ import FeedTimestamp from '../components/FeedTimestamp'
 import ReportDialog from '../components/ReportDialog'
 import { SegmentedControl } from '../components/ui/Widgets'
 import { useAuth } from '../lib/authContextState'
-import { encryptMessage } from '../lib/crypto/e2ee'
 import { useNow } from '../lib/useNow'
 import { blockUser } from '../lib/moderation'
 import { createChat, getChats, sendChatMessage, getContacts, searchUserByNexusId } from '../lib/persistence'
@@ -696,13 +695,11 @@ export default function FeedsPage() {
         })
       }
       const content = `📢 Shared post by ${feed.userName}:\n\n"${feed.content}"`
-      const encrypted = await encryptMessage(chat.id, content)
-      if (!encrypted.encrypted) throw new Error('Text messages must be end-to-end encrypted.')
       await sendChatMessage(chat.id, {
-        content: encrypted.content,
+        content,
         type: 'text',
         sender_id: String(user.id),
-        encrypted: true,
+        encrypted: false,
       })
       setSharedStatus((prev) => ({ ...prev, [contact.id]: true }))
       setShareNotice(`Sent to ${contact.name}.`)

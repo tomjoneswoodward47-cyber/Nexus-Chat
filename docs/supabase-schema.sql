@@ -23,8 +23,7 @@
 --             detail columns, and the six workflow_session_* tables with
 --             manage_workflow_session, manage_workflow_session_legacy and
 --             issue_workflow_cli_handoff.
---   changed   messages.messages_text_requires_encryption now exempts the 'call'
---             type (20261028092157); messages.file_size was added
+--             messages.file_size was added
 --             (20261124120000); is_chat_member is owner-scoped
 --             (20261027133018); chat-files reads are owner/admin scoped
 --             (20261110000000); attachments follow the R2/S3 plus inline hybrid
@@ -343,30 +342,7 @@ create table if not exists public.chat_members (
 create table if not exists public.messages (
   id uuid primary key default gen_random_uuid(), chat_id uuid not null references public.chats(id) on delete cascade,
   sender_id uuid, content text not null check (char_length(content) between 1 and 65535), type text not null default 'text',
-  file_url text, file_name text, file_size bigint, duration numeric, encrypted boolean not null default false, created_at timestamptz not null default now(),
-  -- Type list kept in step with 20261028092157_call_history_message_type.sql, which
-  -- added 'call' so call-history rows may carry non-encrypted content.
-  constraint messages_text_requires_encryption check (
-    type in ('reaction', 'receipt', 'image', 'video', 'voice', 'file', 'document', 'call') or (
-      encrypted is true
-      and jsonb_typeof(content::jsonb) = 'object'
-      and (content::jsonb - 'alg' - 'iv' - 'data') = '{}'::jsonb
-      and content::jsonb ->> 'alg' = 'ECDH-P256+AES-256-GCM'
-      and content::jsonb ->> 'alg' is not null
-      and content::jsonb ->> 'iv' is not null
-      and content::jsonb ->> 'data' is not null
-      and (content::jsonb ->> 'iv') ~ '^[A-Za-z0-9+/]{16}$'
-      and (content::jsonb ->> 'data') ~ '^([A-Za-z0-9+/]{4})*([A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$'
-      and length(content::jsonb ->> 'data') >= 24
-      and mod(length(content::jsonb ->> 'data'), 4) = 0
-      and (3 * (length(content::jsonb ->> 'data') / 4)
-        - case
-            when right(content::jsonb ->> 'data', 2) = '==' then 2
-            when right(content::jsonb ->> 'data', 1) = '=' then 1
-            else 0
-          end) >= 17
-    )
-  )
+  file_url text, file_name text, file_size bigint, duration numeric, encrypted boolean not null default false, created_at timestamptz not null default now()
 );
 create index if not exists idx_chat_members_profile on public.chat_members(profile_id);
 create index if not exists idx_messages_chat_created on public.messages(chat_id, created_at);

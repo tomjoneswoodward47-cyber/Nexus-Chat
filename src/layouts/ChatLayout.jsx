@@ -1,7 +1,6 @@
-import { Suspense, useEffect, useMemo, useCallback, useState } from 'react'
+import { Suspense, useEffect, useMemo, useCallback } from 'react'
 import { Outlet, useLocation, useNavigate } from 'react-router-dom'
 import ChatSidebar from '../components/chat/ChatSidebar'
-import ChatButton from '../components/chat/ChatButton'
 import BottomNav from '../components/chat/BottomNav'
 import AmbientBackground from '../components/AmbientBackground'
 import { getActiveTabFromPath } from '../components/chat/appBottomNavState'
@@ -13,26 +12,14 @@ import SyncIndicator from '../components/SyncIndicator'
 import Header from '../components/Header'
 import { initializeNativeNotifications, onNativeNotificationAction } from '../lib/nativeNotifications'
 import { startRealtimeListeners, stopRealtimeListeners } from '../lib/persistence'
-import { publishMyPublicKey, applyE2EEDefaultForExistingAccount, shouldShowE2EEDefaultNotice, dismissE2EEDefaultNotice } from '../lib/crypto/e2ee'
-import { syncE2EEStatus } from '../lib/persistence'
 import { useViewportInsets } from '../hooks/useViewportInsets'
 
 export default function ChatLayout() {
   const location = useLocation()
   const navigate = useNavigate()
-  const [showE2eeNotice, setShowE2eeNotice] = useState(false)
   useViewportInsets()
 
   useEffect(() => {
-    applyE2EEDefaultForExistingAccount()
-    // Republish the key and mirror mandatory encryption status for this device.
-    void publishMyPublicKey()
-      .then(() => syncE2EEStatus(true, true))
-      .catch((error) => {
-        console.error('Could not publish the device encryption key:', error)
-        void syncE2EEStatus(true, false)
-      })
-    setShowE2eeNotice(shouldShowE2EEDefaultNotice())
     const channel = startRealtimeListeners()
     return () => stopRealtimeListeners(channel)
   }, [])
@@ -69,21 +56,6 @@ export default function ChatLayout() {
       </Header>
 
       <SyncIndicator />
-
-      {showE2eeNotice && (
-        <div role="status" className="flex items-start gap-3 border-b border-primary/30 bg-primary/10 px-4 py-3 text-sm text-foreground">
-          <p className="flex-1">
-            Text messages require end-to-end encryption on this device. Sending is blocked when encryption keys are unavailable. Your private key never leaves this device.
-          </p>
-          <ChatButton
-            type="button"
-            onClick={() => { dismissE2EEDefaultNotice(); setShowE2eeNotice(false) }}
-            className="font-semibold text-primary hover:underline"
-          >
-            Got it
-          </ChatButton>
-        </div>
-      )}
 
       <div
         data-chat-layout-content

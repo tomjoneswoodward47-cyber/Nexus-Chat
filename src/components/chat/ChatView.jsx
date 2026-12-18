@@ -1,12 +1,12 @@
 /* eslint-disable react/prop-types */
 import { useState, useRef, useEffect, useCallback, useMemo } from 'react'
-import { ArrowLeftIcon, PhoneIcon, LockClosedIcon } from '@heroicons/react/24/solid'
+import { ArrowLeftIcon, PhoneIcon } from '@heroicons/react/24/solid'
 import Avatar from './Avatar'
 import MessageInput from './MessageInput'
 import MessageBubble from './MessageBubble'
 import { useSetting } from '../../hooks/useSetting'
 import { getWallpaperById } from '../../lib/wallpapers'
-import { encryptMessage, decryptMessage, NO_PEER_KEY_MESSAGE } from '../../lib/crypto/e2ee'
+import { decryptMessage } from '../../lib/crypto/e2ee'
 import { useCall } from '../../lib/callContextState'
 import { sendChatMessage, toggleMessageReaction, sendReadReceipt, clearChatUnread } from '../../lib/persistence'
 import { isChatServiceAvailable, newId, archiveChat } from '../../lib/persistence'
@@ -17,7 +17,6 @@ import VerificationBadge from './VerificationBadge'
 import ContactInfoDialog from './ContactInfoDialog'
 import ReportDialog from '../ReportDialog'
 import { peerIdOf, chatDisplayName, isPreviewableMessage, cacheChatPreviewText } from '../../lib/chatPreview'
-import { requiresE2EEEncryption } from '../../lib/crypto/envelope'
 import { resolveMessages, decodeContent, encodeReply } from '../../lib/chatProtocol'
 import { blockUser, unblockUser, getBlockedUserIds, isModerationAvailable } from '../../lib/moderation'
 import { isPinnedToBottom, readChatScrollPosition, writeChatScrollPosition } from '../../lib/chatScroll'
@@ -25,10 +24,6 @@ import { supabase, isSupabaseConfigured } from '../../lib/supabase'
 import { isAppwriteAuthEnabled } from '../../lib/appwrite'
 import { startPresenceSync } from '../../lib/presenceStatus'
 import { useLastSeenStatus } from '../../hooks/useLastSeenStatus'
-
-// Single placeholder for any encrypted message we cannot read yet (missing peer
-// key or a payload from another key), so pending and failed never look different.
-const UNDECRYPTABLE_MESSAGE = '🔒 Encrypted message — unable to decrypt'
 
 // Bounded self-heal for a failed decrypt: a message usually fails because the
 // contact's key was not reachable yet (or was rotated mid-session), so retry a
@@ -541,31 +536,13 @@ export default function ChatView({ chat, onBack, autoStartCall = false }) {
     const type = messageData.type || 'text'
     if (type === 'text') content = encodeReply(content, reply)
     const plaintextContent = content
-    let encrypted = false
-
-    if (requiresE2EEEncryption(type)) {
-      let result
-      try {
-        result = await encryptMessage(chat.id, content)
-      } catch (error) {
-        const reason = error?.message === NO_PEER_KEY_MESSAGE
-          ? 'This contact has not shared an encryption key yet.'
-          : 'End-to-end encryption failed. Please try again.'
-        setSendError(`Message not sent: ${reason}`)
-        return false
-      }
-      if (!result.encrypted) {
-        setSendError('Message not sent: end-to-end encryption is required.')
-        return false
-      }
-      content = result.content
-      encrypted = result.encrypted
-    }
+    const encrypted = false
 
     const newMessage = {
       id: newId(),
       sender_id: String(user.id),
       content,
+      plaintext: plaintextContent,
       type,
       encrypted,
       file_url: messageData.file_url || null,
@@ -609,7 +586,13 @@ export default function ChatView({ chat, onBack, autoStartCall = false }) {
   const visibleMessages = useMemo(() => {
     const query = search.trim().toLowerCase()
     return resolveMessages(messages)
-      .map(message => ({ ...message, content: message.encrypted ? decryptedMessages[message.id] || UNDECRYPTABLE_MESSAGE : message.content }))
+      .map(message => ({
+        ...message,
+        plaintext: decryptedMessages[message.id] || message.plaintext || message.body || message.text || null,
+        content: message.encrypted
+          ? (decryptedMessages[message.id] || message.plaintext || message.body || message.text || 'Message')
+          : message.plaintext || message.body || message.text || message.content,
+      }))
       .filter(message => !query || decodeContent(message.content).text.toLowerCase().includes(query))
   }, [messages, decryptedMessages, search])
 
@@ -654,9 +637,6 @@ export default function ChatView({ chat, onBack, autoStartCall = false }) {
                 <div className="flex items-center gap-1 min-w-0">
                   <h2 className="font-bold text-foreground truncate text-sm sm:text-base">{peerName}</h2>
                   {peerId && <VerificationBadge userId={peerId} className="w-4 h-4 flex-shrink-0" />}
-                  {chat.encrypted && (
-                    <LockClosedIcon className="w-3.5 h-3.5 text-primary flex-shrink-0" title="End-to-end encrypted" />
-                  )}
                 </div>
                 <div className="flex min-w-0 items-center gap-1.5 text-xs sm:text-sm text-muted-foreground">
                   {chat.type !== 'group' && peerId && (

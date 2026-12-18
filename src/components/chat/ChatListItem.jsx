@@ -1,6 +1,5 @@
 import { memo, useMemo } from 'react'
 import Avatar from './Avatar'
-import { Lock } from 'lucide-react'
 import ChatButton from './ChatButton'
 import VerificationBadge from './VerificationBadge'
 import { useAuth } from '../../lib/authContextState'
@@ -29,9 +28,6 @@ function ChatListItem({ chat, selected, now, previewTick, onClick }) {
               {preview.name}
             </h3>
             {peerId && <VerificationBadge userId={peerId} className="w-3.5 h-3.5 flex-shrink-0" />}
-            {chat.encrypted && (
-              <Lock className="w-3 h-3 text-primary flex-shrink-0" />
-            )}
           </div>
           {preview.timeLabel && (
             <span className="text-xs text-muted-foreground ml-2 flex-shrink-0">

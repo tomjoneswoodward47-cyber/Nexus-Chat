@@ -192,11 +192,11 @@ export default function VerifyEmail() {
           {provisioningError && (
             <div role="alert" className="mt-6 rounded-xl border border-destructive/40 bg-destructive/10 p-4 text-left">
               <p className="text-sm font-semibold text-foreground">
-                Your account is verified, but encryption could not be set up on this device.
+                Your account is verified.
               </p>
               <p className="mt-1 text-sm text-muted-foreground">{provisioningError}</p>
               <p className="mt-1 text-sm text-muted-foreground">
-                Text messages cannot be sent until encryption keys are available. You can retry key setup in Settings → Privacy & Security.
+                Chat messages can still be sent directly in readable text.
               </p>
               <ChatButton
                 type="button"

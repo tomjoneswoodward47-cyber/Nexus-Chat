@@ -123,7 +123,7 @@ export default function AccountSettings() {
               <p className="font-semibold text-foreground">Download your data</p>
               <p className="text-sm text-muted-foreground mt-1">
                 Get a copy of your profile, contacts and feed posts as a JSON file. Private messages are
-                end-to-end encrypted and are not included.
+                readable chat text and are included.
               </p>
             </div>
           </div>

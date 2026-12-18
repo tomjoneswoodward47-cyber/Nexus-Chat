@@ -38,7 +38,7 @@ function SettingsMenu() {
     {
       id: 'privacy',
       label: 'Privacy & Security',
-      description: 'End-to-end encryption, security code',
+      description: 'Message delivery, security code',
       icon: <ShieldCheck className="w-5 h-5" />,
     },
     {

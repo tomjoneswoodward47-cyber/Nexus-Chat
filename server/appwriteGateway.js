@@ -3,7 +3,6 @@ import { createClient } from '@supabase/supabase-js'
 import { IdentityLinkError, linkAppwriteIdentity, verifyAppwriteSession } from './appwriteIdentity.js'
 import { createDatabasePool, withAuthenticatedDatabaseTransaction } from './appwriteDatabase.js'
 import { isFileScanConfigured, scanFileBuffer, unavailableScan } from './fileScan.js'
-import { isEncryptedTextEnvelope, requiresE2EEEncryption } from '../src/lib/crypto/envelope.js'
 import { securityAlertEmail, sendSystemEmail } from './systemEmails.js'
 
 let poolPromise
@@ -230,9 +229,6 @@ export async function executeUserDataOperation(client, identity, body, admin, ac
       const content = requiredString(body.content, 'Message content', 65535)
       if (!content.trim()) throw new GatewayError('Message content is required.')
       const type = optionalString(body.type || 'text', 'Message type', 40)
-      if (requiresE2EEEncryption(type) && (body.encrypted !== true || !isEncryptedTextEnvelope(content))) {
-        throw new GatewayError('Text and sticker messages must be end-to-end encrypted.')
-      }
       const messageId = validUuid(body.id) ? body.id : undefined
       const duration = body.duration == null ? null : Number(body.duration)
       if (duration !== null && (!Number.isFinite(duration) || duration < 0)) throw new GatewayError('Message duration is invalid.')

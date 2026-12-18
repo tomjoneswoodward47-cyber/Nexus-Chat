@@ -100,29 +100,23 @@ test('the encrypted-envelope validator rejects plaintext and malformed envelopes
   assert.equal(requiresE2EEEncryption('receipt'), false)
 })
 
-test('persistence rejects plaintext before any chat-service request', async () => {
-  const { sendChatMessage } = await import('../src/lib/persistence.js')
-  await assert.rejects(
-    sendChatMessage('chat-plaintext', {
-      type: 'text',
-      content: 'must never be transmitted as plaintext',
-      sender_id: 'user-id',
-    }),
-    /Text and sticker messages must be end-to-end encrypted/,
-  )
+test('persistence sends readable text directly', async () => {
+  const persistence = fs.readFileSync(path.join(root, 'src', 'lib', 'persistence.js'), 'utf8')
+  assert.doesNotMatch(persistence, /must be end-to-end encrypted/)
+  assert.match(persistence, /content: message\.content/)
 })
 
-test('ChatView encrypts text and rejects failed encryption before message persistence', () => {
+test('ChatView sends readable text directly before persistence', () => {
   const chatView = fs.readFileSync(path.join(root, 'src', 'components', 'chat', 'ChatView.jsx'), 'utf8')
   const sendHandler = chatView.slice(
     chatView.indexOf('const handleSendMessage'),
     chatView.indexOf('const handleReact'),
   )
-  const encryptionPosition = sendHandler.indexOf('await encryptMessage(chat.id, content)')
   const persistencePosition = sendHandler.indexOf('await sendChatMessage(chat.id, newMessage)')
   assert.match(sendHandler, /if \(type === 'text'\)/)
-  assert.match(sendHandler, /if \(!result\.encrypted\)/)
-  assert.ok(encryptionPosition >= 0 && encryptionPosition < persistencePosition)
+  assert.match(sendHandler, /plaintextContent/)
+  assert.ok(persistencePosition >= 0)
+  assert.doesNotMatch(sendHandler, /encryptMessage/)
 })
 
 test('a missing contact key prevents sending plaintext', async () => {

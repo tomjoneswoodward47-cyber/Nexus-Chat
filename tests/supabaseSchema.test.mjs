@@ -62,28 +62,15 @@ test('Appwrite identity links remain inaccessible to browser roles', () => {
   }
 })
 
-test('text messages require a versioned encrypted payload in every database write', () => {
+test('text messages are allowed to use readable plaintext in database writes', () => {
   const schema = fs.readFileSync(path.join(root, 'docs', 'supabase-schema.sql'), 'utf8')
   const migration = fs.readFileSync(
-    path.join(root, 'supabase', 'migrations', '20261028092157_call_history_message_type.sql'),
+    path.join(root, 'supabase', 'migrations', '20261218000000_allow_plaintext_chat_messages.sql'),
     'utf8',
   )
-  for (const sql of [schema, migration]) {
-    assert.match(sql, /messages_text_requires_encryption/i)
-    assert.match(sql, /type in \('reaction', 'receipt', 'image', 'video', 'voice', 'file', 'document', 'call'\) or \(/i)
-    assert.match(sql, /encrypted is true/i)
-    assert.match(sql, /ECDH-P256\+AES-256-GCM/i)
-    assert.match(sql, /\(content::jsonb - 'alg' - 'iv' - 'data'\) = '\{\}'::jsonb/i)
-    assert.match(sql, /->> 'iv'/i)
-    assert.match(sql, /->> 'data'/i)
-  }
-  assert.match(migration, /not valid/i)
-  // The superseded constraint definition must not survive in the canonical schema.
-  const initial = fs.readFileSync(
-    path.join(root, 'supabase', 'migrations', '20261021000131_enforce_encrypted_text_messages.sql'),
-    'utf8',
-  )
-  assert.match(initial, /not valid/i)
+  assert.doesNotMatch(schema, /messages_text_requires_encryption/i)
+  assert.match(migration, /alter table public\.messages drop constraint if exists messages_text_requires_encryption/i)
+  assert.match(migration, /readable/i)
 })
 
 test('chat-files reads are scoped to the owner folder and admins', () => {

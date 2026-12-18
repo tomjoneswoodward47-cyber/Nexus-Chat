@@ -1,6 +1,6 @@
 /* eslint-disable react/prop-types */
 import { useEffect, useState } from 'react'
-import { Lock, X } from 'lucide-react'
+import { X } from 'lucide-react'
 import Avatar from './Avatar'
 import VerificationBadge from './VerificationBadge'
 import { getMemberProfiles } from '../../lib/moderation'
@@ -9,7 +9,7 @@ import { formatNexusId } from '../../lib/persistence'
 // Lightweight read-only contact card opened from the chat header menu. The
 // directory lookup is best-effort: when it is unavailable the dialog still shows
 // the locally-known name and avatar.
-export default function ContactInfoDialog({ peerId, name, avatarUrl, nexusId, encrypted, onClose }) {
+export default function ContactInfoDialog({ peerId, name, avatarUrl, nexusId, onClose }) {
   const [profile, setProfile] = useState(null)
 
   useEffect(() => {
@@ -44,10 +44,7 @@ export default function ContactInfoDialog({ peerId, name, avatarUrl, nexusId, en
           {resolvedNexusId && (
             <p className="text-sm text-muted-foreground">Nexus ID: {formatNexusId(String(resolvedNexusId))}</p>
           )}
-          <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-            {encrypted && <Lock className="h-3.5 w-3.5 text-primary" />}
-            {encrypted ? 'Messages in this chat are end-to-end encrypted.' : 'This conversation is not end-to-end encrypted.'}
-          </p>
+          <p className="text-xs text-muted-foreground">Messages are delivered directly in readable text.</p>
         </div>
       </div>
     </div>

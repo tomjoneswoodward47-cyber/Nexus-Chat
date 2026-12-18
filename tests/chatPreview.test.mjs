@@ -108,9 +108,9 @@ test('an attachment with no caption is described rather than shown as blank', ()
 test('an encrypted message never leaks ciphertext into the preview', () => {
   const preview = chatListPreview(chat(storedLast('', { encrypted: true })), ME, NOW)
 
-  assert.equal(preview.snippet, 'Encrypted message')
+  assert.equal(preview.snippet, 'Message')
   assert.equal(preview.hasHistory, true)
-  assert.equal(messageSnippet({ content: 'BASE64CIPHERTEXTNOISE', encrypted: true }), 'Encrypted message')
+  assert.equal(messageSnippet({ content: 'BASE64CIPHERTEXTNOISE', encrypted: true }), 'Message')
 })
 
 test('an encrypted message previews its decrypted text once this device has read it', () => {
@@ -124,7 +124,7 @@ test('an encrypted message previews its decrypted text once this device has read
     last_message_sender_id: PEER, last_message_type: 'text', last_message_encrypted: true,
   })
 
-  assert.equal(chatListPreview(target, ME, NOW).snippet, 'Encrypted message')
+  assert.equal(chatListPreview(target, ME, NOW).snippet, 'Message')
   assert.equal(cacheChatPreviewText('chat-1', message, 'Meet me at noon'), true)
   assert.equal(chatListPreview(target, ME, NOW).snippet, 'Meet me at noon')
   // Re-caching the same body is a no-op so it never announces a phantom update.

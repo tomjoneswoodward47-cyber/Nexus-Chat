@@ -32,7 +32,10 @@ export function resolveNotificationPreferences() {
 export function buildMessageNotification(row, senderName) {
   const type = row?.type || 'text'
   let preview
-  if (row?.encrypted) preview = 'Encrypted message'
+  if (typeof row?.plaintext === 'string' && row.plaintext.trim()) preview = row.plaintext
+  else if (typeof row?.body === 'string' && row.body.trim()) preview = row.body
+  else if (typeof row?.text === 'string' && row.text.trim()) preview = row.text
+  else if (row?.encrypted) preview = type === 'text' ? 'Message' : (row?.file_name ? `Attachment: ${row.file_name}` : 'New message')
   else if (type === 'text') preview = row?.content || 'New message'
   else if (type === 'call') preview = callHistorySnippet(row?.content)
   else if (type === 'voice') preview = 'Voice message'
@@ -243,8 +246,8 @@ async function resolveEncryptedPreview(row, detail, decrypt) {
     if (!text) return
     updateNotificationPreview({ ...detail, preview: text, silent: true })
   } catch {
-    // Still unreadable on this device (no peer key yet, a rotated key, or offline):
-    // keep the silent lock label. The list and thread self-heal surface it later.
+    // Legacy ciphertext may be unreadable locally; keep the neutral fallback
+    // already supplied by buildMessageNotification rather than a lock label.
   }
 }
 

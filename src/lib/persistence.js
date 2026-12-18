@@ -2,7 +2,6 @@ import { findMemberByNexusId, supabase } from './supabase.js'
 import { appwriteData, isAppwriteAuthEnabled } from './appwrite.js'
 import { reactionContent, receiptContent } from './chatProtocol.js'
 import { CALL_MESSAGE_TYPE, decodeCallHistory, describeCallHistory, encodeCallHistory } from './callHistory.js'
-import { isEncryptedTextEnvelope, requiresE2EEEncryption } from './crypto/envelope.js'
 import { recordSyncTiming, withSync } from './syncStatus.js'
 import { buildMessageNotification, showIncomingMessageNotification } from './notifications.js'
 
@@ -110,7 +109,7 @@ export function applyLastMessageSummary(chat, latest) {
     // Ciphertext is never stored as a preview: an encrypted message is flagged
     // (last_message_encrypted) and the readable body is filled in at render time
     // once the open thread has decrypted it.
-    last_message: latest.encrypted ? '' : (latest.content || ''),
+    last_message: (latest.plaintext || latest.body || latest.text || (latest.encrypted ? '' : latest.content)) || '',
     last_message_time: latest.created_at || chat.last_message_time || null,
     last_message_sender_id: latest.sender_id ? String(latest.sender_id) : null,
     last_message_type: latest.type || 'text',
@@ -121,6 +120,7 @@ export function applyLastMessageSummary(chat, latest) {
 function mapMessage(row) {
   return {
     id: String(row.id), sender_id: row.sender_id ? String(row.sender_id) : 'other', content: row.content,
+    plaintext: typeof row.plaintext === 'string' ? row.plaintext : null,
     type: row.type || 'text', file_url: row.file_url || null, file_name: row.file_name || null,
     file_size: row.file_size ?? null,
     duration: row.duration || null, encrypted: Boolean(row.encrypted), created_at: row.created_at,
@@ -388,10 +388,6 @@ export async function restoreChat(chatId, userId) {
 
 export async function sendChatMessage(chatId, message, options = {}) {
   const type = message.type || 'text'
-  if (requiresE2EEEncryption(type) && (message.encrypted !== true || !isEncryptedTextEnvelope(message.content))) {
-    throw new Error('Text and sticker messages must be end-to-end encrypted. The message was not sent.')
-  }
-
   if (isAppwriteAuthEnabled()) {
     if (typeof message.content !== 'string' || !message.content.trim() || message.content.length > 65535) throw new Error('Message must contain between 1 and 65,535 characters.')
     if (message.file_url?.startsWith('blob:')) throw new Error('Attachment storage is not connected. This file has not been sent.')
@@ -503,7 +499,9 @@ function applyMessagesToChats(chats, chatId, messages) {
 
   for (const message of messages) {
     const nextMessage = {
-      id: message.id || `${Date.now()}`, sender_id: message.sender_id || 'me', content: message.content || '',
+      id: message.id || `${Date.now()}`, sender_id: message.sender_id || 'me',
+      content: message.plaintext || message.body || message.text || message.content || '',
+      plaintext: typeof message.plaintext === 'string' ? message.plaintext : null,
       type: message.type || 'text', encrypted: Boolean(message.encrypted), file_url: message.file_url || null,
       file_name: message.file_name || null, duration: message.duration || null,
       created_at: message.created_at || new Date().toISOString(),
@@ -516,9 +514,9 @@ function applyMessagesToChats(chats, chatId, messages) {
       const nextTime = Date.parse(nextMessage.created_at)
       const currentTime = lastMessageTime ? Date.parse(lastMessageTime) : NaN
       if (!Number.isFinite(currentTime) || !Number.isFinite(nextTime) || nextTime >= currentTime) {
-        // An encrypted body is never persisted as a preview; the readable text is
-        // supplied at render time from the decrypted thread (see chatPreview.js).
-        lastMessage = nextMessage.encrypted ? '' : nextMessage.content
+        // Direct plaintext is always persisted as the preview. Legacy encrypted
+        // rows are left for thread-level recovery rather than showing ciphertext.
+        lastMessage = nextMessage.encrypted && !nextMessage.plaintext ? '' : nextMessage.content
         lastMessageTime = nextMessage.created_at
         lastMessageSenderId = nextMessage.sender_id
         lastMessageType = nextMessage.type

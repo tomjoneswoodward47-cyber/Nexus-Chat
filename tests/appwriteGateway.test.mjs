@@ -20,7 +20,7 @@ function makeClient(handler) {
   }
 }
 
-test('message insert binds its sender to the verified linked Supabase identity', async () => {
+test('message insert binds readable text to the verified linked Supabase identity', async () => {
   const client = makeClient((sql, values) => {
     assert.match(sql, /insert into public\.messages/)
     return { rows: [{ id: values[0], sender_id: values[2], content: values[3] }] }
@@ -29,14 +29,14 @@ test('message insert binds its sender to the verified linked Supabase identity',
     action: 'messages.send',
     chatId: '123e4567-e89b-42d3-a456-426614174001',
     senderId: '123e4567-e89b-42d3-a456-426614174099',
-    content: encryptedContent,
+    content: 'Meet me at noon',
     type: 'text',
-    encrypted: true,
+    encrypted: false,
   })
 
   assert.equal(result.message.sender_id, userId)
   assert.equal(client.calls[0].values[2], userId)
-  assert.equal(client.calls[0].values[3], encryptedContent)
+  assert.equal(client.calls[0].values[3], 'Meet me at noon')
 })
 
 test('the Appwrite gateway persists and returns the attachment file size', async () => {
@@ -75,34 +75,19 @@ test('the Appwrite gateway rejects a negative attachment size before database ac
   assert.equal(client.calls.length, 0)
 })
 
-test('the Appwrite gateway rejects plaintext text before database access', async () => {
-  const client = makeClient(() => assert.fail('Plaintext must be rejected before database access'))
-  await assert.rejects(
-    executeUserDataOperation(client, { supabaseUserId: userId }, {
-      action: 'messages.send',
-      chatId: '123e4567-e89b-42d3-a456-426614174001',
-      content: 'plaintext must not be persisted',
-      type: 'text',
-      encrypted: false,
-    }),
-    { status: 400, message: 'Text and sticker messages must be end-to-end encrypted.' },
-  )
-  assert.equal(client.calls.length, 0)
-})
-
-test('the Appwrite gateway rejects a forged encryption flag without an envelope', async () => {
-  const client = makeClient(() => assert.fail('Invalid encrypted content must be rejected before database access'))
-  await assert.rejects(
-    executeUserDataOperation(client, { supabaseUserId: userId }, {
-      action: 'messages.send',
-      chatId: '123e4567-e89b-42d3-a456-426614174001',
-      content: 'plaintext with an encrypted flag',
-      type: 'text',
-      encrypted: true,
-    }),
-    { status: 400, message: 'Text and sticker messages must be end-to-end encrypted.' },
-  )
-  assert.equal(client.calls.length, 0)
+test('the Appwrite gateway accepts readable plaintext text', async () => {
+  const client = makeClient((sql, values) => {
+    assert.match(sql, /insert into public\.messages/)
+    return { rows: [{ id: values[0], content: values[3], encrypted: false }] }
+  })
+  const result = await executeUserDataOperation(client, { supabaseUserId: userId }, {
+    action: 'messages.send',
+    chatId: '123e4567-e89b-42d3-a456-426614174001',
+    content: 'plaintext is persisted',
+    type: 'text',
+    encrypted: false,
+  })
+  assert.equal(result.message.content, 'plaintext is persisted')
 })
 
 test('message polling advances its authenticated composite cursor without skipping ties', async () => {

@@ -18,6 +18,15 @@ export function decodeContent(content) {
   return { text: content }
 }
 
+export function normalizeMessageText(message) {
+  if (!message || typeof message !== 'object') return ''
+  for (const field of ['body', 'plaintext', 'text', 'content']) {
+    const value = message[field]
+    if (typeof value === 'string' && value.trim()) return value
+  }
+  return ''
+}
+
 export function reactionContent(messageId, emoji, active) {
   if (!messageId || !REACTIONS.includes(emoji)) throw new Error('Choose a valid message reaction.')
   return JSON.stringify({ messageId, emoji, active: Boolean(active) })

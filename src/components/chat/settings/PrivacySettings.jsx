@@ -67,11 +67,10 @@ export default function PrivacySettings() {
       <div className="flex items-start gap-3 p-4 bg-green-500/10 rounded-xl border border-green-500/20">
         <ShieldCheckIcon className="w-6 h-6 text-green-500 mt-0.5 flex-shrink-0" />
         <div>
-          <h3 className="font-semibold text-foreground">End-to-End Encryption</h3>
+          <h3 className="font-semibold text-foreground">Message Delivery</h3>
           <p className="text-sm text-muted-foreground mt-1">
-            End-to-end encryption is required for every text and sticker message. Messages
-            are blocked until your key and the recipient&apos;s key are available.
-            Attachments and voice notes are not end-to-end encrypted.
+            Text and sticker messages are delivered directly in readable text. HTTPS/TLS
+            protects messages in transit, and account access controls protect stored chats.
           </p>
         </div>
       </div>

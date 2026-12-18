@@ -145,7 +145,7 @@ export default function ProfileEdit() {
           </button>
         </div>
         <p className="text-[10px] text-muted-foreground">
-          Provide this secure Nexus number to contacts so they can add and message you end-to-end encrypted.
+          Provide this Nexus number to contacts so they can find and message you.
         </p>
       </div>
 

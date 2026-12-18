@@ -12,7 +12,7 @@ import { formatChatTimestamp } from './relativeTime.js'
 export const SNIPPET_MAX = 160
 export const EMPTY_SNIPPET = 'No messages yet'
 // Fallback for an encrypted message we could not read on this device.
-export const ENCRYPTED_SNIPPET = 'Encrypted message'
+export const ENCRYPTED_SNIPPET = 'Message'
 
 // Media and attachment rows carry no readable body, so they get a label instead.
 const TYPE_LABELS = {
@@ -94,6 +94,10 @@ export function messageSnippet(message, chatId, viewerId) {
   // A call row carries JSON call metadata rather than text; render it as a
   // "Missed voice call" / "Outgoing video call" line from the viewer's side.
   if (message.type === 'call') return callHistorySnippet(message.content, viewerId)
+  const plaintext = typeof message.plaintext === 'string'
+    ? message.plaintext
+    : (typeof message.body === 'string' ? message.body : (typeof message.text === 'string' ? message.text : ''))
+  if (plaintext) return normalizeSnippet(decodeContent(plaintext).text) || TYPE_LABELS[message.type] || ''
   if (message.encrypted) {
     const key = previewIdentity(message)
     const cached = chatId == null ? null : decryptedPreviews.get(String(chatId))

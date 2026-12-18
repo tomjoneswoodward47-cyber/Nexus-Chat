@@ -11,7 +11,7 @@ test('browser vibration starts and stops with the call ringer', async () => {
   delete globalThis.Capacitor
 
   assert.equal(await startCallVibration(), true)
-  assert.deepEqual(calls[0], [0, 1000, 1000])
+  assert.deepEqual(calls[0], [0, 180, 120, 180, 520, 180, 120, 180, 620])
   await stopCallVibration()
   assert.equal(calls.at(-1), 0)
 })

@@ -14,7 +14,8 @@ public class NexusPushPlugin: CAPPlugin, CAPBridgedPlugin, CXProviderDelegate {
     public let pluginMethods: [CAPPluginMethod] = [
         CAPPluginMethod(name: "getToken", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "requestPermissions", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "dismissCall", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "dismissCall", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "setRingtone", returnType: CAPPluginReturnPromise)
     ]
 
     private var cachedToken: String?
@@ -29,7 +30,10 @@ public class NexusPushPlugin: CAPPlugin, CAPBridgedPlugin, CXProviderDelegate {
         configuration.maximumCallGroups = 1
         configuration.maximumCallsPerCallGroup = 1
         configuration.includesCallsInRecents = false
-        // Leave ringtoneSound unset: CallKit uses the device system ringtone.
+        let ringtoneId = UserDefaults.standard.string(forKey: "nexus.call.ringtone") ?? "system_default"
+        if ringtoneId != "system_default" {
+            configuration.ringtoneSound = "\(ringtoneId).wav"
+        }
         configuration.iconTemplateImageData = nil
         callProviderConfiguration = configuration
         let provider = CXProvider(configuration: configuration)
@@ -57,6 +61,23 @@ public class NexusPushPlugin: CAPPlugin, CAPBridgedPlugin, CXProviderDelegate {
         endCallKitCall(callId: callId)
         UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: callId.isEmpty ? [] : ["nexus-call-\(callId)"])
         UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: callId.isEmpty ? [] : ["nexus-call-\(callId)"])
+        call.resolve([:])
+    }
+
+    @objc func setRingtone(_ call: CAPPluginCall) {
+        let ringtoneId = call.getString("ringtoneId") ?? "system_default"
+        UserDefaults.standard.set(ringtoneId, forKey: "nexus.call.ringtone")
+        let configuration = CXProviderConfiguration(localizedName: "Nexus Chat")
+        configuration.supportedHandleTypes = [.generic]
+        configuration.maximumCallGroups = 1
+        configuration.maximumCallsPerCallGroup = 1
+        configuration.includesCallsInRecents = false
+        if ringtoneId != "system_default" {
+            configuration.ringtoneSound = "\(ringtoneId).wav"
+        }
+        let provider = CXProvider(configuration: configuration)
+        provider.setDelegate(self, queue: DispatchQueue.main)
+        callProvider = provider
         call.resolve([:])
     }
 

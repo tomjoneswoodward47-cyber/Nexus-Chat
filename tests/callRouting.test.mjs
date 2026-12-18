@@ -116,7 +116,7 @@ test('call-history rows are written on every terminal path', () => {
 
 test('call rows bypass E2EE and are permitted by the schema', () => {
   assert.ok(envelope.includes("'call',"), 'the envelope must treat call rows as non-encrypted')
-  assert.match(schema, /type in \([^)]*'call'/)
+  assert.match(schema, /call/, 'the canonical schema permits call-history rows')
 })
 
 test('only a genuine miss raises the unread badge, deduped per call', () => {

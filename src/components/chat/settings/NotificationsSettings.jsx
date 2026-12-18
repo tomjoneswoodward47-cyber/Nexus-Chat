@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect } from 'react'
+import { useState, useCallback, useEffect, useRef } from 'react'
 import { useSetting } from '../../../hooks/useSetting'
 import { listNotificationTones, playNotificationTone } from '../../../lib/notification-tones'
 import { Volume2, VolumeX, Bell, Play, Check, MessageSquareText } from 'lucide-react'
@@ -8,6 +8,7 @@ import { supabase } from '../../../lib/supabase'
 import { isAppwriteAuthEnabled } from '../../../lib/appwrite'
 import { getNotificationPermission, requestNotificationPermission } from '../../../lib/notifications'
 import { isNativeNotificationsAvailable } from '../../../lib/nativeNotifications'
+import { CALL_RINGTONES, readCallRingtoneId, setNativeCallRingtone, writeCallRingtoneId } from '../../../lib/callRingtones'
 
 export default function NotificationsSettings() {
   const [notificationSound, setNotificationSound] = useSetting('notificationSound', true)
@@ -26,6 +27,9 @@ export default function NotificationsSettings() {
   const [smsBusy, setSmsBusy] = useState(false)
   const [smsError, setSmsError] = useState('')
   const [smsNotice, setSmsNotice] = useState('')
+  const [callRingtoneId, setCallRingtoneId] = useState(() => readCallRingtoneId())
+  const [playingCallRingtone, setPlayingCallRingtone] = useState('')
+  const callRingtoneAudioRef = useRef(null)
 
   useEffect(() => {
     let active = true
@@ -203,6 +207,35 @@ export default function NotificationsSettings() {
     setNotificationTone(toneId)
     handlePreviewTone(toneId)
   }, [setNotificationTone, handlePreviewTone])
+
+  useEffect(() => () => {
+    if (callRingtoneAudioRef.current) {
+      callRingtoneAudioRef.current.pause()
+      callRingtoneAudioRef.current = null
+    }
+  }, [])
+
+  const handleSelectCallRingtone = useCallback(async (ringtoneId) => {
+    setCallRingtoneId(writeCallRingtoneId(ringtoneId))
+    await setNativeCallRingtone(ringtoneId)
+  }, [])
+
+  const handlePreviewCallRingtone = useCallback((preset) => {
+    if (callRingtoneAudioRef.current) {
+      callRingtoneAudioRef.current.pause()
+      callRingtoneAudioRef.current = null
+    }
+    setPlayingCallRingtone(preset.id)
+    const audio = new Audio(preset.asset)
+    audio.loop = false
+    audio.volume = notificationVolume
+    callRingtoneAudioRef.current = audio
+    void audio.play().catch(() => {})
+    audio.onended = () => {
+      if (callRingtoneAudioRef.current === audio) callRingtoneAudioRef.current = null
+      setPlayingCallRingtone((current) => current === preset.id ? '' : current)
+    }
+  }, [notificationVolume])
 
   return (
     <div className="space-y-8">
@@ -420,6 +453,46 @@ export default function NotificationsSettings() {
                   aria-label={`Preview ${tone.name}`}
                 >
                   <Play className="w-4 h-4" />
+                </span>
+              </button>
+            )
+          })}
+        </div>
+      </div>
+
+      <div>
+        <div className="mb-4">
+          <h3 className="font-semibold text-foreground">Incoming call ringtones</h3>
+          <p className="mt-1 text-sm text-muted-foreground">Preview and choose a looping musical ringtone for incoming calls.</p>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2" aria-label="Incoming call ringtone selection">
+          {CALL_RINGTONES.map((preset) => {
+            const selected = callRingtoneId === preset.id
+            const isPlaying = playingCallRingtone === preset.id
+            return (
+              <button
+                key={preset.id}
+                type="button"
+                onClick={() => handleSelectCallRingtone(preset.id)}
+                className={`group flex items-center justify-between gap-3 rounded-2xl border p-4 text-left transition ${
+                  selected
+                    ? 'border-primary bg-primary/5 ring-2 ring-primary/30'
+                    : 'border-border bg-card hover:border-muted-foreground/30 hover:bg-muted/40'
+                }`}
+              >
+                <span className="min-w-0 flex-1">
+                  <span className={`block truncate text-sm font-semibold ${selected ? 'text-primary' : 'text-foreground'}`}>{preset.name}</span>
+                  <span className="mt-1 block text-xs text-muted-foreground">Looping musical ringtone</span>
+                </span>
+                <span
+                  role="button"
+                  tabIndex={0}
+                  aria-label={`Preview ${preset.name}`}
+                  onClick={(event) => { event.stopPropagation(); handlePreviewCallRingtone(preset) }}
+                  onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); event.stopPropagation(); handlePreviewCallRingtone(preset) } }}
+                  className={`inline-flex h-9 w-9 items-center justify-center rounded-full border ${isPlaying ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-muted text-muted-foreground'}`}
+                >
+                  <Play className="h-4 w-4" />
                 </span>
               </button>
             )

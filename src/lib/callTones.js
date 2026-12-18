@@ -1,5 +1,6 @@
 import { readFromStorageQuick } from './settings-store.js'
 import { startCallVibration, stopCallVibration } from './callHaptics.js'
+import { CALL_RINGTONES, readCallRingtoneId } from './callRingtones.js'
 
 let sharedContext = null
 
@@ -44,6 +45,7 @@ export function createCallToneController({ volume = 0.22 } = {}) {
   let ringbackActive = false
   let ringerActive = false
   let stopNodes = new Set()
+  let ringerAudio = null
 
   const stopRingback = () => {
     ringbackActive = false
@@ -59,6 +61,10 @@ export function createCallToneController({ volume = 0.22 } = {}) {
     ringerTimer = null
     stopNodes.forEach((stop) => stop())
     stopNodes.clear()
+    if (ringerAudio) {
+      try { ringerAudio.pause(); ringerAudio.currentTime = 0 } catch { /* already stopped */ }
+      ringerAudio = null
+    }
     stopCallVibration()
   }
 
@@ -113,7 +119,17 @@ export function createCallToneController({ volume = 0.22 } = {}) {
       }
       startCallVibration()
       if (readFromStorageQuick('notificationSound', true) === false) return true
-      return startPattern('ringer')
+      const ringtoneId = readCallRingtoneId()
+      const preset = CALL_RINGTONES.find((item) => item.id === ringtoneId) || CALL_RINGTONES[1]
+      try {
+        ringerAudio = new Audio(preset.asset)
+        ringerAudio.loop = true
+        ringerAudio.volume = Math.max(0, Math.min(1, volume))
+        void ringerAudio.play().catch(() => {})
+        return true
+      } catch {
+        return false
+      }
     },
     stopRinger,
     stopAll,

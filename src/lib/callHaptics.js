@@ -15,14 +15,14 @@ export async function startCallVibration() {
   const plugin = nativePushPlugin()
   if (plugin && typeof plugin.startVibration === 'function') {
     try {
-      await plugin.startVibration({ pattern: [0, 1000, 1000] })
+      await plugin.startVibration({ pattern: [0, 180, 120, 180, 520, 180, 120, 180, 620] })
       return true
     } catch {
       // Fall through to the browser vibration API.
     }
   }
   if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
-    try { return navigator.vibrate([0, 1000, 1000]) } catch { return false }
+    try { return navigator.vibrate([0, 180, 120, 180, 520, 180, 120, 180, 620]) } catch { return false }
   }
   return false
 }

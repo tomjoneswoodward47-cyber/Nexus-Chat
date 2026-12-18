@@ -81,8 +81,8 @@ function RingPulses({ active }) {
   if (!active) return null
   return (
     <span aria-hidden="true" className="pointer-events-none absolute inset-0">
-      <span className="call-ring absolute inset-0 rounded-full border-2 border-white/40" />
-      <span className="call-ring call-ring-delay absolute inset-0 rounded-full border-2 border-white/25" />
+      <span className="absolute inset-0 rounded-full border border-white/15" />
+      <span className="absolute inset-1 rounded-full border border-white/10" />
     </span>
   )
 }
@@ -134,7 +134,7 @@ function ControlButton({ onClick, label, className, disabled = false, pressed, c
       title={label}
       aria-label={label}
       aria-pressed={pressed}
-      className={`rounded-full p-4 text-white transition duration-150 ease-out active:scale-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 disabled:cursor-wait disabled:opacity-60 disabled:active:scale-100 ${className}`}
+      className={`rounded-full p-4 text-white transition duration-150 ease-out active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 disabled:cursor-wait disabled:opacity-60 disabled:active:scale-100 ${className}`}
     >
       {children}
     </button>
@@ -212,6 +212,10 @@ export default function VoiceCallOverlay() {
   // must offer the same audio controls as an active call: the local microphone
   // and transport already exist while the callee's phone is ringing.
   const isOutgoingRinging = call.direction === 'outgoing' && call.state === 'ringing'
+  const canShowLoudspeaker =
+    (call.direction === 'outgoing' && call.state === 'ringing') ||
+    call.state === 'connecting' ||
+    call.state === 'connected'
   const showMute = inCall || isOutgoingRinging
   const showDots = call.state === 'connecting' || Boolean(call.reconnecting)
   const pulsingStatus = isRinging || call.state === 'connecting' || Boolean(call.reconnecting)
@@ -221,7 +225,7 @@ export default function VoiceCallOverlay() {
   // user accepts, so the camera is never opened before consent.
   const showVideo = call.kind === CALL_KINDS.VIDEO && (inCall || isOutgoingRinging)
   const showRemoteVideo = showVideo && call.remoteVideo
-  // The camera on/off toggle is offered for a video call at every stage from
+  // The camera on/off control is offered for a video call at every stage from
   // the outgoing ring onward, and for an active voice call so it can be upgraded
   // to video without dropping the audio session.
   const showCameraToggle = inCall || (isOutgoingRinging && call.kind === CALL_KINDS.VIDEO)
@@ -258,18 +262,18 @@ export default function VoiceCallOverlay() {
   const controls = call.state !== 'ended' && (
     <div className="flex flex-wrap items-center justify-center gap-2.5 sm:gap-6">
       {isIncomingRinging && (
-        <ControlButton onClick={acceptCall} label="Accept call" className="bg-green-600 p-5 hover:bg-green-700">
+        <ControlButton onClick={acceptCall} label="Accept call" className="bg-emerald-600 p-5 shadow-lg shadow-emerald-950/30 hover:bg-emerald-500">
           <Phone className="h-7 w-7" />
         </ControlButton>
       )}
 
-      {speakerphoneSupported && (
+      {speakerphoneSupported && canShowLoudspeaker && (
         <ControlButton
           onClick={switchAudioRouteFromUi}
           disabled={speakerphoneBusy || call.audioRoutePending}
           pressed={call.speakerphone === true}
           label={call.speakerphone ? 'Switch to earpiece' : 'Switch to loudspeaker'}
-          className={`flex flex-col items-center gap-1 ${call.speakerphone ? 'bg-primary ring-2 ring-primary/50 hover:bg-primary/90' : 'bg-gray-700 hover:bg-gray-600'}`}
+          className={`flex flex-col items-center gap-1 border border-white/10 ${call.speakerphone ? 'bg-slate-700 ring-1 ring-slate-400/40' : 'bg-slate-800 hover:bg-slate-700'}`}
         >
           {call.speakerphone ? <Volume2 className="h-5 w-5" /> : <Volume1 className="h-5 w-5" />}
           {/* Switch affordance: the knob slides to show which output is engaged. */}
@@ -288,7 +292,7 @@ export default function VoiceCallOverlay() {
           onClick={toggleMute}
           label={call.muted ? 'Unmute' : 'Mute'}
           pressed={call.muted === true}
-          className={`flex flex-col items-center gap-1 ${call.muted ? 'bg-red-600 ring-2 ring-red-400/50 hover:bg-red-700' : 'bg-gray-700 hover:bg-gray-600'}`}
+          className={`flex flex-col items-center gap-1 border border-white/10 ${call.muted ? 'bg-red-600/90 ring-1 ring-red-400/40' : 'bg-slate-800 hover:bg-slate-700'}`}
         >
           {call.muted ? <MicOff className="h-5 w-5" /> : <Mic className="h-5 w-5" />}
           <span className="text-[10px] leading-none">{call.muted ? 'Muted' : 'Mute'}</span>
@@ -296,7 +300,7 @@ export default function VoiceCallOverlay() {
       )}
 
       {showVideo && call.localVideo && (
-        <ControlButton onClick={switchCamera} label="Switch camera" className="bg-gray-700 hover:bg-gray-600">
+        <ControlButton onClick={switchCamera} label="Switch camera" className="border border-white/10 bg-slate-800 hover:bg-slate-700">
           <FlipHorizontal className="h-6 w-6" />
         </ControlButton>
       )}
@@ -305,7 +309,7 @@ export default function VoiceCallOverlay() {
         <ControlButton
           onClick={toggleCamera}
           label={cameraLabel(call)}
-          className="bg-gray-700 hover:bg-gray-600"
+          className="border border-white/10 bg-slate-800 hover:bg-slate-700"
         >
           {call.localVideo ? <Video className="h-6 w-6" /> : <VideoOff className="h-6 w-6" />}
         </ControlButton>
@@ -326,7 +330,7 @@ export default function VoiceCallOverlay() {
       <ControlButton
         onClick={isIncomingRinging ? declineCall : endCall}
         label={isIncomingRinging ? 'Decline call' : 'End call'}
-        className="bg-red-600 p-5 hover:bg-red-700"
+        className="bg-red-600 p-5 shadow-lg shadow-red-950/30 hover:bg-red-500"
       >
         <PhoneOff className="h-7 w-7" />
       </ControlButton>
@@ -419,7 +423,7 @@ export default function VoiceCallOverlay() {
 
   if (showVideo) {
     return (
-      <div data-call-phase={phase} className="call-overlay fixed inset-0 z-[60] bg-gray-950">
+      <div data-call-phase={phase} className="call-overlay fixed inset-0 z-[60] bg-slate-950">
         <div className="absolute inset-0">
           {/* The native engine renders video into a platform surface on top of
               the WebView, so the placeholder stays behind it either way. */}
@@ -436,9 +440,9 @@ export default function VoiceCallOverlay() {
           )}
         </div>
 
-        <div className="call-bar-top absolute inset-x-0 top-0 flex flex-col items-center gap-2 bg-gradient-to-b from-black/70 to-transparent px-6 pt-6 pb-10">
-          <h2 className="text-lg font-semibold text-white">{call.peerName}</h2>
-          <p className={`inline-flex items-center gap-1.5 text-sm ${call.state === 'connected' && !call.reconnecting ? 'font-mono text-green-400' : 'text-gray-300'} ${call.reconnecting ? 'animate-pulse' : ''}`}>
+        <div className="call-bar-top absolute inset-x-0 top-0 flex flex-col items-center gap-2 border-b border-white/5 bg-slate-950/70 px-6 pt-5 pb-5 backdrop-blur-md">
+          <h2 className="text-base font-semibold tracking-tight text-white">{call.peerName}</h2>
+          <p className={`inline-flex items-center gap-1.5 text-sm tabular-nums ${call.state === 'connected' && !call.reconnecting ? 'text-emerald-300' : 'text-slate-300'} ${call.reconnecting ? 'animate-pulse' : ''}`}>
             {statusLabel(call)}
             {showDots && <ConnectingDots />}
           </p>
@@ -450,7 +454,7 @@ export default function VoiceCallOverlay() {
 
         {/* Local self-view tile. Animated in slightly after the remote surface,
             so the two tiles feel like separate participants joining the call. */}
-        <div className="call-tile call-tile-delay absolute right-4 top-4 h-40 w-28 overflow-hidden rounded-xl border border-white/20 bg-gray-800 shadow-lg sm:h-44 sm:w-32">
+        <div className="call-tile call-tile-delay absolute right-4 top-24 h-40 w-28 overflow-hidden rounded-2xl border border-white/15 bg-slate-900 shadow-2xl sm:h-44 sm:w-32">
           {call.localVideo ? (
             <VideoSurface stream={localStream} mirrored className="h-full w-full object-cover" />
           ) : (
@@ -458,7 +462,7 @@ export default function VoiceCallOverlay() {
           )}
         </div>
 
-        <div className="call-bar call-safe-bottom absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 to-transparent px-6 pt-10">
+        <div className="call-bar call-safe-bottom absolute inset-x-0 bottom-0 border-t border-white/5 bg-slate-950/85 px-6 pt-5 backdrop-blur-md">
           {controls}
         </div>
 
@@ -468,10 +472,10 @@ export default function VoiceCallOverlay() {
   }
 
   return (
-    <div data-call-phase={phase} className="call-overlay fixed inset-0 z-[60] flex flex-col items-center justify-center bg-gray-900/95 px-6">
+    <div data-call-phase={phase} className="call-overlay fixed inset-0 z-[60] flex flex-col items-center justify-center bg-slate-950 px-6">
       {/* Slow-drifting ambient glow so the voice screen does not feel flat. */}
       <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
-        <span className="call-aurora absolute left-1/2 top-1/3 h-72 w-72 rounded-full bg-primary/20 blur-3xl" />
+        <span className="absolute left-1/2 top-1/3 h-72 w-72 -translate-x-1/2 -translate-y-1/2 rounded-full border border-slate-700/40" />
       </div>
 
       <div className="call-rise relative w-full max-w-sm text-center">

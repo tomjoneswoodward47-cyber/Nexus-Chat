@@ -4,6 +4,7 @@ import android.app.Notification;
 import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.ServiceInfo;
 import android.os.Build;
 import android.os.IBinder;
@@ -145,29 +146,60 @@ public class IncomingCallService extends Service {
             int ringerMode = audio.getRingerMode();
             if (ringerMode == AudioManager.RINGER_MODE_SILENT || dndActive) return;
             if (ringerMode == AudioManager.RINGER_MODE_NORMAL) {
-                ringer = RingtoneManager.getRingtone(this, RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE));
-                if (ringer != null) {
-                    ringer.setAudioAttributes(new AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                        .build());
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                        ringer.setLooping(true);
+                String ringtoneId = getRingtoneId();
+                if (!"system_default".equals(ringtoneId)) {
+                    int resourceId = getResources().getIdentifier("nexus_" + ringtoneId, "raw", getPackageName());
+                    if (resourceId == 0) {
+                        resourceId = getResources().getIdentifier(ringtoneId, "raw", getPackageName());
                     }
-                    ringer.play();
-                    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
-                        startFallbackRinger();
+                    if (resourceId != 0) {
+                        fallbackRinger = MediaPlayer.create(this, resourceId);
+                        if (fallbackRinger != null) {
+                            fallbackRinger.setAudioAttributes(new AudioAttributes.Builder()
+                                .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
+                                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                                .build());
+                            fallbackRinger.setLooping(true);
+                            fallbackRinger.start();
+                        }
+                    } else {
+                        ringer = RingtoneManager.getRingtone(this, RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE));
+                        if (ringer != null) {
+                            ringer.setAudioAttributes(new AudioAttributes.Builder()
+                                .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
+                                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                                .build());
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) ringer.setLooping(true);
+                            ringer.play();
+                        }
+                    }
+                } else {
+                    ringer = RingtoneManager.getRingtone(this, RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE));
+                    if (ringer != null) {
+                        ringer.setAudioAttributes(new AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                            .build());
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) ringer.setLooping(true);
+                        ringer.play();
                     }
                 }
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 vibrator = (Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
                 if (vibrator != null) {
-                    vibrator.vibrate(VibrationEffect.createWaveform(new long[] { 0, 1000, 1000 }, 0));
+                    vibrator.vibrate(VibrationEffect.createWaveform(
+                        new long[] { 0, 180, 120, 180, 520, 180, 120, 180, 620 },
+                        new int[] { 0, 180, 80, 180, 0, 180, 80, 180, 0 },
+                        0
+                    ));
                 }
             } else {
                 vibrator = (Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
-                if (vibrator != null) vibrator.vibrate(new long[] { 0, 1000, 1000 }, 0);
+                if (vibrator != null) vibrator.vibrate(
+                    new long[] { 0, 180, 120, 180, 520, 180, 120, 180, 620 },
+                    0
+                );
             }
         } catch (Exception error) {
             stopRingerAndVibration();
@@ -218,6 +250,16 @@ public class IncomingCallService extends Service {
                 } catch (Exception ignored) { }
             }
             return fallback;
+        }
+    }
+
+    private String getRingtoneId() {
+        try {
+            SharedPreferences preferences = getSharedPreferences("nexus.call", MODE_PRIVATE);
+            String id = preferences.getString("ringtone", "elegant");
+            return id == null || id.trim().isEmpty() ? "elegant" : id.trim();
+        } catch (Exception error) {
+            return "elegant";
         }
     }
 

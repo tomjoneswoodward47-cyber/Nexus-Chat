@@ -80,7 +80,7 @@ public class NexusPushPlugin extends Plugin {
         }
         Vibrator device = getVibrator();
         if (device != null) {
-            long[] pattern = new long[] { 0, 1000, 1000 };
+            long[] pattern = new long[] { 0, 180, 120, 180, 520, 180, 120, 180, 620 };
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 device.vibrate(VibrationEffect.createWaveform(pattern, 0));
             } else {
@@ -158,6 +158,19 @@ public class NexusPushPlugin extends Plugin {
         IncomingCallService.end(getContext());
         pendingCall = null;
         call.resolve();
+    }
+
+    @PluginMethod
+    public void setRingtone(PluginCall call) {
+        String ringtoneId = call.getString("ringtoneId");
+        if (ringtoneId == null || ringtoneId.trim().isEmpty()) {
+            ringtoneId = "elegant";
+        }
+        getContext().getSharedPreferences("nexus.call", Context.MODE_PRIVATE)
+            .edit()
+            .putString("ringtone", ringtoneId.trim())
+            .apply();
+        call.resolve(new JSObject());
     }
 
     @PermissionCallback

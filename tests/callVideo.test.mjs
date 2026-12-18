@@ -545,9 +545,9 @@ test('the call UI renders both video surfaces and the camera control', () => {
   assert.ok(chatView.includes('Start video call'))
 })
 
-test('speakerphone routing is available before acceptance and registered on both native platforms', () => {
+test('speakerphone routing is available for the caller before acceptance and after pickup', () => {
   const overlay = sourceOf('../src/components/chat/VoiceCallOverlay.jsx')
-  const speakerControl = overlay.indexOf('{speakerphoneSupported && (')
+  const speakerControl = overlay.indexOf('{speakerphoneSupported && canShowLoudspeaker && (')
   const connectedControls = overlay.indexOf('{showCameraToggle && (')
   assert.ok(speakerControl >= 0 && speakerControl < connectedControls)
   assert.ok(overlay.includes('Switch to loudspeaker'))
@@ -584,7 +584,7 @@ test('the speaker control renders on the connecting screen for voice and video c
   assert.ok(overlay.includes("const controls = call.state !== 'ended' && ("))
   // The toggle is shown regardless of the call kind, so both voice and video
   // connecting screens have it.
-  assert.ok(overlay.includes('{speakerphoneSupported && ('))
+  assert.ok(overlay.includes('{speakerphoneSupported && canShowLoudspeaker && ('))
   assert.ok(!/speakerphoneSupported &&\s*call\.kind === CALL_KINDS\.VIDEO/.test(overlay))
   // Visual feedback differs between the two routes.
   assert.ok(overlay.includes('<Volume2 className="h-5 w-5" />'))
@@ -599,7 +599,7 @@ test('the outgoing pre-connection screen exposes the audio route and mute contro
   assert.ok(overlay.includes('const showMute = inCall || isOutgoingRinging'))
   assert.ok(overlay.includes('{showMute && ('))
   // The speaker/earpiece toggle comes first, then mute, on the same control bar.
-  const speakerControl = overlay.indexOf('{speakerphoneSupported && (')
+  const speakerControl = overlay.indexOf('{speakerphoneSupported && canShowLoudspeaker && (')
   const muteControl = overlay.indexOf('{showMute && (')
   assert.ok(speakerControl >= 0 && muteControl > speakerControl)
   // Both controls reflect their toggled state visually and to assistive tech.

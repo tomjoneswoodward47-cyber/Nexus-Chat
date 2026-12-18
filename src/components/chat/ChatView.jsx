@@ -17,7 +17,7 @@ import VerificationBadge from './VerificationBadge'
 import ContactInfoDialog from './ContactInfoDialog'
 import ReportDialog from '../ReportDialog'
 import { peerIdOf, chatDisplayName, isPreviewableMessage, cacheChatPreviewText } from '../../lib/chatPreview'
-import { resolveMessages, decodeContent, encodeReply } from '../../lib/chatProtocol'
+import { resolveMessages, decodeContent, encodeReply, normalizeMessageText } from '../../lib/chatProtocol'
 import { blockUser, unblockUser, getBlockedUserIds, isModerationAvailable } from '../../lib/moderation'
 import { isPinnedToBottom, readChatScrollPosition, writeChatScrollPosition } from '../../lib/chatScroll'
 import { supabase, isSupabaseConfigured } from '../../lib/supabase'
@@ -588,10 +588,10 @@ export default function ChatView({ chat, onBack, autoStartCall = false }) {
     return resolveMessages(messages)
       .map(message => ({
         ...message,
-        plaintext: decryptedMessages[message.id] || message.plaintext || message.body || message.text || null,
+        plaintext: decryptedMessages[message.id] || normalizeMessageText(message) || null,
         content: message.encrypted
-          ? (decryptedMessages[message.id] || message.plaintext || message.body || message.text || 'Message')
-          : message.plaintext || message.body || message.text || message.content,
+          ? (decryptedMessages[message.id] || normalizeMessageText(message) || '')
+          : normalizeMessageText(message) || '',
       }))
       .filter(message => !query || decodeContent(message.content).text.toLowerCase().includes(query))
   }, [messages, decryptedMessages, search])

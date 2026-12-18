@@ -88,7 +88,7 @@ test('preview copy matches the message type across every notification surface', 
   assert.deepEqual(buildMessageNotification({ type: 'text', content: 'Hello there' }), {
     title: 'New message', preview: 'Hello there', type: 'message',
   })
-  assert.equal(buildMessageNotification({ type: 'text', encrypted: true, content: 'ciphertext' }).preview, 'Message')
+  assert.equal(buildMessageNotification({ type: 'text', encrypted: true, content: 'ciphertext' }).preview, 'New message')
   // An encrypted payload never leaks its content, even for attachments.
   assert.equal(buildMessageNotification({ type: 'image', encrypted: true, file_name: 'a.png' }).preview, 'Attachment: a.png')
   assert.equal(buildMessageNotification({ type: 'voice' }).preview, 'Voice message')
@@ -274,7 +274,7 @@ test('an encrypted message notification upgrades to its decrypted text in place'
 
     // First paint: the silent lock label, keyed to the message so it can be replaced.
     assert.equal(browser.events.length, 1)
-    assert.equal(browser.events[0].detail.preview, 'Message')
+    assert.equal(browser.events[0].detail.preview, 'New message')
     assert.equal(browser.events[0].detail.id, 'msg-m-1')
     assert.notEqual(browser.events[0].detail.update, true)
     assert.equal(detail.id, 'msg-m-1')
@@ -293,7 +293,7 @@ test('an encrypted message notification upgrades to its decrypted text in place'
   }
 })
 
-test('an unreadable encrypted message keeps only the silent placeholder', async () => {
+test('an unreadable encrypted message keeps a neutral notification fallback', async () => {
   const browser = stubBrowser()
   try {
     showIncomingMessageNotification(
@@ -302,7 +302,7 @@ test('an unreadable encrypted message keeps only the silent placeholder', async 
     )
     await flush()
     assert.equal(browser.events.length, 1)
-    assert.equal(browser.events[0].detail.preview, 'Message')
+    assert.equal(browser.events[0].detail.preview, 'New message')
     assert.notEqual(browser.events[0].detail.update, true)
   } finally {
     browser.restore()

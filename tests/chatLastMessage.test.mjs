@@ -79,7 +79,7 @@ test('a new inbound message refreshes the contact-list preview immediately', asy
   assert.equal(events.filter((event) => event.type === 'nexus-chat:updated').length, 1)
 })
 
-test('an encrypted message never leaks ciphertext into the contact-list preview', async () => {
+test('an unreadable encrypted message never leaks ciphertext into the contact-list preview', async () => {
   const chats = seed([seedChat('chat-0', 'peer-0')])
 
   await appendMessage(chats[0].id, {
@@ -93,7 +93,7 @@ test('an encrypted message never leaks ciphertext into the contact-list preview'
 
   const [updated] = JSON.parse(store.get(CHAT_KEY))
   const preview = chatListPreview(updated, ME, NOW)
-  assert.equal(preview.snippet, 'Message')
+  assert.equal(preview.snippet, '')
   assert.equal(preview.sentByViewer, true)
   // The ciphertext is flagged, never stored as the preview.
   assert.equal(updated.last_message, '')
@@ -109,7 +109,7 @@ test('a decrypted last message replaces the placeholder in the preview', async (
 
   const [updated] = JSON.parse(store.get(CHAT_KEY))
   const resident = updated.messages.find((message) => message.id === 'enc-incoming')
-  assert.equal(chatListPreview(updated, ME, NOW).snippet, 'Message')
+  assert.equal(chatListPreview(updated, ME, NOW).snippet, '')
 
   cacheChatPreviewText(updated.id, resident, 'See you soon')
   const decrypted = chatListPreview(updated, ME, NOW)

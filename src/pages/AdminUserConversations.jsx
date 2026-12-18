@@ -37,7 +37,7 @@ function isEncryptedEnvelope(text) {
 function previewText(text) {
   const value = String(text || '').trim()
   if (!value) return 'No messages yet'
-  if (isEncryptedEnvelope(value)) return 'Message'
+  if (isEncryptedEnvelope(value)) return ''
   return value
 }
 
@@ -46,7 +46,7 @@ function describeMessage(message) {
     return TYPE_LABELS[message.message_type] || `(${message.message_type})`
   }
   const value = String(message.content || '').trim()
-  if (isEncryptedEnvelope(value)) return 'Message'
+  if (isEncryptedEnvelope(value)) return ''
   return value || '—'
 }
 

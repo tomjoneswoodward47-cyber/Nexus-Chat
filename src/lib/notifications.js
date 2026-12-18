@@ -1,6 +1,7 @@
 import { playNotificationTone } from './notification-tones.js'
 import { readFromStorageQuick } from './settings-store.js'
 import { callHistorySnippet } from './callHistory.js'
+import { normalizeMessageText } from './chatProtocol.js'
 import {
   getNativeNotificationPermission,
   ensureNativeNotificationPermission,
@@ -32,10 +33,12 @@ export function resolveNotificationPreferences() {
 export function buildMessageNotification(row, senderName) {
   const type = row?.type || 'text'
   let preview
-  if (typeof row?.plaintext === 'string' && row.plaintext.trim()) preview = row.plaintext
-  else if (typeof row?.body === 'string' && row.body.trim()) preview = row.body
-  else if (typeof row?.text === 'string' && row.text.trim()) preview = row.text
-  else if (row?.encrypted) preview = type === 'text' ? 'Message' : (row?.file_name ? `Attachment: ${row.file_name}` : 'New message')
+  if (type === 'call') preview = callHistorySnippet(row?.content, row?.sender_id)
+  const readable = normalizeMessageText(row)
+  if (preview) {
+    // Call metadata is handled above and must not become raw JSON text.
+  } else if (readable) preview = readable
+  else if (row?.encrypted) preview = type === 'text' ? 'New message' : (row?.file_name ? `Attachment: ${row.file_name}` : 'New message')
   else if (type === 'text') preview = row?.content || 'New message'
   else if (type === 'call') preview = callHistorySnippet(row?.content)
   else if (type === 'voice') preview = 'Voice message'

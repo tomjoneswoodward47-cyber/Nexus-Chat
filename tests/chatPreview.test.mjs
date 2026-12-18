@@ -13,6 +13,7 @@ import {
 } from '../src/lib/chatPreview.js'
 import { encodeReply } from '../src/lib/chatProtocol.js'
 import { encodeCallHistory } from '../src/lib/callHistory.js'
+import { normalizeMessageText } from '../src/lib/chatProtocol.js'
 
 const ME = 'user-1'
 const PEER = 'user-2'
@@ -90,6 +91,18 @@ test('multi-line content collapses to a single readable line', () => {
   assert.equal(chatListPreview(chat(storedLast('line one\nline two')), ME, NOW).snippet, 'line one line two')
 })
 
+test('legacy message fields resolve to readable text before encrypted metadata', () => {
+  assert.equal(normalizeMessageText({ body: 'Historical body' }), 'Historical body')
+  assert.equal(normalizeMessageText({ content: 'Historical content' }), 'Historical content')
+  assert.equal(normalizeMessageText({ text: 'Historical text' }), 'Historical text')
+  assert.equal(normalizeMessageText({ message: 'Historical message' }), 'Historical message')
+  assert.equal(normalizeMessageText({ plaintext: 'Historical plaintext' }), 'Historical plaintext')
+  assert.equal(normalizeMessageText({ decryptedContent: 'Recovered text' }), 'Recovered text')
+  assert.equal(normalizeMessageText({ data: { text: 'Data text' } }), 'Data text')
+  assert.equal(normalizeMessageText({ payload: { body: 'Payload body' } }), 'Payload body')
+  assert.equal(normalizeMessageText({ encrypted: true, content: 'ciphertext-noise' }), '')
+})
+
 test('a contact with no history keeps the empty state instead of a stale preview', () => {
   const preview = chatListPreview(chat(), ME, NOW)
 
@@ -105,12 +118,12 @@ test('an attachment with no caption is described rather than shown as blank', ()
   assert.equal(preview.hasHistory, true)
 })
 
-test('an encrypted message never leaks ciphertext into the preview', () => {
+test('an unreadable encrypted message stays blank instead of showing a placeholder', () => {
   const preview = chatListPreview(chat(storedLast('', { encrypted: true })), ME, NOW)
 
-  assert.equal(preview.snippet, 'Message')
+  assert.equal(preview.snippet, '')
   assert.equal(preview.hasHistory, true)
-  assert.equal(messageSnippet({ content: 'BASE64CIPHERTEXTNOISE', encrypted: true }), 'Message')
+  assert.equal(messageSnippet({ content: 'BASE64CIPHERTEXTNOISE', encrypted: true }), '')
 })
 
 test('an encrypted message previews its decrypted text once this device has read it', () => {
@@ -124,7 +137,7 @@ test('an encrypted message previews its decrypted text once this device has read
     last_message_sender_id: PEER, last_message_type: 'text', last_message_encrypted: true,
   })
 
-  assert.equal(chatListPreview(target, ME, NOW).snippet, 'Message')
+  assert.equal(chatListPreview(target, ME, NOW).snippet, '')
   assert.equal(cacheChatPreviewText('chat-1', message, 'Meet me at noon'), true)
   assert.equal(chatListPreview(target, ME, NOW).snippet, 'Meet me at noon')
   // Re-caching the same body is a no-op so it never announces a phantom update.

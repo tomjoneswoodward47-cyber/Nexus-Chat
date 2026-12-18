@@ -3,7 +3,7 @@
 // relative age. Kept free of React/Supabase imports so the browser bundle and
 // the Node test runner can both load it directly (see lib/relativeTime.js).
 
-import { decodeContent } from './chatProtocol.js'
+import { decodeContent, normalizeMessageText } from './chatProtocol.js'
 import { callHistorySnippet } from './callHistory.js'
 import { formatChatTimestamp } from './relativeTime.js'
 
@@ -12,7 +12,7 @@ import { formatChatTimestamp } from './relativeTime.js'
 export const SNIPPET_MAX = 160
 export const EMPTY_SNIPPET = 'No messages yet'
 // Fallback for an encrypted message we could not read on this device.
-export const ENCRYPTED_SNIPPET = 'Message'
+export const ENCRYPTED_SNIPPET = ''
 
 // Media and attachment rows carry no readable body, so they get a label instead.
 const TYPE_LABELS = {
@@ -94,9 +94,7 @@ export function messageSnippet(message, chatId, viewerId) {
   // A call row carries JSON call metadata rather than text; render it as a
   // "Missed voice call" / "Outgoing video call" line from the viewer's side.
   if (message.type === 'call') return callHistorySnippet(message.content, viewerId)
-  const plaintext = typeof message.plaintext === 'string'
-    ? message.plaintext
-    : (typeof message.body === 'string' ? message.body : (typeof message.text === 'string' ? message.text : ''))
+  const plaintext = normalizeMessageText(message)
   if (plaintext) return normalizeSnippet(decodeContent(plaintext).text) || TYPE_LABELS[message.type] || ''
   if (message.encrypted) {
     const key = previewIdentity(message)
@@ -143,12 +141,12 @@ export function chatListPreview(chat, viewerId, now = Date.now()) {
   const body = last ? messageSnippet(last, chat?.id, viewerId) : ''
   return {
     name: chatDisplayName(chat, viewerId),
-    snippet: body ? truncateSnippet(body) : EMPTY_SNIPPET,
-    hasHistory: Boolean(body),
+    snippet: body ? truncateSnippet(body) : (last ? '' : EMPTY_SNIPPET),
+    hasHistory: Boolean(last),
     // Only the viewer's own messages need a prefix; the row title already names
     // the contact for everything they sent. A call row already reads with its
     // direction ("Outgoing voice call", "No answer"), so it never gets "You: ".
-    sentByViewer: Boolean(body && last?.type !== 'call' && last?.sender_id && viewerId && String(last.sender_id) === String(viewerId)),
+    sentByViewer: Boolean(last?.type !== 'call' && last?.sender_id && viewerId && String(last.sender_id) === String(viewerId)),
     timeLabel: last?.created_at ? formatChatTimestamp(last.created_at, now) : '',
   }
 }

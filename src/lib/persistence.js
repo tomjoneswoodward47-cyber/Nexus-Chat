@@ -1,6 +1,6 @@
 import { findMemberByNexusId, supabase } from './supabase.js'
 import { appwriteData, isAppwriteAuthEnabled } from './appwrite.js'
-import { reactionContent, receiptContent } from './chatProtocol.js'
+import { normalizeMessageText, reactionContent, receiptContent } from './chatProtocol.js'
 import { CALL_MESSAGE_TYPE, decodeCallHistory, describeCallHistory, encodeCallHistory } from './callHistory.js'
 import { recordSyncTiming, withSync } from './syncStatus.js'
 import { buildMessageNotification, showIncomingMessageNotification } from './notifications.js'
@@ -109,7 +109,7 @@ export function applyLastMessageSummary(chat, latest) {
     // Ciphertext is never stored as a preview: an encrypted message is flagged
     // (last_message_encrypted) and the readable body is filled in at render time
     // once the open thread has decrypted it.
-    last_message: (latest.plaintext || latest.body || latest.text || (latest.encrypted ? '' : latest.content)) || '',
+    last_message: normalizeMessageText(latest) || '',
     last_message_time: latest.created_at || chat.last_message_time || null,
     last_message_sender_id: latest.sender_id ? String(latest.sender_id) : null,
     last_message_type: latest.type || 'text',
@@ -118,9 +118,10 @@ export function applyLastMessageSummary(chat, latest) {
 }
 
 function mapMessage(row) {
+  const plaintext = normalizeMessageText(row)
   return {
     id: String(row.id), sender_id: row.sender_id ? String(row.sender_id) : 'other', content: row.content,
-    plaintext: typeof row.plaintext === 'string' ? row.plaintext : null,
+    ...(plaintext ? { plaintext, content: plaintext } : {}),
     type: row.type || 'text', file_url: row.file_url || null, file_name: row.file_name || null,
     file_size: row.file_size ?? null,
     duration: row.duration || null, encrypted: Boolean(row.encrypted), created_at: row.created_at,
@@ -498,10 +499,11 @@ function applyMessagesToChats(chats, chatId, messages) {
   let lastMessageEncrypted = chat.last_message_encrypted
 
   for (const message of messages) {
+    const plaintext = normalizeMessageText(message)
     const nextMessage = {
       id: message.id || `${Date.now()}`, sender_id: message.sender_id || 'me',
-      content: message.plaintext || message.body || message.text || message.content || '',
-      plaintext: typeof message.plaintext === 'string' ? message.plaintext : null,
+      content: plaintext || (message.encrypted ? '' : message.content || ''),
+      plaintext: plaintext || null,
       type: message.type || 'text', encrypted: Boolean(message.encrypted), file_url: message.file_url || null,
       file_name: message.file_name || null, duration: message.duration || null,
       created_at: message.created_at || new Date().toISOString(),
@@ -516,7 +518,7 @@ function applyMessagesToChats(chats, chatId, messages) {
       if (!Number.isFinite(currentTime) || !Number.isFinite(nextTime) || nextTime >= currentTime) {
         // Direct plaintext is always persisted as the preview. Legacy encrypted
         // rows are left for thread-level recovery rather than showing ciphertext.
-        lastMessage = nextMessage.encrypted && !nextMessage.plaintext ? '' : nextMessage.content
+        lastMessage = nextMessage.content || ''
         lastMessageTime = nextMessage.created_at
         lastMessageSenderId = nextMessage.sender_id
         lastMessageType = nextMessage.type

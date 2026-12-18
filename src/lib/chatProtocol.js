@@ -20,9 +20,20 @@ export function decodeContent(content) {
 
 export function normalizeMessageText(message) {
   if (!message || typeof message !== 'object') return ''
-  for (const field of ['body', 'plaintext', 'text', 'content']) {
+  for (const field of ['body', 'content', 'text', 'message', 'plaintext', 'decryptedContent']) {
+    if (message.encrypted === true && ['content', 'message'].includes(field)) continue
     const value = message[field]
-    if (typeof value === 'string' && value.trim()) return value
+    if (typeof value === 'string' && value.trim()) return decodeContent(value).text
+  }
+  if (typeof message.data?.text === 'string' && message.data.text.trim()) return message.data.text
+  if (typeof message.payload?.body === 'string' && message.payload.body.trim()) return message.payload.body
+  if (typeof message.payload?.text === 'string' && message.payload.text.trim()) return message.payload.text
+  for (const field of ['body', 'content', 'text', 'message', 'plaintext', 'decryptedContent']) {
+    const value = message[field]
+    if (typeof value === 'object' && value !== null) {
+      const nested = normalizeMessageText(value)
+      if (nested) return nested
+    }
   }
   return ''
 }
@@ -78,8 +89,10 @@ export function resolveMessages(messages) {
     .filter(message => message.type !== 'reaction' && message.type !== 'receipt')
     .map(message => {
       const entry = receipts.get(String(message.id))
+      const normalizedText = normalizeMessageText(message)
       return {
         ...message,
+        ...(normalizedText ? { plaintext: normalizedText, content: normalizedText } : {}),
         reactions: [...reactions.values()].filter(event => event.messageId === message.id && event.active),
         delivered: Boolean(entry && (entry.delivered.size || entry.read.size)),
         read: Boolean(entry && entry.read.size),

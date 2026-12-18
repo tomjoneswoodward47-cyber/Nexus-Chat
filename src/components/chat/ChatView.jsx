@@ -24,6 +24,9 @@ import { supabase, isSupabaseConfigured } from '../../lib/supabase'
 import { isAppwriteAuthEnabled } from '../../lib/appwrite'
 import { startPresenceSync } from '../../lib/presenceStatus'
 import { useLastSeenStatus } from '../../hooks/useLastSeenStatus'
+import { useTypingBroadcast } from '../../hooks/useTypingBroadcast'
+import { chatSounds } from '../../lib/chatSounds'
+import TypingIndicator from './TypingIndicator'
 
 // Bounded self-heal for a failed decrypt: a message usually fails because the
 // contact's key was not reachable yet (or was rotated mid-session), so retry a
@@ -84,6 +87,8 @@ export default function ChatView({ chat, onBack, autoStartCall = false }) {
   const [chatWallpaper] = useSetting('chatWallpaper', 'nature')
   const wallpaper = getWallpaperById(chatWallpaper)
   const [readReceiptsEnabled] = useSetting('readReceipts', true)
+  const [notificationSound] = useSetting('notificationSound', true)
+  const [notificationVolume] = useSetting('notificationVolume', 0.5)
   // Highest receipt status already sent for each received message id, so a
   // refetch never re-acknowledges the same message (which would loop).
   const receiptStateRef = useRef(new Map())
@@ -96,6 +101,16 @@ export default function ChatView({ chat, onBack, autoStartCall = false }) {
   const didAutoStartCall = useRef(false)
   const peerId = peerIdOf(chat, user?.id)
   const peerName = chatDisplayName(chat, user?.id)
+  const { typingUsers, notifyTyping, stopTyping } = useTypingBroadcast({
+    conversationId: chat?.id,
+    currentUserId: user?.id,
+    displayName: user?.fullName || user?.firstName || user?.email || 'User',
+  })
+
+  useEffect(() => {
+    chatSounds.setMuted(notificationSound === false)
+    chatSounds.setVolume(Number(notificationVolume) || 0)
+  }, [notificationSound, notificationVolume])
 
   useEffect(() => {
     if (!user?.id || !isSupabaseConfigured() || isAppwriteAuthEnabled() || !supabase) return undefined
@@ -561,6 +576,8 @@ export default function ChatView({ chat, onBack, autoStartCall = false }) {
 
     try {
       await sendChatMessage(chat.id, newMessage)
+      stopTyping()
+      chatSounds.playSentPopSound()
       setReply(null)
       setMessages((prev) => prev.some((message) => message.id === newMessage.id) ? prev : [...prev, newMessage])
     } catch (error) {
@@ -568,7 +585,7 @@ export default function ChatView({ chat, onBack, autoStartCall = false }) {
       return false
     }
     return true
-  }, [chat.id, user?.id, reply])
+  }, [chat.id, user?.id, reply, stopTyping])
 
   const handleReact = useCallback(async (message, emoji) => {
     if (reacting) return
@@ -734,6 +751,7 @@ export default function ChatView({ chat, onBack, autoStartCall = false }) {
                 />
               ))
             )}
+            {typingUsers.length > 0 && <TypingIndicator users={typingUsers} />}
             {/* Trailing spacer so the newest message never sits flush against the composer. */}
             <div aria-hidden="true" />
           </div>
@@ -742,7 +760,14 @@ export default function ChatView({ chat, onBack, autoStartCall = false }) {
 
       {sendError && <p role="alert" className="border-t border-destructive/30 bg-destructive/10 chat-page-x py-2 text-sm text-destructive break-words">{sendError}</p>}
       <div ref={composerRef} data-chat-composer className="relative z-20 flex-shrink-0 touch-none overscroll-none">
-        <MessageInput onSendMessage={handleSendMessage} reply={reply} onCancelReply={() => setReply(null)} chatId={chat.id} focusSignal={focusSignal} />
+        <MessageInput
+          onSendMessage={handleSendMessage}
+          onTypingChange={(typing) => { if (typing) notifyTyping(); else stopTyping() }}
+          reply={reply}
+          onCancelReply={() => setReply(null)}
+          chatId={chat.id}
+          focusSignal={focusSignal}
+        />
       </div>
 
       {profileOpen && peerId && (

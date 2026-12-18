@@ -8,6 +8,7 @@ import { uploadChatFile, ATTACHMENT_ACCEPT } from '../../lib/storageManager'
 import { extractWaveformPeaks } from '../../lib/audioWaveform'
 import { useAuth } from '../../lib/authContextState'
 import { clearChatDraft, readChatDraft, writeChatDraft } from '../../lib/chatDrafts'
+import { chatSounds } from '../../lib/chatSounds'
 
 // The emoji set is a sizeable payload only needed once the picker is opened, so
 // it is fetched on demand instead of loading with every conversation.
@@ -27,7 +28,7 @@ const CHAT_INPUT_HINTS = {
   autoCapitalize: 'sentences',
 }
 
-export default function MessageInput({ onSendMessage, reply, onCancelReply, chatId, focusSignal = 0 }) {
+export default function MessageInput({ onSendMessage, onTypingChange, reply, onCancelReply, chatId, focusSignal = 0 }) {
   const { user } = useAuth()
   const [inputText, setInputText] = useState(() => readChatDraft(chatId, user?.id))
   const [activePanel, setActivePanel] = useState(null) // 'stickers' | 'emoji' | null
@@ -72,7 +73,9 @@ export default function MessageInput({ onSendMessage, reply, onCancelReply, chat
     const next = String(resolved || '').slice(0, 16000)
     setInputText(next)
     writeChatDraft(chatId, user?.id, next)
-  }, [chatId, user?.id, inputText])
+    chatSounds.unlockAudio()
+    onTypingChange?.(Boolean(next.trim()))
+  }, [chatId, user?.id, inputText, onTypingChange])
 
   // Auto-grows the composer up to a cap derived from the *visible* viewport: on
   // mobile the keyboard shrinks visualViewport but not window.innerHeight, so
@@ -111,6 +114,7 @@ export default function MessageInput({ onSendMessage, reply, onCancelReply, chat
     if (!inputText.trim() || isSending) return
     if (await send({ content: inputText.trim(), type: 'text' })) {
       setInputText('')
+      onTypingChange?.(false)
       clearChatDraft(chatId, user?.id)
     }
   }

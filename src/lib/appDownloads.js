@@ -51,6 +51,58 @@ export function isStandalone() {
   return Boolean(window.navigator && window.navigator.standalone)
 }
 
+// True when the app runs inside the native Android/iOS shell (the Capacitor
+// build) rather than a browser tab. Capacitor defines `window.Capacitor` even on
+// the web, so the platform check — not the global alone — decides.
+export function isNativeApp() {
+  if (typeof window === 'undefined') return false
+  const capacitor = window.Capacitor
+  return Boolean(capacitor && typeof capacitor.isNativePlatform === 'function' && capacitor.isNativePlatform())
+}
+
+// True when this device is already running an installed copy of the app: either
+// the native shell or an installed web app (PWA / Add to Home Screen).
+export function isAppInstalled() {
+  return isNativeApp() || isStandalone()
+}
+
+// The store or download link for a platform, or '' when no channel is published
+// yet. Used by the in-app "Download App" action so it never links to a store
+// page or package that does not exist.
+export function storeLinkFor(platform) {
+  if (platform === 'android') return PLAY_STORE_URL || ANDROID_APK_URL
+  if (platform === 'ios') return APP_STORE_URL
+  return ''
+}
+
+// Installation is verified per session user: once a user has the app, the
+// "Download App" prompt stays hidden for that account on this device. The flag
+// is the fallback for a browser session that happens to run outside the
+// installed app (for example the installed app opened a link in a browser).
+export function installVerificationKey(userId) {
+  return `nexus:app-install-verified:${String(userId || 'anonymous')}`
+}
+
+export function isInstallVerified(userId) {
+  if (isAppInstalled()) return true
+  if (typeof window === 'undefined' || !window.localStorage) return false
+  try {
+    return window.localStorage.getItem(installVerificationKey(userId)) === '1'
+  } catch {
+    return false
+  }
+}
+
+export function markInstallVerified(userId) {
+  if (typeof window === 'undefined' || !window.localStorage) return false
+  try {
+    window.localStorage.setItem(installVerificationKey(userId), '1')
+    return true
+  } catch {
+    return false
+  }
+}
+
 // Varies by platform, so the page can show accurate manual steps when the
 // browser install prompt is unavailable (iOS Safari never fires it).
 export function installGuidance(platform) {

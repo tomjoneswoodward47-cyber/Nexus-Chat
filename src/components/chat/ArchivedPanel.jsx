@@ -167,6 +167,11 @@ export default function ArchivedPanel() {
                       {preview.sentByViewer && <span aria-hidden="true">You: </span>}
                       {preview.snippet}
                     </p>
+                    {preview.initiatedDay && (
+                      <p className="mt-0.5 truncate text-[11px] text-muted-foreground/80">
+                        Started {preview.initiatedDay}
+                      </p>
+                    )}
                   </div>
                 </button>
                 <ChatButton

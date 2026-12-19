@@ -221,3 +221,18 @@ test('a malformed call body falls back to the generic call label', () => {
 
   assert.equal(preview.snippet, 'Call')
 })
+
+test('a conversation row names the day the conversation began', () => {
+  const day = (date) => chatListPreview(chat({ created_at: date.toISOString() }), ME, NOW).initiatedDay
+
+  assert.equal(day(new Date(2026, 9, 20, 8, 0, 0)), 'Today')
+  assert.equal(day(new Date(2026, 9, 19, 8, 0, 0)), 'Yesterday')
+  assert.equal(day(new Date(2026, 9, 17)), 'Saturday')
+  assert.equal(day(new Date(2026, 8, 5)), 'September')
+  assert.equal(day(new Date(2025, 8, 15)), '2025')
+})
+
+test('a conversation without a creation date shows no started label', () => {
+  assert.equal(chatListPreview(chat(), ME, NOW).initiatedDay, '')
+  assert.equal(chatListPreview(chat({ created_at: 'not-a-date' }), ME, NOW).initiatedDay, '')
+})

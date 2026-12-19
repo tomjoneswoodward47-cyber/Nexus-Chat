@@ -5,7 +5,7 @@
 
 import { decodeContent, normalizeMessageText } from './chatProtocol.js'
 import { callHistorySnippet } from './callHistory.js'
-import { formatChatTimestamp } from './relativeTime.js'
+import { formatChatTimestamp, formatConversationDay } from './relativeTime.js'
 
 // Long messages are clipped before they reach the DOM; the row also relies on
 // CSS `truncate`, which narrows further on small screens.
@@ -148,5 +148,8 @@ export function chatListPreview(chat, viewerId, now = Date.now()) {
     // direction ("Outgoing voice call", "No answer"), so it never gets "You: ".
     sentByViewer: Boolean(last?.type !== 'call' && last?.sender_id && viewerId && String(last.sender_id) === String(viewerId)),
     timeLabel: last?.created_at ? formatChatTimestamp(last.created_at, now) : '',
+    // The day the conversation itself began (the chat row's creation date),
+    // named in full — "Today", "Yesterday", "Tuesday", "March", "2024".
+    initiatedDay: chat?.created_at ? formatConversationDay(chat.created_at, now) : '',
   }
 }

@@ -4,6 +4,12 @@ import {
   detectPlatform,
   detectCurrentPlatform,
   isStandalone,
+  isNativeApp,
+  isAppInstalled,
+  isInstallVerified,
+  markInstallVerified,
+  installVerificationKey,
+  storeLinkFor,
   installGuidance,
   trackDownloadEvent,
   PLATFORM_LABELS,
@@ -106,6 +112,63 @@ test('installGuidance returns platform-specific steps', () => {
   assert.match(installGuidance('android'), /Install app|Add to Home screen/)
   assert.match(installGuidance('desktop'), /address bar/)
   assert.equal(PLATFORM_LABELS.ios, 'iPhone & iPad')
+})
+
+test('a running native shell counts as an installed copy', () => {
+  assert.equal(withGlobals({ window: undefined }, isNativeApp), false)
+  assert.equal(
+    withGlobals({ window: { Capacitor: { isNativePlatform: () => true } } }, isNativeApp),
+    true,
+  )
+  // Capacitor is present on the web too: the platform check, not the global, decides.
+  assert.equal(
+    withGlobals({ window: { Capacitor: { isNativePlatform: () => false } } }, isNativeApp),
+    false,
+  )
+  assert.equal(
+    withGlobals(
+      { window: { matchMedia: () => ({ matches: true }), navigator: {} } },
+      isAppInstalled,
+    ),
+    true,
+  )
+})
+
+test('install verification is remembered per session user', () => {
+  const store = new Map()
+  const window = {
+    localStorage: {
+      getItem: (key) => (store.has(key) ? store.get(key) : null),
+      setItem: (key, value) => store.set(key, String(value)),
+    },
+    matchMedia: () => ({ matches: false }),
+    navigator: {},
+  }
+  withGlobals({ window }, () => {
+    assert.equal(installVerificationKey('user-a'), 'nexus:app-install-verified:user-a')
+    assert.equal(isInstallVerified('user-a'), false)
+    assert.equal(markInstallVerified('user-a'), true)
+    assert.equal(isInstallVerified('user-a'), true)
+    // A different session user on the same device is unaffected.
+    assert.equal(isInstallVerified('user-b'), false)
+  })
+})
+
+test('an installed app verifies itself without a stored flag', () => {
+  const window = {
+    Capacitor: { isNativePlatform: () => true },
+    matchMedia: () => ({ matches: false }),
+    navigator: {},
+  }
+  assert.equal(withGlobals({ window }, () => isInstallVerified('anyone')), true)
+  // Writing when storage is unavailable must not throw.
+  assert.equal(withGlobals({ window: {} }, () => markInstallVerified('anyone')), false)
+})
+
+test('store links stay empty until a channel is published', () => {
+  assert.equal(storeLinkFor('android'), '')
+  assert.equal(storeLinkFor('ios'), '')
+  assert.equal(storeLinkFor('desktop'), '')
 })
 
 test('trackDownloadEvent returns a payload without touching the network', () => {

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { formatChatTimestamp, formatExactTime, formatTimeAgo } from '../src/lib/relativeTime.js'
+import { formatChatTimestamp, formatConversationDay, formatExactTime, formatTimeAgo } from '../src/lib/relativeTime.js'
 
 const MINUTE = 60000
 const HOUR = 3600000
@@ -91,4 +91,30 @@ test('chat timestamps fall back to Yesterday, a weekday, then a date', () => {
 test('chat timestamps render nothing for an unusable date', () => {
   assert.equal(formatChatTimestamp('not-a-date', CHAT_NOW), '')
   assert.equal(formatChatTimestamp(null, CHAT_NOW), '')
+})
+
+// 20 October 2026 is a Tuesday (see CHAT_NOW above).
+test('the conversation day names today and yesterday rather than a date', () => {
+  assert.equal(formatConversationDay(local(2026, 9, 20, 8), CHAT_NOW), 'Today')
+  assert.equal(formatConversationDay(local(2026, 9, 19, 23), CHAT_NOW), 'Yesterday')
+})
+
+test('the conversation day names the weekday across the past week', () => {
+  assert.equal(formatConversationDay(local(2026, 9, 17), CHAT_NOW), 'Saturday')
+  assert.equal(formatConversationDay(local(2026, 9, 14), CHAT_NOW), 'Wednesday')
+})
+
+test('the conversation day steps up to the month, then the year', () => {
+  // A full week back leaves the weekday window and reads as the month.
+  assert.equal(formatConversationDay(local(2026, 9, 13), CHAT_NOW), 'October')
+  assert.equal(formatConversationDay(local(2026, 8, 5), CHAT_NOW), 'September')
+  // A different year is named by its year alone.
+  assert.equal(formatConversationDay(local(2025, 8, 15), CHAT_NOW), '2025')
+  assert.equal(formatConversationDay(local(1999, 0, 1), CHAT_NOW), '1999')
+})
+
+test('the conversation day renders nothing for an unusable date', () => {
+  assert.equal(formatConversationDay('not-a-date', CHAT_NOW), '')
+  assert.equal(formatConversationDay(null, CHAT_NOW), '')
+  assert.equal(formatConversationDay('', CHAT_NOW), '')
 })

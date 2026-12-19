@@ -46,6 +46,11 @@ function ChatListItem({ chat, selected, now, previewTick, onClick }) {
             </span>
           )}
         </div>
+        {preview.initiatedDay && (
+          <p className="mt-0.5 text-[11px] text-muted-foreground/80 truncate">
+            Started {preview.initiatedDay}
+          </p>
+        )}
       </div>
     </ChatButton>
   )
@@ -55,6 +60,7 @@ export default memo(ChatListItem, (prev, next) => {
   return (
     prev.chat.id === next.chat.id &&
     prev.chat.title === next.chat.title &&
+    prev.chat.created_at === next.chat.created_at &&
     prev.chat.participant_names === next.chat.participant_names &&
     prev.chat.last_message === next.chat.last_message &&
     prev.chat.last_message_time === next.chat.last_message_time &&

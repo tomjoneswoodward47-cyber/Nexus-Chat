@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from 'react'
 import { useSetting } from '../hooks/useSetting'
 import SettingsShell from '../components/chat/settings/SettingsShell'
 import AppearanceSettings from '../components/chat/settings/AppearanceSettings'
@@ -10,7 +11,8 @@ import AccountSettings from '../components/chat/settings/AccountSettings'
 import Avatar from '../components/chat/Avatar'
 import VerificationBadge from '../components/chat/VerificationBadge'
 import { useAuth } from '../lib/authContextState'
-import { ChevronRight, ArrowLeft, Bell, Database, HardDrive, LogOut, Palette, ScrollText, ShieldCheck, Trash2, UserCircle } from 'lucide-react'
+import { detectCurrentPlatform, installGuidance, isInstallVerified, markInstallVerified, storeLinkFor, trackDownloadEvent } from '../lib/appDownloads'
+import { Apple, ArrowLeft, Bell, ChevronRight, Database, Download, HardDrive, LogOut, Palette, ScrollText, ShieldCheck, Smartphone, Trash2, UserCircle } from 'lucide-react'
 import { useNavigate, useLocation } from 'react-router-dom'
 
 function SettingsMenu() {
@@ -19,6 +21,62 @@ function SettingsMenu() {
   const [notificationSound] = useSetting('notificationSound', true)
   const [notificationTone] = useSetting('notificationTone', 'chime')
   const [chatWallpaper] = useSetting('chatWallpaper', 'nature')
+
+  // The "Download App" row is device-aware and disappears once this session
+  // user's installation is verified (native shell, installed web app, or a
+  // completed install recorded for the account).
+  const [platform, setPlatform] = useState('desktop')
+  const [installVerified, setInstallVerified] = useState(true)
+  const [downloadStatus, setDownloadStatus] = useState('')
+  const deferredPromptRef = useRef(null)
+
+  useEffect(() => {
+    setPlatform(detectCurrentPlatform())
+    const verified = isInstallVerified(user?.id)
+    if (verified) markInstallVerified(user?.id)
+    setInstallVerified(verified)
+
+    const onBeforeInstall = (event) => {
+      // Keep the browser's own prompt for the Download App button to drive.
+      event.preventDefault()
+      deferredPromptRef.current = event
+    }
+    const onInstalled = () => {
+      markInstallVerified(user?.id)
+      setInstallVerified(true)
+    }
+    window.addEventListener('beforeinstallprompt', onBeforeInstall)
+    window.addEventListener('appinstalled', onInstalled)
+    return () => {
+      window.removeEventListener('beforeinstallprompt', onBeforeInstall)
+      window.removeEventListener('appinstalled', onInstalled)
+    }
+  }, [user?.id])
+
+  const showDownloadApp = (platform === 'android' || platform === 'ios') && !installVerified
+
+  const handleDownloadApp = async () => {
+    trackDownloadEvent('download_click', { platform, source: 'settings' })
+    const link = storeLinkFor(platform)
+    if (link) {
+      window.open(link, '_blank', 'noopener,noreferrer')
+      return
+    }
+    // No store listing published yet: drive the browser install prompt when it
+    // is available, otherwise show the platform's manual add-to-home-screen steps.
+    const prompt = deferredPromptRef.current
+    if (prompt) {
+      prompt.prompt()
+      const choice = await prompt.userChoice
+      deferredPromptRef.current = null
+      if (choice?.outcome === 'accepted') {
+        markInstallVerified(user?.id)
+        setInstallVerified(true)
+      }
+      return
+    }
+    setDownloadStatus(installGuidance(platform))
+  }
 
   const sections = [
     {
@@ -89,6 +147,31 @@ function SettingsMenu() {
         </div>
         <ChevronRight className="w-5 h-5 text-muted-foreground flex-shrink-0" />
       </button>
+
+      {showDownloadApp && (
+        <div className="nx-card mb-6 rounded-2xl border border-primary/30 bg-primary/5 overflow-hidden">
+          <button
+            onClick={handleDownloadApp}
+            className="w-full group flex items-center gap-4 p-4 hover:bg-muted/60 transition-colors text-left"
+          >
+            <div className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
+              {platform === 'ios' ? <Apple className="w-5 h-5" /> : <Smartphone className="w-5 h-5" />}
+            </div>
+            <div className="flex-1 min-w-0">
+              <p className="font-medium text-foreground">Download App</p>
+              <p className="text-sm text-muted-foreground">
+                {platform === 'ios'
+                  ? 'Get the iPhone & iPad app, or add it to your Home Screen.'
+                  : 'Get the Android app, or install it from your browser.'}
+              </p>
+            </div>
+            <Download className="w-5 h-5 text-primary flex-shrink-0" />
+          </button>
+          {downloadStatus && (
+            <p role="status" className="px-4 pb-4 text-sm text-muted-foreground">{downloadStatus}</p>
+          )}
+        </div>
+      )}
 
       <div className="nx-card rounded-2xl border border-border bg-card overflow-hidden">
         {sections.map((section) => (

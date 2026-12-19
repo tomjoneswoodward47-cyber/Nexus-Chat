@@ -31,6 +31,7 @@ import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.util.concurrent.Executors;
+import org.json.JSONException;
 
 /**
  * Native bridge for incoming-call push.
@@ -105,7 +106,13 @@ public class NexusPushPlugin extends Plugin {
     /** Converts a JS pattern array into a millisecond pulse array, or the fallback. */
     private static long[] toLongArray(JSArray array, long[] fallback) {
         if (array == null) return fallback;
-        List<Object> values = array.toList();
+        List<Object> values;
+        try {
+            values = array.toList();
+        } catch (JSONException error) {
+            // A malformed pattern falls back to the default pulse.
+            return fallback;
+        }
         if (values == null || values.size() < 2) return fallback;
         long[] pattern = new long[values.size()];
         for (int i = 0; i < values.size(); i++) {
@@ -210,15 +217,19 @@ public class NexusPushPlugin extends Plugin {
             .putString("ringtone", ringtoneId.trim());
         JSArray pattern = call.getArray("vibratePattern");
         if (pattern != null) {
-            List<Object> values = pattern.toList();
-            if (values != null && values.size() >= 2) {
-                StringBuilder builder = new StringBuilder();
-                for (Object value : values) {
-                    long pulse = value instanceof Number ? ((Number) value).longValue() : 0L;
-                    if (builder.length() > 0) builder.append(',');
-                    builder.append(pulse);
+            try {
+                List<Object> values = pattern.toList();
+                if (values != null && values.size() >= 2) {
+                    StringBuilder builder = new StringBuilder();
+                    for (Object value : values) {
+                        long pulse = value instanceof Number ? ((Number) value).longValue() : 0L;
+                        if (builder.length() > 0) builder.append(',');
+                        builder.append(pulse);
+                    }
+                    editor.putString("ringtone_pattern", builder.toString());
                 }
-                editor.putString("ringtone_pattern", builder.toString());
+            } catch (JSONException error) {
+                // A malformed pattern simply leaves the stored pulse unchanged.
             }
         }
         editor.apply();

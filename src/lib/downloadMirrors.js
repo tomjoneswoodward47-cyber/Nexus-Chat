@@ -18,6 +18,12 @@ export const GITHUB_REPO = /^[\w.-]+\/[\w.-]+$/.test(trimmed(env.VITE_APP_REPO))
 
 export const GITHUB_RELEASES_URL = `https://github.com/${GITHUB_REPO}/releases/latest`
 
+// The official website. Defaults to the production domain (overridable for a
+// fork or a staging deployment via VITE_SITE_URL).
+export const OFFICIAL_SITE_URL = isHttpUrl(env.VITE_SITE_URL)
+  ? trimmed(env.VITE_SITE_URL)
+  : 'https://www.nexus-chat-world.com'
+
 // Short, plain instructions for installing a sideloaded APK. The "unknown
 // sources" permission changed name per Android version, so both names appear.
 export const SIDELOAD_STEPS = [
@@ -58,6 +64,12 @@ export function listDownloadChannels(options = {}) {
       label: 'GitHub Releases (direct APK)',
       description: 'Signed release APK published by the tag pipeline, with a SHA-256 checksum.',
       url: GITHUB_RELEASES_URL,
+    },
+    {
+      id: 'website',
+      label: 'Official website',
+      description: 'The official Nexus Chat site — downloads, release notes and support.',
+      url: OFFICIAL_SITE_URL,
     },
   ]
 
@@ -107,6 +119,14 @@ export function listDownloadChannels(options = {}) {
       label: 'SourceForge mirror',
       description: 'Mirrored release downloads.',
       url: trimmed(env.VITE_SOURCEFORGE_URL),
+    })
+  }
+  if (isHttpUrl(env.VITE_UPTODOWN_URL)) {
+    channels.push({
+      id: 'uptodown',
+      label: 'Uptodown',
+      description: 'Independent APK catalogue with version history.',
+      url: trimmed(env.VITE_UPTODOWN_URL),
     })
   }
 

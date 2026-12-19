@@ -2,9 +2,9 @@
 
 Nexus Chat is distributed to Android as a signed APK attached to a GitHub
 Release. That release is the canonical, zero-cost download channel: the in-app
-update checker polls it, the website download dropdown links to it, and
-F-Droid-style clients (F-Droid, IzzyOnDroid, Obtainium) can track the repo
-directly. No store account is required.
+update checker polls it, the website download dropdown links to it, and the
+free update client (Obtainium) can track the repo directly. No store account is
+required.
 
 ## What every release contains
 
@@ -96,6 +96,25 @@ automatically. The in-app **Download & mirrors** screen exposes an "Obtainium
 ```
 obtainium://add/https://github.com/tomjoneswoodward47-cyber/Nexus-Chat
 ```
+
+### Other download sources
+
+The download dropdown lists GitHub Releases first, then the official website
+(`https://www.nexus-chat-world.com`), and finally any community catalogue or
+mirror that an operator has configured. Each optional source appears only when
+its environment variable is set to a real URL, so an unconfigured mirror is
+hidden instead of shown as a dead link:
+
+| Source | Variable |
+| --- | --- |
+| Uptodown | `VITE_UPTODOWN_URL` |
+| Codeberg | `VITE_CODEBERG_URL` |
+| SourceForge | `VITE_SOURCEFORGE_URL` |
+
+F-Droid and IzzyOnDroid are not offered. Both catalogues require an
+all-free-software dependency set, and this app depends on Google Firebase Cloud
+Messaging (`com.google.firebase:firebase-messaging`) for incoming-call push, so
+it cannot pass their inclusion policy.
 
 ## Version numbering
 

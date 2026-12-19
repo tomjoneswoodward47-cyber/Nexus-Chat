@@ -94,6 +94,8 @@ function resolveAppReleaseEnv(mode) {
     izzyUrl: httpUrl(pick("VITE_IZZY_URL")),
     codebergUrl: httpUrl(pick("VITE_CODEBERG_URL")),
     sourceforgeUrl: httpUrl(pick("VITE_SOURCEFORGE_URL")),
+    uptodownUrl: httpUrl(pick("VITE_UPTODOWN_URL")),
+    siteUrl: httpUrl(pick("VITE_SITE_URL")),
   };
 }
 
@@ -127,6 +129,10 @@ export default defineConfig(({ mode }) => {
     "import.meta.env.VITE_IZZY_URL": JSON.stringify(appReleaseEnv.izzyUrl),
     "import.meta.env.VITE_CODEBERG_URL": JSON.stringify(appReleaseEnv.codebergUrl),
     "import.meta.env.VITE_SOURCEFORGE_URL": JSON.stringify(appReleaseEnv.sourceforgeUrl),
+    "import.meta.env.VITE_UPTODOWN_URL": JSON.stringify(appReleaseEnv.uptodownUrl),
+    // The official website URL, used by the download dropdown. Empty falls back
+    // to the built-in production domain in the browser code.
+    "import.meta.env.VITE_SITE_URL": JSON.stringify(appReleaseEnv.siteUrl),
   },
   plugins: [
     react(),

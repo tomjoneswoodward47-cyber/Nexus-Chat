@@ -41,6 +41,9 @@ interface ImportMetaEnv {
   readonly VITE_IZZY_URL: string;
   readonly VITE_CODEBERG_URL: string;
   readonly VITE_SOURCEFORGE_URL: string;
+  readonly VITE_UPTODOWN_URL: string;
+  /** Official website URL; defaults to `https://www.nexus-chat-world.com`. */
+  readonly VITE_SITE_URL: string;
   readonly [key: string]: string | undefined;
 }
 

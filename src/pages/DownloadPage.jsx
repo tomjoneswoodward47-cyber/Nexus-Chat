@@ -12,6 +12,7 @@ import {
 import { Apple } from 'lucide-react'
 import Header from '../components/Header'
 import DownloadBottomNav from '../components/DownloadBottomNav'
+import DownloadDropdown from '../components/DownloadDropdown'
 import AmbientBackground from '../components/AmbientBackground'
 import {
   ANDROID_APK_URL,
@@ -227,6 +228,14 @@ export default function DownloadPage() {
                 Open web app <ArrowRightIcon className="h-4 w-4" />
               </Link>
             </div>
+          </div>
+
+          {/* Renders nothing when the platform has no published channel. */}
+          <div className="mt-5 sm:max-w-xs">
+            <DownloadDropdown
+              platform={platform === 'ios' ? 'ios' : 'android'}
+              label="More download options"
+            />
           </div>
 
           {busy && (

@@ -23,6 +23,24 @@ interface ImportMetaEnv {
    * adapter inert, leaving Supabase Realtime as the active signalling path.
    */
   readonly VITE_SIGNALING_URL: string;
+  // Download + release-channel metadata. `vite.config.js` injects these too, so
+  // they exist on `import.meta.env` (empty string when unconfigured) and the
+  // download dropdown hides any channel that has no real URL.
+  /** Direct APK URL, e.g. `https://cdn.example.com/app-release.apk`. */
+  readonly VITE_ANDROID_APK_URL: string;
+  /** Google Play listing URL. */
+  readonly VITE_PLAY_STORE_URL: string;
+  /** Apple App Store listing URL. */
+  readonly VITE_APP_STORE_URL: string;
+  /** GitHub `owner/repo` whose Releases publish the signed APK. */
+  readonly VITE_APP_REPO: string;
+  /** Running app version, injected by the release workflow from the git tag. */
+  readonly VITE_APP_VERSION: string;
+  /** Optional mirrors; each is shown only when a real https URL is set. */
+  readonly VITE_FDROID_URL: string;
+  readonly VITE_IZZY_URL: string;
+  readonly VITE_CODEBERG_URL: string;
+  readonly VITE_SOURCEFORGE_URL: string;
   readonly [key: string]: string | undefined;
 }
 

@@ -8,6 +8,7 @@ import ProfileEdit from '../components/chat/settings/ProfileEdit'
 import DataStorageSettings from '../components/chat/settings/DataStorageSettings'
 import VerificationSettings from '../components/chat/settings/VerificationSettings'
 import AccountSettings from '../components/chat/settings/AccountSettings'
+import DownloadMirrorsSettings from '../components/chat/settings/DownloadMirrorsSettings'
 import Avatar from '../components/chat/Avatar'
 import VerificationBadge from '../components/chat/VerificationBadge'
 import { useAuth } from '../lib/authContextState'
@@ -116,6 +117,12 @@ function SettingsMenu() {
       label: 'Account',
       description: 'Download your data, manage blocked accounts, and delete your account',
       icon: <Trash2 className="w-5 h-5" />,
+    },
+    {
+      id: 'download',
+      label: 'Download & mirrors',
+      description: 'Get the app from GitHub Releases, F-Droid or a mirror',
+      icon: <Download className="w-5 h-5" />,
     },
   ]
 
@@ -337,6 +344,16 @@ export default function SettingsPage() {
       <div className="flex-1 overflow-y-auto bg-card">
         <SettingsSubPage title="Identity verification">
           <VerificationSettings />
+        </SettingsSubPage>
+      </div>
+    )
+  }
+
+  if (subPath === 'download') {
+    return (
+      <div className="flex-1 overflow-y-auto bg-card">
+        <SettingsSubPage title="Download & mirrors">
+          <DownloadMirrorsSettings />
         </SettingsSubPage>
       </div>
     )

@@ -9,6 +9,17 @@ if (releaseKeystorePropertiesFile.exists()) {
     releaseKeystoreProperties.load(new FileInputStream(releaseKeystorePropertiesFile))
 }
 
+// Versioning: the release workflow passes the pushed tag through these variables
+// so a build and its git tag never drift. Priority is environment ->
+// gradle property (-PversionCode / -PversionName) -> checked-in default, so a
+// plain local `./gradlew assembleRelease` still needs no extra setup.
+def appVersionCode = (System.getenv('ANDROID_VERSION_CODE')
+        ?: project.findProperty('versionCode')
+        ?: '1').toString().toInteger()
+def appVersionName = (System.getenv('ANDROID_VERSION_NAME')
+        ?: project.findProperty('versionName')
+        ?: '1.0').toString()
+
 android {
     namespace "com.nexus.chat.app"
     compileSdk rootProject.ext.compileSdkVersion
@@ -16,8 +27,8 @@ android {
         applicationId "com.nexus.chat.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "1.0"
+        versionCode appVersionCode
+        versionName appVersionName
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -41,6 +52,11 @@ android {
             if (releaseKeystorePropertiesFile.exists()) {
                 signingConfig signingConfigs.release
             }
+            // A shipped release build must never be debuggable. `debuggable true`
+            // exposes the JDWP attach surface and is rejected by Play as a
+            // "debuggable" build, so it is pinned off explicitly rather than
+            // relying on the release-type default.
+            debuggable false
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }

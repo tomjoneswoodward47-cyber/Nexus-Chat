@@ -66,11 +66,43 @@ function resolveSignalingClientEnv(mode) {
   return { url: /^wss?:\/\/\S+$/i.test(raw) ? raw : "" };
 }
 
+// Release-channel metadata for the Android update checker and the download
+// dropdown. `VITE_APP_REPO` is the "owner/repo" whose GitHub Releases are
+// polled; a malformed value falls back to the default so the checker never
+// targets a broken path. `VITE_APP_VERSION` is the git tag the release workflow
+// bakes into the bundle. The store/APK/mirror URLs are passed through only when
+// they are real https URLs, so an unconfigured channel is hidden instead of
+// shown as a dead link.
+const DEFAULT_APP_REPO = "tomjoneswoodward47-cyber/Nexus-Chat";
+
+function httpUrl(value) {
+  const raw = String(value || "").trim();
+  return /^https?:\/\/\S+$/i.test(raw) ? raw : "";
+}
+
+function resolveAppReleaseEnv(mode) {
+  const env = loadEnv(mode, process.cwd(), "");
+  const pick = (key) => env[key] || process.env[key] || "";
+  const repo = String(pick("VITE_APP_REPO")).trim();
+  return {
+    repo: /^[\w.-]+\/[\w.-]+$/.test(repo) ? repo : DEFAULT_APP_REPO,
+    version: String(pick("VITE_APP_VERSION")).trim(),
+    androidApkUrl: httpUrl(pick("VITE_ANDROID_APK_URL")),
+    playStoreUrl: httpUrl(pick("VITE_PLAY_STORE_URL")),
+    appStoreUrl: httpUrl(pick("VITE_APP_STORE_URL")),
+    fdroidUrl: httpUrl(pick("VITE_FDROID_URL")),
+    izzyUrl: httpUrl(pick("VITE_IZZY_URL")),
+    codebergUrl: httpUrl(pick("VITE_CODEBERG_URL")),
+    sourceforgeUrl: httpUrl(pick("VITE_SOURCEFORGE_URL")),
+  };
+}
+
 export default defineConfig(({ mode }) => {
   const supabaseClientEnv = resolveSupabaseClientEnv(mode);
   const appwriteClientEnv = resolveAppwriteClientEnv(mode);
   const realtimeClientEnv = resolveRealtimeClientEnv(mode);
   const signalingClientEnv = resolveSignalingClientEnv(mode);
+  const appReleaseEnv = resolveAppReleaseEnv(mode);
   return {
   define: {
     "import.meta.env.VITE_SUPABASE_URL": JSON.stringify(supabaseClientEnv.url),
@@ -84,6 +116,17 @@ export default defineConfig(({ mode }) => {
     "import.meta.env.VITE_AUTH_PROVIDER": JSON.stringify(appwriteClientEnv.authProvider),
     "import.meta.env.VITE_REALTIME_URL": JSON.stringify(realtimeClientEnv.url),
     "import.meta.env.VITE_SIGNALING_URL": JSON.stringify(signalingClientEnv.url),
+    // Release channel + download mirrors, used by the update checker and the
+    // download dropdown. An empty mirror value hides that channel entirely.
+    "import.meta.env.VITE_APP_REPO": JSON.stringify(appReleaseEnv.repo),
+    "import.meta.env.VITE_APP_VERSION": JSON.stringify(appReleaseEnv.version),
+    "import.meta.env.VITE_ANDROID_APK_URL": JSON.stringify(appReleaseEnv.androidApkUrl),
+    "import.meta.env.VITE_PLAY_STORE_URL": JSON.stringify(appReleaseEnv.playStoreUrl),
+    "import.meta.env.VITE_APP_STORE_URL": JSON.stringify(appReleaseEnv.appStoreUrl),
+    "import.meta.env.VITE_FDROID_URL": JSON.stringify(appReleaseEnv.fdroidUrl),
+    "import.meta.env.VITE_IZZY_URL": JSON.stringify(appReleaseEnv.izzyUrl),
+    "import.meta.env.VITE_CODEBERG_URL": JSON.stringify(appReleaseEnv.codebergUrl),
+    "import.meta.env.VITE_SOURCEFORGE_URL": JSON.stringify(appReleaseEnv.sourceforgeUrl),
   },
   plugins: [
     react(),

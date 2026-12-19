@@ -15,6 +15,7 @@ import ForgotPassword from "./pages/ForgotPassword.jsx";
 import ResetPassword from "./pages/ResetPassword.jsx";
 import PageNotFound from "./lib/PageNotFound.jsx";
 import ScrollToTop from "./components/ScrollToTop.jsx";
+import AppUpdatePrompt from "./components/AppUpdatePrompt.jsx";
 import { LoadingSplash } from "./components/LoadingExperience.jsx";
 
 // Signed-in surfaces are split out of the entry bundle. They are large (the
@@ -57,6 +58,8 @@ function App() {
           <CallProvider>
             <Router future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
               <ScrollToTop />
+              {/* Native-shell only: the update checker stays inert on the web. */}
+              <AppUpdatePrompt />
               <Routes>
                 <Route path="/" element={<AuthGuard><AuthLanding /></AuthGuard>} />
                 <Route path="/login" element={<AuthGuard><Login /></AuthGuard>} />

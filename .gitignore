@@ -98,7 +98,10 @@ android/*-bin.zip
 android/.gradle/
 android/app/build/
 android/capacitor-android/build/
-android/gradle/wrapper/
+# NOTE: android/gradle/wrapper/ is intentionally NOT ignored. The wrapper JAR
+# (~47 KB) is required for `./gradlew` to run on a fresh clone and in CI, so it
+# is committed alongside gradlew/gradlew.bat. Only the downloaded Gradle
+# distributions/zips above are excluded.
 # Project-local Android SDK used for local release builds
 android-sdk/
 

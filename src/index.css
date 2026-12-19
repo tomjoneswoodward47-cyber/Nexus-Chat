@@ -400,7 +400,11 @@
   /* Composer keeps the 8px vertical rhythm and adopts the shared chat gutter
      horizontally so it lines up with the header and message list. */
   .chat-composer {
-    position: relative;
+    /* Sticky to the shell's bottom edge: the composer is the last flex child of
+       the fixed-height chat shell, so it stays pinned above the keyboard, and
+       the sticky fallback keeps it anchored even if the shell is ever scrolled. */
+    position: sticky;
+    bottom: 0;
     z-index: 20;
     padding: var(--chat-gap) max(var(--chat-page-pad), env(safe-area-inset-right))
       var(--chat-gap) max(var(--chat-page-pad), env(safe-area-inset-left));

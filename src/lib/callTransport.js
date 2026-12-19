@@ -45,6 +45,7 @@ import {
   qualityEncodingParams,
   summarizeStats,
 } from './callMedia.js'
+import { buildVideoConstraintsForDevice } from '../platform/deviceProfile.ts'
 
 function emit(events, name, ...args) {
   const handler = events?.[name]
@@ -73,6 +74,7 @@ export function createWebRtcTransport(deps = {}) {
     iceServers = ICE_SERVERS,
     kind: requestedKind = CALL_KINDS.VOICE,
     tier: requestedTier = DEFAULT_QUALITY,
+    deviceProfile = null,
     events = {},
   } = deps
 
@@ -97,9 +99,14 @@ export function createWebRtcTransport(deps = {}) {
   // a relaxed request that keeps the preferred lens, then "any camera". A camera
   // that rejects the tier with OverconstrainedError walks down to a mode it can
   // actually run, so a strict resolution never blocks a call the device supports.
+  // When a device profile is supplied, the first rung is capped to the capture
+  // plan that device's hardware tier can actually sustain (a legacy iPhone gets
+  // 640x480 @ 24fps instead of a mode it would reject).
   function videoConstraintLadder(facingMode) {
     return [
-      buildVideoConstraints(tier, { facingMode }),
+      deviceProfile
+        ? buildVideoConstraintsForDevice(deviceProfile, { facingMode })
+        : buildVideoConstraints(tier, { facingMode }),
       buildRelaxedVideoConstraints({ facingMode }),
       true,
     ]

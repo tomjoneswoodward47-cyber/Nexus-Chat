@@ -21,6 +21,7 @@ import {
   pickEngine,
 } from './callEngine'
 import { createNativeTransport, createWebRtcTransport } from './callTransport'
+import { describeDeviceProfile, getDeviceProfile } from '../platform/deviceProfile.ts'
 import { isNativeCallAvailable, nativeCallBridge } from './nativeCallBridge'
 import {
   applyCallAudioRoute,
@@ -609,7 +610,7 @@ export function CallProvider({ children }) {
     }
     const transport = engine === CALL_ENGINES.NATIVE && nativeAvailable
       ? createNativeTransport({ bridge: nativeCallBridge(), kind, events })
-      : createWebRtcTransport({ kind, tier: DEFAULT_QUALITY, events })
+      : createWebRtcTransport({ kind, tier: DEFAULT_QUALITY, deviceProfile: getDeviceProfile(), events })
     transportRef.current = transport
     await transport.start()
     const activeCall = callRef.current
@@ -624,7 +625,7 @@ export function CallProvider({ children }) {
       }
     }
     patchCall({ engine: transport.engine })
-    traceMeta(callId, { engine: transport.engine })
+    traceMeta(callId, { engine: transport.engine, device: describeDeviceProfile(getDeviceProfile()) })
     return transport
   }, [applyAudioRoute, handleConnectionState, handleLocalEnded, handleRemoteStream, patchCall, sendCall])
 

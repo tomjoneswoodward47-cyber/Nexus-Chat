@@ -62,8 +62,9 @@ import {
   setSampleReaction,
   updateSampleComment,
 } from '../lib/sampleFeedInteractions'
-import { appendSamplePost, growSampleHistory, loadSampleHistory, writeSampleHistory } from '../lib/sampleFeedHistory'
+import { ensureDailyBatch, loadSampleHistory, writeSampleHistory } from '../lib/sampleFeedHistory'
 import { createSamplePost } from '../data/sampleFeeds'
+import { isFeedCacheUsable, mergeFeedPosts, readFeedCache, writeFeedCache } from '../lib/feedCache'
 
 const MEDIA_ACCEPT = 'image/jpeg,image/png,image/gif,image/webp,video/mp4,video/quicktime,video/x-msvideo,.jpg,.jpeg,.png,.gif,.webp,.mp4,.mov,.avi'
 const MAX_MEDIA = 10
@@ -79,7 +80,10 @@ const FEED_TIMEFRAME_SHORTCUTS = FEED_TIMEFRAMES.map((option) => ({
   label: TIMEFRAME_SHORT_LABELS[option.id] || option.label,
 }))
 
-const SAMPLE_AUTO_CREATE_MS = 15000
+// How often to check for a new day's generated batch while the preview is
+// open. The check is idempotent, so a tick that finds today's posts already
+// present changes nothing.
+const SAMPLE_DAY_CHECK_MS = 10 * 60 * 1000
 const SAMPLE_WRITE_DEBOUNCE_MS = 300
 
 // Third-party share destinations. Each entry turns a post's deep link and its
@@ -173,8 +177,16 @@ export default function FeedsPage() {
   // Shared clock so every visible post/comment age refreshes in real time.
   const now = useNow()
 
-  const [feeds, setFeeds] = useState([])
-  const [loading, setLoading] = useState(true)
+  // Cache-first: seed the view from the last known feed for this viewer so a
+  // cold load paints instantly, then revalidate in the background. An entry
+  // past its usable window is ignored and the loading state shows instead.
+  const [initialCache] = useState(() => {
+    const entry = user?.id ? readFeedCache(user.id) : null
+    return entry && isFeedCacheUsable(entry) ? entry : null
+  })
+
+  const [feeds, setFeeds] = useState(() => initialCache?.posts || [])
+  const [loading, setLoading] = useState(() => !initialCache)
   // True only while the reader's manual Refresh is in flight, so the button can
   // show progress without swapping the whole feed out for the loading state.
   const [refreshing, setRefreshing] = useState(false)
@@ -182,11 +194,15 @@ export default function FeedsPage() {
   const [loadError, setLoadError] = useState('')
   const [notice, setNotice] = useState('')
   const [contacts, setContacts] = useState([])
-  const [usingSamples, setUsingSamples] = useState(false)
+  const [usingSamples, setUsingSamples] = useState(() => initialCache?.source === 'samples')
+  // Posts that arrived from Realtime but have not been shown yet. They wait
+  // behind a "New posts available" control so a live insert never yanks the
+  // reader's scroll position.
+  const [pendingFeeds, setPendingFeeds] = useState([])
   const [sampleSeed] = useState(() => Date.now())
   const sampleDirtyRef = useRef(false)
   const sampleWriteTimerRef = useRef(null)
-  const latestSampleFeedsRef = useRef([])
+  const feedsRef = useRef([])
 
   // Timeframe filter and page-level post navigation. The chosen timeframe is
   // seeded from and written back to device storage so the applied window
@@ -227,11 +243,15 @@ export default function FeedsPage() {
 
   const showSamples = useCallback((reason = '') => {
     sampleDirtyRef.current = false
-    setFeeds(loadSampleHistory({ now: Date.now(), seed: sampleSeed }))
+    setPendingFeeds([])
+    const posts = loadSampleHistory({ now: Date.now() })
+    setFeeds(posts)
+    feedsRef.current = posts
     setUsingSamples(true)
     setLoadError('')
     setNotice(reason ? `Community preview is active. ${reason}` : 'Community preview is active.')
-  }, [sampleSeed])
+    writeFeedCache(user?.id, posts, { source: 'samples' })
+  }, [user?.id])
 
   const applySampleUpdate = useCallback((mutate) => {
     setFeeds((previous) => {
@@ -242,8 +262,13 @@ export default function FeedsPage() {
     })
   }, [])
 
-  const loadFeed = useCallback(async ({ preserveLoading = false } = {}) => {
-    if (!preserveLoading) setLoading(true)
+  // Revalidates the live feed and merges it into what is already on screen.
+  // Posts that are already known are updated in place (new comments, reactions,
+  // edits); brand-new posts are either merged straight in or, when `holdNew` is
+  // set, held behind the "New posts available" control so a live insert never
+  // moves the reader's scroll position.
+  const loadFeed = useCallback(async ({ preserveLoading = false, holdNew = false } = {}) => {
+    if (!preserveLoading && !feedsRef.current.length) setLoading(true)
     setLoadError('')
     if (!feedAvailable) {
       showSamples('The live database is not configured.')
@@ -252,21 +277,39 @@ export default function FeedsPage() {
     }
     try {
       const next = await listFeed()
-      if (next.length) {
-        setFeeds(next)
-        setUsingSamples(false)
-        setLoadError('')
-      } else {
+      if (!next.length) {
         showSamples('The live database returned no posts.')
+        return
       }
+      setUsingSamples(false)
+      setLoadError('')
+      const known = new Set(feedsRef.current.map((post) => String(post.id)))
+      const fresh = next.filter((post) => !known.has(String(post.id)))
+      const existing = next.filter((post) => known.has(String(post.id)))
+      if (holdNew && fresh.length) setPendingFeeds((queue) => mergeFeedPosts(queue, fresh))
+      const merged = mergeFeedPosts(feedsRef.current, holdNew && fresh.length ? existing : next)
+      setFeeds(merged)
+      feedsRef.current = merged
+      writeFeedCache(user?.id, merged, { source: 'live' })
     } catch (loadError) {
       showSamples(loadError?.message || 'The live feed could not be loaded.')
     } finally {
       setLoading(false)
     }
-  }, [feedAvailable, showSamples])
+  }, [feedAvailable, showSamples, user?.id])
 
   useEffect(() => { loadFeed() }, [loadFeed])
+
+  // Reveals the posts that arrived while the reader was looking elsewhere.
+  const showPendingPosts = useCallback(() => {
+    if (!pendingFeeds.length) return
+    const merged = mergeFeedPosts(feedsRef.current, pendingFeeds)
+    feedsRef.current = merged
+    setFeeds(merged)
+    setPendingFeeds([])
+    setPageIndex(0)
+    listRef.current?.scrollTo?.({ top: 0, behavior: 'smooth' })
+  }, [pendingFeeds])
 
   // The manual Refresh: a full re-fetch of the latest posts. It runs the same
   // load path as a page reload but keeps the current view mounted, so the feed
@@ -286,26 +329,30 @@ export default function FeedsPage() {
       if (e.detail?.key === 'feed') setError(e.detail.message)
     }
     window.addEventListener('nexus:sync-error', handleError)
-    const unsubscribe = subscribeFeed(() => { loadFeed() })
+    const unsubscribe = subscribeFeed(() => { loadFeed({ preserveLoading: true, holdNew: true }) })
     return () => {
       window.removeEventListener('nexus:sync-error', handleError)
       unsubscribe()
     }
   }, [feedAvailable, loadFeed])
 
+  // Keeps today's generated batch present. The check is idempotent, so running
+  // it now and on every tick after a day rollover never duplicates a day's
+  // 4–5 posts.
   useEffect(() => {
     if (!usingSamples) return undefined
-    let tick = 0
-    const timer = window.setInterval(() => {
-      tick += 1
-      growSampleHistory({ now: Date.now(), seed: sampleSeed + tick })
-      setFeeds((previous) => appendSamplePost(previous, { now: Date.now(), seed: sampleSeed + tick }))
-    }, SAMPLE_AUTO_CREATE_MS)
+    const apply = () => setFeeds((previous) => {
+      const next = ensureDailyBatch(previous, { now: Date.now() })
+      if (next !== previous) feedsRef.current = next
+      return next
+    })
+    apply()
+    const timer = window.setInterval(apply, SAMPLE_DAY_CHECK_MS)
     return () => window.clearInterval(timer)
-  }, [usingSamples, sampleSeed])
+  }, [usingSamples])
 
   useEffect(() => {
-    latestSampleFeedsRef.current = feeds
+    feedsRef.current = feeds
     if (!usingSamples || !sampleDirtyRef.current) return undefined
     window.clearTimeout(sampleWriteTimerRef.current)
     sampleWriteTimerRef.current = window.setTimeout(() => {
@@ -716,6 +763,7 @@ export default function FeedsPage() {
       <Avatar src={comment.userAvatar} alt={comment.userName} size="sm" />
       <div className="min-w-0 flex-1">
         <div className="rounded-2xl bg-muted/70 px-4 py-2.5">
+          {comment.flagEmoji && <span aria-hidden="true" className="mr-1">{comment.flagEmoji}</span>}
           <span className="mr-1.5 text-sm font-bold text-foreground">{comment.userName}</span>
           {editingComment.id === comment.id ? (
             <span className="mt-1 flex gap-2">
@@ -913,6 +961,18 @@ export default function FeedsPage() {
             <p className="text-xs text-muted-foreground">Live activity is unavailable right now, so this preview stays on this device.</p>
           </div>
         )}
+        {pendingFeeds.length > 0 && (
+          <button
+            type="button"
+            onClick={showPendingPosts}
+            data-testid="new-posts-available"
+            aria-live="polite"
+            className="mx-auto flex w-full items-center justify-center gap-2 rounded-full border border-primary/40 bg-primary/10 px-4 py-2 text-sm font-semibold text-primary shadow-sm transition hover:bg-primary/20"
+          >
+            <ArrowPathIcon className="h-4 w-4" />
+            New posts available{pendingFeeds.length > 1 ? ` (${pendingFeeds.length})` : ''}
+          </button>
+        )}
         {loading ? (
           <p className="py-12 text-center text-sm text-muted-foreground">Loading feed…</p>
         ) : loadError ? (
@@ -969,6 +1029,13 @@ export default function FeedsPage() {
                         )}
                         {hidden && <span className="rounded-full bg-destructive/10 px-2 py-0.5 text-[10px] text-destructive">{feed.status}</span>}
                       </div>
+                      {(feed.authorHandle || feed.countryName) && (
+                        <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+                          {feed.flagEmoji && <span aria-hidden="true">{feed.flagEmoji}</span>}
+                          {feed.countryName && <span>{feed.countryName}</span>}
+                          {feed.authorHandle && <span className="truncate">@{feed.authorHandle}</span>}
+                        </p>
+                      )}
                       <FeedTimestamp createdAt={feed.createdAt} now={now} className="text-xs text-muted-foreground" edited={feed.edited} />
                     </div>
                   </div>

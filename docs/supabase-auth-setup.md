@@ -32,7 +32,7 @@ where auth_user_id = (
 
 In Supabase Dashboard, open **Authentication → URL Configuration**:
 
-- Site URL: `https://nexus-chat-world.com`
+- Site URL: `https://www.nexus-chat-world.com`
 - Redirect URLs are not used to complete email verification. Users enter the Resend OTP on `/verify-email` and `/verify-email?purpose=recovery`.
 - For local development, open `http://localhost:5173/verify-email` after registration or recovery.
 

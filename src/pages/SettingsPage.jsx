@@ -9,11 +9,13 @@ import DataStorageSettings from '../components/chat/settings/DataStorageSettings
 import VerificationSettings from '../components/chat/settings/VerificationSettings'
 import AccountSettings from '../components/chat/settings/AccountSettings'
 import DownloadMirrorsSettings from '../components/chat/settings/DownloadMirrorsSettings'
+import AppVersionSettings from '../components/chat/settings/AppVersionSettings'
 import Avatar from '../components/chat/Avatar'
 import VerificationBadge from '../components/chat/VerificationBadge'
 import { useAuth } from '../lib/authContextState'
 import { detectCurrentPlatform, installGuidance, isInstallVerified, markInstallVerified, storeLinkFor, trackDownloadEvent } from '../lib/appDownloads'
-import { Apple, ArrowLeft, Bell, ChevronRight, Database, Download, HardDrive, LogOut, Palette, ScrollText, ShieldCheck, Smartphone, Trash2, UserCircle } from 'lucide-react'
+import { currentAppVersion } from '../lib/appUpdate'
+import { Apple, ArrowLeft, Bell, ChevronRight, Database, Download, HardDrive, Info, LogOut, Palette, ScrollText, ShieldCheck, Smartphone, Trash2, UserCircle } from 'lucide-react'
 import { useNavigate, useLocation } from 'react-router-dom'
 
 function SettingsMenu() {
@@ -117,6 +119,13 @@ function SettingsMenu() {
       label: 'Account',
       description: 'Download your data, manage blocked accounts, and delete your account',
       icon: <Trash2 className="w-5 h-5" />,
+    },
+    {
+      id: 'version',
+      label: 'App version',
+      description: 'Current version, release notes and updates',
+      icon: <Info className="w-5 h-5" />,
+      hint: currentAppVersion() ? `v${currentAppVersion()}` : 'Unknown',
     },
     {
       id: 'download',
@@ -344,6 +353,16 @@ export default function SettingsPage() {
       <div className="flex-1 overflow-y-auto bg-card">
         <SettingsSubPage title="Identity verification">
           <VerificationSettings />
+        </SettingsSubPage>
+      </div>
+    )
+  }
+
+  if (subPath === 'version') {
+    return (
+      <div className="flex-1 overflow-y-auto bg-card">
+        <SettingsSubPage title="App version">
+          <AppVersionSettings />
         </SettingsSubPage>
       </div>
     )

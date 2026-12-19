@@ -130,7 +130,22 @@ jobs:
         run: |
           set -euo pipefail
           chmod +x ./gradlew
-          ./gradlew --no-daemon assembleRelease
+          ./gradlew --no-daemon assembleGmsRelease
+
+      # F-Droid and other free-software catalogues build the Firebase-free
+      # `foss` flavour from source. Building it here proves that flavour still
+      # compiles. It runs as a separate Gradle invocation so the Firebase
+      # plugin (applied for the gms-only build above) never touches it and no
+      # Firebase resources leak into the FOSS APK.
+      - name: Build the Firebase-free (foss) APK
+        working-directory: android
+        env:
+          ANDROID_VERSION_CODE: ${{ steps.version.outputs.code }}
+          ANDROID_VERSION_NAME: ${{ steps.version.outputs.name }}
+        run: |
+          set -euo pipefail
+          chmod +x ./gradlew
+          ./gradlew --no-daemon assembleFossRelease
 
       # Runs on success, failure and cancellation alike, so no signing material
       # is ever left behind on the runner.
@@ -144,17 +159,36 @@ jobs:
           set -euo pipefail
           mkdir -p artifacts
           apk_name="nexus-chat-${GITHUB_REF_NAME}.apk"
-          cp android/app/build/outputs/apk/release/app-release.apk "artifacts/${apk_name}"
+          cp android/app/build/outputs/apk/gms/release/app-gms-release.apk "artifacts/${apk_name}"
           # Write the checksum from inside the directory so the file names only
           # the APK (the F-Droid / `sha256sum -c` friendly form).
           ( cd artifacts && sha256sum "${apk_name}" > "${apk_name}.sha256" )
           echo "sha256=$(cut -d ' ' -f 1 "artifacts/${apk_name}.sha256")" >> "$GITHUB_OUTPUT"
+
+      # The FOSS APK is kept as a workflow artifact only, never published to the
+      # Release: the in-app updater resolves the first `.apk` asset and must
+      # always receive the gms build.
+      - name: Collect the Firebase-free (foss) APK
+        run: |
+          set -euo pipefail
+          mkdir -p foss-artifacts
+          foss_name="nexus-chat-${GITHUB_REF_NAME}-foss.apk"
+          cp android/app/build/outputs/apk/foss/release/app-foss-release.apk "foss-artifacts/${foss_name}"
+          ( cd foss-artifacts && sha256sum "${foss_name}" > "${foss_name}.sha256" )
 
       - name: Upload the workflow artifacts
         uses: actions/upload-artifact@v4
         with:
           name: nexus-chat-${{ github.ref_name }}
           path: artifacts/*
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload the Firebase-free (foss) artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: nexus-chat-foss-${{ github.ref_name }}
+          path: foss-artifacts/*
           if-no-files-found: error
           retention-days: 14
 

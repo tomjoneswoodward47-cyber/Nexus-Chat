@@ -27,7 +27,7 @@
  *
  * Env:
  *   EMAIL_PREVIEW_APP_URL   app URL for the welcome template
- *                           (default https://nexus-chat-world.com)
+ *                           (default https://www.nexus-chat-world.com)
  *   EMAIL_PREVIEW_PORT      default port for the live server (default 4179)
  */
 
@@ -43,7 +43,7 @@ const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)))
 const REPORT_DIR = join(ROOT, 'email-preview-report')
 const SHOTS_DIR = join(REPORT_DIR, 'shots')
 
-const APP_URL = String(process.env.EMAIL_PREVIEW_APP_URL || 'https://nexus-chat-world.com').trim()
+const APP_URL = String(process.env.EMAIL_PREVIEW_APP_URL || 'https://www.nexus-chat-world.com').trim()
 const P = EMAIL_PALETTE
 
 // Representative sample data. Fixed so a run is reproducible: the same code

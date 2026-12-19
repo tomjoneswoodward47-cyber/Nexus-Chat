@@ -46,7 +46,9 @@ function githubEndpoint(config, pathname, query) {
   return url
 }
 
-async function githubRequest(config, pathname, { method = 'GET', query, body, fetchImpl = fetch } = {}) {
+// Shared GitHub REST helper. Also reused by the app-release check in
+// maintenance.js, so it is exported alongside the workflow dispatcher.
+export async function githubRequest(config, pathname, { method = 'GET', query, body, fetchImpl = fetch } = {}) {
   const response = await fetchImpl(githubEndpoint(config, pathname, query), {
     method,
     headers: {

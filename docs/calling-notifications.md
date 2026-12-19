@@ -133,14 +133,18 @@ Files:
 
 - `android/app/src/main/java/com/nexus/chat/app/NexusPushPlugin.java` — the
   Capacitor plugin (`NexusPush`); replays a token/call retained before `load()`.
-- `NexusMessagingService.java` — `FirebaseMessagingService` entry point.
+- `android/app/src/gms/java/com/nexus/chat/app/NexusMessagingService.java` —
+  `FirebaseMessagingService` entry point. It lives in the `gms` source set (with
+  its manifest overlay) so the Firebase-free `foss` flavour never compiles or
+  registers it.
 - `IncomingCallService.java` — the `phoneCall`-typed **foreground service** that
   keeps the ring alive and owns the notification lifecycle.
 - `CallNotifications.java` — builds the high-priority, `CallStyle` notification
   with a full-screen intent.
 - `android/app/src/main/res/drawable/ic_call.xml` — the call notification icon.
-- `AndroidManifest.xml`, `build.gradle`, `strings.xml` — permissions, service,
-  channel name, conditional Firebase plugin.
+- `AndroidManifest.xml`, `build.gradle`, `strings.xml` — permissions, services,
+  channel name, and the `gms`/`foss` flavours with the conditional Firebase
+  plugin.
 
 How it works:
 
@@ -158,9 +162,10 @@ How it works:
 
 1. Create a Firebase project, add an Android app with package `com.nexus.chat.app`,
    and download `google-services.json` into `android/app/`.
-   The Gradle plugin is applied **only when that file exists**
-   (`if (file('google-services.json').exists())`), so the build stays green in a
-   fork without the secret.
+   The Gradle plugin is applied **only when that file exists and the Firebase-free
+   `foss` flavour is not the sole variant being built**, so the build stays green
+   in a fork without the secret and the `foss` build never generates Firebase
+   resources.
 2. Permissions declared in the manifest: `POST_NOTIFICATIONS` (API 33+),
    `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_PHONE_CALL`, `USE_FULL_SCREEN_INTENT`,
    `WAKE_LOCK`.

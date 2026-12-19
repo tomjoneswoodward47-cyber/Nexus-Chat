@@ -36,6 +36,26 @@ android {
             ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    // Two flavours exist so the app can be shipped both through channels that
+    // permit Google Play Services and through catalogues that forbid it. The
+    // flavour name is dotted onto the build type, so the FCM build is
+    // `assembleGmsRelease` and the Firebase-free one is `assembleFossRelease`.
+    flavorDimensions "push"
+    productFlavors {
+        // Default channel: Firebase Cloud Messaging delivers incoming-call push.
+        // This is the APK published to GitHub Releases and the official website.
+        gms {
+            dimension "push"
+        }
+        // Firebase-free channel for F-Droid and any catalogue that rejects
+        // proprietary dependencies. No Play Services / Firebase code is compiled
+        // in, so the APK contains only free software. Incoming calls still arrive
+        // over the app's Centrifugo websocket while it is running; only
+        // background push is unavailable in this flavour.
+        foss {
+            dimension "push"
+        }
+    }
     signingConfigs {
         release {
             if (releaseKeystorePropertiesFile.exists()) {
@@ -79,8 +99,10 @@ dependencies {
     implementation "androidx.core:core:$androidxCoreVersion"
     // Incoming-call push: FCM high-priority data messages + a high-priority
     // heads-up/full-screen notification. The BOM keeps the versions aligned.
-    implementation platform('com.google.firebase:firebase-bom:33.7.0')
-    implementation 'com.google.firebase:firebase-messaging'
+    // Gated on the `gms` flavour only: the `foss` flavour must compile no
+    // proprietary Google Play Services / Firebase code at all.
+    gmsImplementation platform('com.google.firebase:firebase-bom:33.7.0')
+    gmsImplementation 'com.google.firebase:firebase-messaging'
     implementation project(':capacitor-android')
     testImplementation "junit:junit:$junitVersion"
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
@@ -91,9 +113,14 @@ dependencies {
 apply from: 'capacitor.build.gradle'
 
 // The Firebase Gradle plugin is applied only when the operator has supplied
-// android/app/google-services.json (a secret that is never committed). Without
-// it the Firebase dependencies still resolve and the build stays green; FCM
-// push simply does not initialize until the file is added.
-if (file('google-services.json').exists()) {
+// android/app/google-services.json (a secret that is never committed) and the
+// Firebase-free `foss` flavour is not the sole variant being built. Without the
+// file the `gms` build stays green: the Firebase dependencies still resolve and
+// FCM simply does not initialize until the file is added. The `foss` flavour is
+// never given the plugin — it carries no Firebase dependency and must not
+// generate any Firebase resources, which is what catalogue inclusion requires.
+def requestedTasks = gradle.startParameter.taskNames.join(' ').toLowerCase()
+def fossOnly = requestedTasks.contains('foss') && !requestedTasks.contains('gms')
+if (!fossOnly && file('google-services.json').exists()) {
     apply plugin: 'com.google.gms.google-services'
 }

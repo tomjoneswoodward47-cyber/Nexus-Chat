@@ -4,7 +4,7 @@ Answers for the **Google Play Console → Data safety** form and the
 **Apple App Store Connect → App Privacy** section. Both are written from what the
 app actually does (see `src/pages/LegalPage.jsx`, `docs/supabase-schema.sql`, and
 `src/lib/e2ee.js`), so they stay consistent with the published Privacy Policy at
-`https://nexus-chat-world.com/privacy`.
+`https://www.nexus-chat-world.com/privacy`.
 
 App: **Nexus Chat** · `com.nexus.chat.app` · free, no purchases · 13+ · no ads, no analytics, no tracking SDKs.
 
@@ -134,11 +134,11 @@ Analytics, Product Personalization, Advertising, or "Other" purpose.
 
 ## 3. Cross-checks before submitting
 
-- [ ] Play privacy policy URL: `https://nexus-chat-world.com/privacy`
-- [ ] Play account-deletion URL: `https://nexus-chat-world.com/delete-account`
+- [ ] Play privacy policy URL: `https://www.nexus-chat-world.com/privacy`
+- [ ] Play account-deletion URL: `https://www.nexus-chat-world.com/delete-account`
       (public request instructions; in-app deletion is also available at
       **Settings → Account → Delete account**)
-- [ ] Apple privacy policy URL: `https://nexus-chat-world.com/privacy`
+- [ ] Apple privacy policy URL: `https://www.nexus-chat-world.com/privacy`
 - [ ] Disclosures match the published Policy (name, email, optional phone, messages, media,
       contacts/feed, optional ID verification, technical data).
 - [ ] "Free, no purchases" is stated in the listing and reviewer notes so it

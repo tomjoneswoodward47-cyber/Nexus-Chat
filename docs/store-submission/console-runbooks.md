@@ -176,8 +176,8 @@ All content is written and length-checked; this is a pure copy/paste mapping.
 
 | Console section | Answer |
 | --- | --- |
-| Privacy policy | `https://nexus-chat-world.com/privacy` |
-| Account deletion URL | `https://nexus-chat-world.com/delete-account` — public instructions and email request path; also disclose in-app **Settings → Account → Delete account** |
+| Privacy policy | `https://www.nexus-chat-world.com/privacy` |
+| Account deletion URL | `https://www.nexus-chat-world.com/delete-account` — public instructions and email request path; also disclose in-app **Settings → Account → Delete account** |
 | App access | Provide the demo credentials from §0 of [reviewer-notes.md](./reviewer-notes.md) |
 | Ads | **No ads** |
 | In-app purchases | **No** |
@@ -199,7 +199,7 @@ All content is written and length-checked; this is a pure copy/paste mapping.
 | Full description | §1 — the fenced block |
 | App category | Communication |
 | Tags | Messaging, Encrypted chat, Voice calls, Social, Privacy |
-| Contact email / website | `support@nexus-chat-world.com` / `https://nexus-chat-world.com` |
+| Contact email / website | `support@nexus-chat-world.com` / `https://www.nexus-chat-world.com` |
 | App icon | 512 × 512 PNG, no alpha |
 | Feature graphic | `screenshots/feature-graphic-1024x500.png` (1024 × 500, ready) |
 | Phone screenshots | `screenshots/play-phone/` (1080 × 1920) |
@@ -215,7 +215,7 @@ All content is written and length-checked; this is a pure copy/paste mapping.
 | Promotional text | §2 — the 166-char version |
 | Description | §2 (same body as Play) |
 | Keywords | §2 — 94 chars |
-| Support URL / Privacy policy URL | `https://nexus-chat-world.com` / `https://nexus-chat-world.com/privacy` |
+| Support URL / Privacy policy URL | `https://www.nexus-chat-world.com` / `https://www.nexus-chat-world.com/privacy` |
 | Primary / secondary category | Social Networking / Communication |
 | Age rating | 12+ (UGC, reporting + blocking) |
 | App Privacy | Paste from [privacy-disclosures.md](./privacy-disclosures.md), §2 — tracking = No; linked data limited to the seven rows listed |

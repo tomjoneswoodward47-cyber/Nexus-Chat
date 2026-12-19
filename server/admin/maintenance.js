@@ -2,6 +2,7 @@ import { createClient } from '@supabase/supabase-js'
 import { MaintenanceError, runRlsPolicyMaintenance } from '../rlsPolicyMaintenance.js'
 import { DbHealthError, getDatabaseHealth } from '../dbHealth.js'
 import { describeGithubError, dispatchWorkflow, resolveDeployConfig } from './deploy.js'
+import { updateAppRelease } from './releaseStatus.js'
 
 // Admin-only database maintenance endpoint behind the "DB Maintenance" page.
 // Mirrors the strongest admin checks used by /api/admin/session: a Supabase
@@ -12,6 +13,8 @@ import { describeGithubError, dispatchWorkflow, resolveDeployConfig } from './de
 //   refresh-rls-policies (default)  atomic RLS policy refresh
 //   health                          read-only database health metrics
 //   backup                          dispatch the nightly backup workflow
+//   release-status                  check the latest app Release and publish it
+//                                   if the repository has moved ahead
 //
 // Reached through the consolidated /api/admin/[...path] router.
 const DEFAULT_BACKUP_WORKFLOW = 'backup.yml'
@@ -30,7 +33,6 @@ export default async function handler(req, res) {
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY
   const databaseUrl = process.env.SUPABASE_DB_URL
   if (!url || !serviceKey) return send(res, 503, { error: 'Vercel is missing its Supabase server settings.' })
-  if (!databaseUrl) return send(res, 503, { error: 'SUPABASE_DB_URL is not configured on the server.' })
 
   const token = String(req.headers.authorization || '').match(/^Bearer\s+(\S+)$/i)?.[1]
   if (!token) return send(res, 401, { error: 'Sign in required.' })
@@ -54,6 +56,12 @@ export default async function handler(req, res) {
 
   const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {}
   const action = String(body.action || 'refresh-rls-policies')
+
+  // Only the database-direct actions need SUPABASE_DB_URL; the workflow and
+  // release checks talk to GitHub and must work without it.
+  if ((action === 'health' || action === 'refresh-rls-policies') && !databaseUrl) {
+    return send(res, 503, { error: 'SUPABASE_DB_URL is not configured on the server.' })
+  }
 
   if (action === 'health') {
     try {
@@ -80,6 +88,21 @@ export default async function handler(req, res) {
     } catch (dispatchError) {
       console.error('Backup dispatch failed', dispatchError)
       const described = describeGithubError(dispatchError)
+      return send(res, described.status, { ok: false, error: described.error })
+    }
+  }
+
+  if (action === 'release-status') {
+    const github = resolveDeployConfig(process.env)
+    if (!github.token || !github.repo) {
+      return send(res, 503, { error: 'The app release check is not configured. Set GITHUB_DEPLOY_TOKEN and GITHUB_DEPLOY_REPO on the server.' })
+    }
+    try {
+      const report = await updateAppRelease({ github, env: process.env })
+      return send(res, 200, { ok: true, report })
+    } catch (releaseError) {
+      console.error('App release check failed', releaseError)
+      const described = describeGithubError(releaseError)
       return send(res, described.status, { ok: false, error: described.error })
     }
   }

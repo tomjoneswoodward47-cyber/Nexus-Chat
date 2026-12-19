@@ -15,7 +15,7 @@ const { default: middleware, config } = await import('../middleware.js')
 
 const SECRET = 'test-admin-session-secret'
 const USER_ID = '3f1a0c62-2b1e-4a8f-9d1c-5e7b0a4c8d21'
-const ORIGIN = 'https://nexus-chat-world.com'
+const ORIGIN = 'https://www.nexus-chat-world.com'
 
 function request(pathname, cookie) {
   return new Request(`${ORIGIN}${pathname}`, cookie ? { headers: { cookie } } : undefined)

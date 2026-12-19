@@ -114,22 +114,27 @@ hidden instead of shown as a dead link:
 ### F-Droid and IzzyOnDroid
 
 Nexus Chat's own code, like the rest of this repository, is MIT-licensed free
-software. The Android build, however, links Google Firebase Cloud Messaging
-(`com.google.firebase:firebase-messaging`) for incoming-call push, and each
-catalogue treats that proprietary dependency differently:
+software. The Android shell ships two build flavours so it can be distributed
+through catalogues with different dependency policies:
 
-- **F-Droid** forbids proprietary dependencies in the build it distributes — its
-  inclusion policy names Google Play Services and Firebase explicitly — and
-  expects upstream to offer a FLOSS build flavour that omits them. F-Droid
-  inclusion therefore requires a Firebase-free Android build flavour; the
-  default build cannot qualify as-is.
-- **IzzyOnDroid** tolerates proprietary components that are essential to an
-  app's core functionality, flagging them with the `NonFreeComp` anti-feature;
-  only trackers, ads and analytics are excluded outright. A listing there is
-  achievable.
+- **`gms`** — the default channel. Links Firebase Cloud Messaging
+  (`com.google.firebase:firebase-messaging`) for incoming-call push. This is the
+  APK published to GitHub Releases and the official website.
+- **`foss`** — built with `./gradlew assembleFossRelease`. It compiles no Google
+  Play Services or Firebase code and declares no Firebase entry point in its
+  manifest, so it carries only free software. Incoming calls still arrive over
+  the app's Centrifugo websocket while it runs; only background push is
+  unavailable in this flavour.
 
-Neither listing exists yet. When one does, it is surfaced in the dropdown via
-`VITE_FDROID_URL` or `VITE_IZZY_URL`.
+The `foss` flavour is what makes F-Droid reachable: its inclusion policy names
+Google Play Services and Firebase explicitly and expects upstream to offer a
+FLOSS build that omits them, which is exactly what `foss` is. IzzyOnDroid
+accepts either flavour — it tolerates proprietary components that are essential
+to an app's core functionality, flagging them with the `NonFreeComp`
+anti-feature; only trackers, ads and analytics are excluded outright.
+
+Neither listing exists yet; submitting to either is an operator action. When one
+does, it is surfaced in the dropdown via `VITE_FDROID_URL` or `VITE_IZZY_URL`.
 
 ## Version numbering
 

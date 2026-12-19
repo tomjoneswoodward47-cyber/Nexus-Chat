@@ -9,7 +9,7 @@
 //   npm run verify:live -- --report docs/live-verification-report.md
 //
 // Optional overrides:
-//   LIVE_VERIFY_BASE_URL   deployed app origin (default https://nexus-chat-world.com)
+//   LIVE_VERIFY_BASE_URL   deployed app origin (default https://www.nexus-chat-world.com)
 //   SUPABASE_DB_URL         read-only catalog access for the authenticated-only Admin RPC check
 //
 // Exit code is 1 when any check fails, so it can gate a release; a check whose
@@ -20,7 +20,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-const DEFAULT_BASE_URL = 'https://nexus-chat-world.com'
+const DEFAULT_BASE_URL = 'https://www.nexus-chat-world.com'
 const RESEND_API = 'https://api.resend.com'
 
 // Objects retired by 20261020090000_remove_payments_and_storage_upgrades.sql.

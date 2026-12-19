@@ -20,8 +20,8 @@ App: **Nexus Chat** · `com.nexus.chat.app` · free, no in-app purchases · 13+.
 | App category | — | **Communication** (alternative: Social) |
 | Tags | up to 5 | `Messaging`, `Encrypted chat`, `Voice calls`, `Social`, `Privacy` |
 | Contact email | — | `support@nexus-chat-world.com` |
-| Privacy policy URL | — | `https://nexus-chat-world.com/privacy` |
-| Website | — | `https://nexus-chat-world.com` |
+| Privacy policy URL | — | `https://www.nexus-chat-world.com/privacy` |
+| Website | — | `https://www.nexus-chat-world.com` |
 
 **Short description (80 char check):**
 `Encrypted messaging, voice calls and a private social feed. Free, no ads.` (74)
@@ -75,7 +75,7 @@ FREE, HONESTLY
   account.
 
 Your account, your choice: edit your profile any time, and delete your account and
-its data from Settings → Account or at https://nexus-chat-world.com/delete-account.
+its data from Settings → Account or at https://www.nexus-chat-world.com/delete-account.
 
 Nexus Chat is for users aged 13 and over.
 ```
@@ -103,8 +103,8 @@ Nexus Chat is for users aged 13 and over.
 | Primary category | — | **Social Networking** |
 | Secondary category | — | **Communication** |
 | Age rating | — | **12+** (UGC, no unrestricted web access) |
-| Privacy policy URL | — | `https://nexus-chat-world.com/privacy` |
-| Support URL | — | `https://nexus-chat-world.com` |
+| Privacy policy URL | — | `https://www.nexus-chat-world.com/privacy` |
+| Support URL | — | `https://www.nexus-chat-world.com` |
 
 ### Version information
 

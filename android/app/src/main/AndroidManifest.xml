@@ -35,15 +35,10 @@
                 android:resource="@xml/file_paths"></meta-data>
         </provider>
 
-        <!-- Incoming-call push: a high-priority FCM data message starts a phoneCall
-             foreground service so the process survives while the phone rings. -->
-        <service
-            android:name=".NexusMessagingService"
-            android:exported="false">
-            <intent-filter>
-                <action android:name="com.google.firebase.MESSAGING_EVENT" />
-            </intent-filter>
-        </service>
+        <!-- Incoming-call push: the FCM receiver ({@code .NexusMessagingService})
+             and its notification-channel meta-data live in the gms source set
+             (src/gms/AndroidManifest.xml) because the Firebase-free foss flavour
+             must not declare a Firebase entry point. -->
 
         <service
             android:name=".IncomingCallService"
@@ -58,10 +53,6 @@
                 <action android:name="android.telecom.ConnectionService" />
             </intent-filter>
         </service>
-
-        <meta-data
-            android:name="com.google.firebase.messaging.default_notification_channel_id"
-            android:value="nexus-calls" />
     </application>
 
     <!-- Permissions -->

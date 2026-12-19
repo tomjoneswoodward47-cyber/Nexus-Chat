@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Firebase Cloud Messaging wiring for the `gms` flavour only. The
+         Firebase-free `foss` flavour never merges this overlay, so it ships no
+         FCM entry point and no Firebase notification-channel meta-data. -->
+    <application>
+        <!-- Incoming-call push: a high-priority FCM data message starts a
+             phoneCall foreground service so the process survives while the phone
+             rings. -->
+        <service
+            android:name=".NexusMessagingService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
+
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_channel_id"
+            android:value="nexus-calls" />
+    </application>
+
+</manifest>

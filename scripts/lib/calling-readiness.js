@@ -269,7 +269,7 @@ function runtimeChecks({ read, exists }) {
 
   const androidFiles = [
     'android/app/src/main/java/com/nexus/chat/app/NexusPushPlugin.java',
-    'android/app/src/main/java/com/nexus/chat/app/NexusMessagingService.java',
+    'android/app/src/gms/java/com/nexus/chat/app/NexusMessagingService.java',
     'android/app/src/main/java/com/nexus/chat/app/IncomingCallService.java',
     'android/app/src/main/java/com/nexus/chat/app/CallNotifications.java',
     'android/app/src/main/res/drawable/ic_call.xml',

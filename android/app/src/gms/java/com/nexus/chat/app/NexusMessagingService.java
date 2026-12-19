@@ -15,6 +15,9 @@ import java.time.Instant;
  * <p>This service is intentionally call-only: a message is acted on solely when its data payload
  * carries {@code type = "call"}. Anything else is ignored so that this native path never competes
  * with the app's other notification surfaces.
+ *
+ * <p>It lives in the {@code gms} source set, not {@code main}, so the Firebase-free {@code foss}
+ * flavour neither compiles it nor registers it in the manifest.
  */
 public class NexusMessagingService extends FirebaseMessagingService {
 

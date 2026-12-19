@@ -83,7 +83,7 @@ deploy hook URL as the `VERCEL_DEPLOY_HOOK_URL` Actions secret. The workflow
 uses it after syncing either Supabase or Appwrite settings and is treated like a
 credential; do not commit or share it.
 
-In the Appwrite Console, allow the production web origin (`nexus-chat-world.com`)
+In the Appwrite Console, allow the production web origin (`www.nexus-chat-world.com`)
 as a Web platform and enable the password policy option that rejects breached
 passwords and blocks sign-in with them. This Appwrite policy is the project-wide
 password restriction; the app itself applies no password policy (no length

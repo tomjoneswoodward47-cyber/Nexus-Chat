@@ -67,7 +67,7 @@ writes. The retry committed cleanly.
 - Apple **App Privacy**: no tracking (no ATT needed); data linked to the user is
   limited to name, email, user ID, photos/videos, audio, other user content and
   optional government-ID verification — all for **App Functionality**.
-- Consistent with the published policy at `https://nexus-chat-world.com/privacy`
+- Consistent with the published policy at `https://www.nexus-chat-world.com/privacy`
   and with the code (no analytics/ads SDK in `package.json`).
 
 Both forms still have to be pasted into the consoles manually — the answers are

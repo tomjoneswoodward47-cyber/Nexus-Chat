@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { CheckCircle2, LoaderCircle, Play, RefreshCw, XCircle } from 'lucide-react'
+import { CheckCircle2, LoaderCircle, Play, RefreshCw, Rocket, XCircle } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { isAppwriteAuthEnabled } from '../lib/appwrite'
 
@@ -68,38 +68,126 @@ export default function AdminMaintenancePanel() {
   }
 
   return (
+    <>
+      <section className="nx-card mt-8 rounded-[24px] border border-border bg-card p-6 shadow-sm">
+        <h2 className="text-xl font-semibold">Database maintenance</h2>
+        <p className="mt-2 max-w-2xl text-sm text-muted-foreground">
+          Runs the RLS policy refresh script. It validates the expected schemas, then drops and recreates every Row Level
+          Security policy inside one atomic transaction: either the whole refresh commits, or nothing changes. Concurrent
+          sessions keep seeing the complete policy set and never a missing or half-applied policy.
+        </p>
+        <button
+          type="button"
+          onClick={runScript}
+          disabled={busy || appwrite}
+          className="mt-4 inline-flex items-center gap-2 rounded-xl border border-border px-3 py-2 text-sm font-medium text-primary hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          {busy ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
+          Run Script
+        </button>
+        {appwrite && (
+          <p className="mt-3 text-sm text-muted-foreground">
+            This script runs against the Supabase project and is unavailable while the Appwrite identity provider is enabled.
+          </p>
+        )}
+        {message && (
+          <p className={`mt-4 flex items-start gap-2 text-sm ${status === 'success' ? 'text-primary' : 'text-destructive'}`}>
+            {status === 'success' ? <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" /> : <XCircle className="mt-0.5 h-4 w-4 shrink-0" />}
+            {message}
+          </p>
+        )}
+        {report && <ReportSummary report={report} />}
+        {status === 'error' && (
+          <button
+            type="button"
+            onClick={runScript}
+            disabled={busy}
+            className="mt-3 inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground disabled:opacity-50"
+          >
+            <RefreshCw className="h-4 w-4" /> Try again
+          </button>
+        )}
+      </section>
+      <AppReleaseScript />
+    </>
+  )
+}
+
+// A second run-script for the release channel: it checks the latest published
+// app Release against the newest version in the repository and republishes it
+// when the two have drifted apart.
+function AppReleaseScript() {
+  const [status, setStatus] = useState('idle')
+  const [message, setMessage] = useState('')
+  const [report, setReport] = useState(null)
+  const busy = status === 'running'
+
+  const checkRelease = async () => {
+    setStatus('running')
+    setMessage('')
+    setReport(null)
+    try {
+      const response = await fetch('/api/admin/maintenance', {
+        method: 'POST',
+        headers: { ...(await adminAuthHeader()), 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'release-status' }),
+      })
+      const body = await response.json().catch(() => null)
+      if (!response.ok || !body?.ok) {
+        setStatus('error')
+        setMessage(body?.error || `The release check failed (HTTP ${response.status}).`)
+        return
+      }
+      const result = body.report || {}
+      setReport(result)
+      setStatus('success')
+      setMessage(
+        result.dispatched
+          ? `The published release was behind ${result.newest?.tag || result.ref}. The release workflow was dispatched for ${result.ref}.`
+          : 'The latest published release already matches the newest version in the repository.',
+      )
+    } catch {
+      setStatus('error')
+      setMessage('The release check could not reach the server. This is expected in a local preview.')
+    }
+  }
+
+  return (
     <section className="nx-card mt-8 rounded-[24px] border border-border bg-card p-6 shadow-sm">
-      <h2 className="text-xl font-semibold">Database maintenance</h2>
+      <h2 className="text-xl font-semibold">App release</h2>
       <p className="mt-2 max-w-2xl text-sm text-muted-foreground">
-        Runs the RLS policy refresh script. It validates the expected schemas, then drops and recreates every Row Level
-        Security policy inside one atomic transaction: either the whole refresh commits, or nothing changes. Concurrent
-        sessions keep seeing the complete policy set and never a missing or half-applied policy.
+        Checks the newest version in the repository against the latest published GitHub Release. When a tag has no
+        matching Release — because the release workflow was skipped or failed — it re-runs the release workflow for
+        that tag so the download channel catches up, and does nothing when the two already match.
       </p>
       <button
         type="button"
-        onClick={runScript}
-        disabled={busy || appwrite}
+        onClick={checkRelease}
+        disabled={busy}
         className="mt-4 inline-flex items-center gap-2 rounded-xl border border-border px-3 py-2 text-sm font-medium text-primary hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
       >
-        {busy ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
-        Run Script
+        {busy ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Rocket className="h-4 w-4" />}
+        Check &amp; update release
       </button>
-      {appwrite && (
-        <p className="mt-3 text-sm text-muted-foreground">
-          This script runs against the Supabase project and is unavailable while the Appwrite identity provider is enabled.
-        </p>
-      )}
       {message && (
         <p className={`mt-4 flex items-start gap-2 text-sm ${status === 'success' ? 'text-primary' : 'text-destructive'}`}>
           {status === 'success' ? <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" /> : <XCircle className="mt-0.5 h-4 w-4 shrink-0" />}
           {message}
         </p>
       )}
-      {report && <ReportSummary report={report} />}
+      {report && (
+        <div className="mt-4 rounded-2xl border border-border bg-muted p-4">
+          <SummaryRow label="Published release" value={report.published?.version ? `v${report.published.version}` : 'None yet'} />
+          <SummaryRow label="Newest version in repo" value={report.newest?.version ? `v${report.newest.version}` : 'Unknown'} />
+          <SummaryRow label="Running app version" value={report.runningVersion || 'Not embedded'} />
+          <SummaryRow label="Release workflow" value={report.workflow || '—'} />
+          <SummaryRow label="Release workflow run" value={report.dispatched ? `Dispatched for ${report.ref}` : 'Not needed'} />
+        </div>
+      )}
       {status === 'error' && (
         <button
           type="button"
-          onClick={runScript}
+          onClick={checkRelease}
           disabled={busy}
           className="mt-3 inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground disabled:opacity-50"
         >

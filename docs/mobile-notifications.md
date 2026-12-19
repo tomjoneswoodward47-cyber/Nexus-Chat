@@ -250,13 +250,18 @@ Requires a JDK 17 and the Android SDK (`android/local.properties` → `sdk.dir`)
 npm run build
 npx cap sync android
 cd android
-./gradlew assembleDebug          # or: ./gradlew assembleRelease (needs key.properties)
-adb install -r app/build/outputs/apk/debug/app-debug.apk
+./gradlew assembleGmsDebug      # release: ./gradlew assembleGmsRelease (needs key.properties)
+adb install -r app/build/outputs/apk/gms/debug/app-gms-debug.apk
 ```
+
+The Android module has two flavours: `gms` (default, links Firebase Cloud
+Messaging) and `foss` (Firebase-free, for F-Droid). `assembleDebug` /
+`assembleRelease` without a flavour build both; the Firebase-free APK lands at
+`app/build/outputs/apk/foss/debug/app-foss-debug.apk`.
 
 **Build verified in this workspace:** `./gradlew assembleDebug` → **BUILD
 SUCCESSFUL** (Gradle 9.7.1, AGP 8.9.1, Temurin JDK 17, Android SDK at
-`android-sdk/`), producing `android/app/build/outputs/apk/debug/app-debug.apk`
+`android-sdk/`), producing `android/app/build/outputs/apk/gms/debug/app-gms-debug.apk`
 (8.06 MB). `aapt2 dump badging` on the APK confirms `compileSdk 36`,
 `targetSdk 36`, `minSdk 22` and the declared `POST_NOTIFICATIONS`,
 `SCHEDULE_EXACT_ALARM`, `VIBRATE`, `RECEIVE_BOOT_COMPLETED` and `WAKE_LOCK`
@@ -281,7 +286,7 @@ tar -xf "$SDK/.temp/sysimg.zip" -C "$SDK/system-images/android-36/google_apis"
 # otherwise avdmanager reports "Package path is not valid".
 avdmanager create avd -n nexus36 -k "system-images;android-36;google_apis;x86_64" -d pixel_7
 emulator -avd nexus36 -no-window -no-audio -gpu host -memory 2048 -cores 2
-adb install -r android/app/build/outputs/apk/debug/app-debug.apk
+adb install -r android/app/build/outputs/apk/gms/debug/app-gms-debug.apk
 ```
 
 Checks 1–7, with the on-emulator result:

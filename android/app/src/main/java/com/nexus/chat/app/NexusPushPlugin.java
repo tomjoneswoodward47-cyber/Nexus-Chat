@@ -15,6 +15,7 @@ import android.os.VibratorManager;
 import android.media.AudioManager;
 import android.app.NotificationManager;
 import com.getcapacitor.JSObject;
+import com.getcapacitor.JSArray;
 import com.getcapacitor.PermissionState;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
@@ -22,6 +23,7 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
+import java.util.List;
 import java.util.Map;
 import java.io.File;
 import java.io.FileOutputStream;
@@ -57,6 +59,8 @@ public class NexusPushPlugin extends Plugin {
     private static NexusPushPlugin instance;
     private static String cachedToken;
     private static JSObject pendingCall;
+    /** Fallback pulse used when the JS layer does not supply a per-ringtone pattern. */
+    private static final long[] DEFAULT_VIBRATE_PATTERN = { 0, 180, 120, 180, 520, 180, 120, 180, 620 };
     private Vibrator vibrator;
 
     private Vibrator getVibrator() {
@@ -86,7 +90,7 @@ public class NexusPushPlugin extends Plugin {
         }
         Vibrator device = getVibrator();
         if (device != null) {
-            long[] pattern = new long[] { 0, 180, 120, 180, 520, 180, 120, 180, 620 };
+            long[] pattern = toLongArray(call.getArray("pattern"), DEFAULT_VIBRATE_PATTERN);
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 device.vibrate(VibrationEffect.createWaveform(pattern, 0));
             } else {
@@ -94,6 +98,19 @@ public class NexusPushPlugin extends Plugin {
             }
         }
         call.resolve(new JSObject());
+    }
+
+    /** Converts a JS pattern array into a millisecond pulse array, or the fallback. */
+    private static long[] toLongArray(JSArray array, long[] fallback) {
+        if (array == null) return fallback;
+        List<Object> values = array.toList();
+        if (values == null || values.size() < 2) return fallback;
+        long[] pattern = new long[values.size()];
+        for (int i = 0; i < values.size(); i++) {
+            Object value = values.get(i);
+            pattern[i] = value instanceof Number ? ((Number) value).longValue() : 0L;
+        }
+        return pattern;
     }
 
     @PluginMethod
@@ -172,10 +189,24 @@ public class NexusPushPlugin extends Plugin {
         if (ringtoneId == null || ringtoneId.trim().isEmpty()) {
             ringtoneId = "elegant";
         }
-        getContext().getSharedPreferences("nexus.call", Context.MODE_PRIVATE)
+        android.content.SharedPreferences.Editor editor = getContext()
+            .getSharedPreferences("nexus.call", Context.MODE_PRIVATE)
             .edit()
-            .putString("ringtone", ringtoneId.trim())
-            .apply();
+            .putString("ringtone", ringtoneId.trim());
+        JSArray pattern = call.getArray("vibratePattern");
+        if (pattern != null) {
+            List<Object> values = pattern.toList();
+            if (values != null && values.size() >= 2) {
+                StringBuilder builder = new StringBuilder();
+                for (Object value : values) {
+                    long pulse = value instanceof Number ? ((Number) value).longValue() : 0L;
+                    if (builder.length() > 0) builder.append(',');
+                    builder.append(pulse);
+                }
+                editor.putString("ringtone_pattern", builder.toString());
+            }
+        }
+        editor.apply();
         call.resolve(new JSObject());
     }
 
@@ -192,7 +223,12 @@ public class NexusPushPlugin extends Plugin {
             try {
                 File directory = new File(getContext().getFilesDir(), "ringtones");
                 if (!directory.exists() && !directory.mkdirs()) throw new Exception("Could not create ringtone cache.");
-                File file = new File(directory, ringtoneId + ".wav");
+                // Preserve the real extension so `.mp3` and `.wav` both resolve.
+                String path = new URL(assetUrl).getPath();
+                int dot = path.lastIndexOf('.');
+                String extension = dot >= 0 ? path.substring(dot + 1).toLowerCase() : "";
+                if (extension.isEmpty()) extension = "wav";
+                File file = new File(directory, ringtoneId + "." + extension);
                 connection = (HttpURLConnection) new URL(assetUrl).openConnection();
                 connection.setConnectTimeout(10000);
                 connection.setReadTimeout(10000);

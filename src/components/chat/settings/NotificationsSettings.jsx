@@ -9,6 +9,8 @@ import { isAppwriteAuthEnabled } from '../../../lib/appwrite'
 import { getNotificationPermission, requestNotificationPermission } from '../../../lib/notifications'
 import { isNativeNotificationsAvailable } from '../../../lib/nativeNotifications'
 import { CALL_RINGTONES, readCallRingtoneId, setNativeCallRingtone, writeCallRingtoneId } from '../../../lib/callRingtones'
+import { createRingtonePlayer, resetRingtoneAvailability, resolveRingtonePath } from '../../../lib/ringtonePlayer'
+import { RINGTONE_CATEGORIES } from '../../../lib/ringtones.manifest'
 import { downloadRingtone } from '../../../lib/ringtoneDownloadManager'
 
 export default function NotificationsSettings() {
@@ -30,7 +32,9 @@ export default function NotificationsSettings() {
   const [smsNotice, setSmsNotice] = useState('')
   const [callRingtoneId, setCallRingtoneId] = useState(() => readCallRingtoneId())
   const [playingCallRingtone, setPlayingCallRingtone] = useState('')
-  const callRingtoneAudioRef = useRef(null)
+  const [availableRingtoneIds, setAvailableRingtoneIds] = useState(() => new Set())
+  const [previewRingtoneNotice, setPreviewRingtoneNotice] = useState('')
+  const previewRingtonePlayerRef = useRef(null)
 
   useEffect(() => {
     let active = true
@@ -209,35 +213,59 @@ export default function NotificationsSettings() {
     handlePreviewTone(toneId)
   }, [setNotificationTone, handlePreviewTone])
 
-  useEffect(() => () => {
-    if (callRingtoneAudioRef.current) {
-      callRingtoneAudioRef.current.pause()
-      callRingtoneAudioRef.current = null
+  useEffect(() => {
+    previewRingtonePlayerRef.current = createRingtonePlayer({ volume: notificationVolume })
+    return () => {
+      previewRingtonePlayerRef.current?.stop()
+      previewRingtonePlayerRef.current = null
     }
+  }, [notificationVolume])
+
+  const refreshRingtoneAvailability = useCallback(async () => {
+    resetRingtoneAvailability()
+    const entries = await Promise.all(CALL_RINGTONES.map(async (preset) => {
+      const resolved = await resolveRingtonePath(preset.paths)
+      return [preset.id, Boolean(resolved)]
+    }))
+    setAvailableRingtoneIds(new Set(entries.filter(([, available]) => available).map(([id]) => id)))
   }, [])
 
+  useEffect(() => {
+    void refreshRingtoneAvailability()
+  }, [refreshRingtoneAvailability])
+
   const handleSelectCallRingtone = useCallback(async (ringtoneId) => {
+    previewRingtonePlayerRef.current?.stop()
+    setPlayingCallRingtone('')
+    setPreviewRingtoneNotice('')
     setCallRingtoneId(writeCallRingtoneId(ringtoneId))
     await setNativeCallRingtone(ringtoneId)
     await downloadRingtone(ringtoneId)
   }, [])
 
-  const handlePreviewCallRingtone = useCallback((preset) => {
-    if (callRingtoneAudioRef.current) {
-      callRingtoneAudioRef.current.pause()
-      callRingtoneAudioRef.current = null
+  const handlePreviewCallRingtone = useCallback(async (preset) => {
+    const player = previewRingtonePlayerRef.current
+    player?.stop()
+    if (!availableRingtoneIds.has(preset.id)) {
+      setPlayingCallRingtone('')
+      setPreviewRingtoneNotice('Audio file not uploaded yet')
+      return
     }
+    setPreviewRingtoneNotice('')
     setPlayingCallRingtone(preset.id)
-    const audio = new Audio(preset.asset)
-    audio.loop = false
-    audio.volume = notificationVolume
-    callRingtoneAudioRef.current = audio
-    void audio.play().catch(() => {})
-    audio.onended = () => {
-      if (callRingtoneAudioRef.current === audio) callRingtoneAudioRef.current = null
-      setPlayingCallRingtone((current) => current === preset.id ? '' : current)
+    const resolved = await player?.play({
+      id: preset.id,
+      paths: preset.paths,
+      loop: false,
+      onEnded: () => {
+        setPlayingCallRingtone((current) => (current === preset.id ? '' : current))
+      },
+    })
+    if (!resolved) {
+      setPlayingCallRingtone((current) => (current === preset.id ? '' : current))
+      setPreviewRingtoneNotice('Audio file not uploaded yet')
     }
-  }, [notificationVolume])
+  }, [availableRingtoneIds])
 
   return (
     <div className="space-y-8">
@@ -463,40 +491,69 @@ export default function NotificationsSettings() {
       </div>
 
       <div>
-        <div className="mb-4">
-          <h3 className="font-semibold text-foreground">Incoming call ringtones</h3>
-          <p className="mt-1 text-sm text-muted-foreground">Preview and choose a looping musical ringtone for incoming calls.</p>
+        <div className="mb-4 flex items-start justify-between gap-3">
+          <div>
+            <h3 className="font-semibold text-foreground">Incoming call ringtones</h3>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Drop a matching .mp3 or .wav file into public/ringtones/ to enable each ringtone. Presets without a
+              file are placeholders and never fall back to a substitute tone.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => { void refreshRingtoneAvailability() }}
+            className="shrink-0 rounded-lg border border-border bg-muted px-3 py-2 text-xs font-semibold text-foreground"
+          >
+            Re-check files
+          </button>
         </div>
-        <div className="grid gap-3 sm:grid-cols-2" aria-label="Incoming call ringtone selection">
-          {CALL_RINGTONES.map((preset) => {
-            const selected = callRingtoneId === preset.id
-            const isPlaying = playingCallRingtone === preset.id
+        {previewRingtoneNotice && (
+          <p role="status" className="mb-3 text-sm text-muted-foreground">{previewRingtoneNotice}</p>
+        )}
+        <div className="space-y-5">
+          {RINGTONE_CATEGORIES.map((category) => {
+            const presets = CALL_RINGTONES.filter((preset) => preset.category === category)
+            if (!presets.length) return null
             return (
-              <button
-                key={preset.id}
-                type="button"
-                onClick={() => handleSelectCallRingtone(preset.id)}
-                className={`group flex items-center justify-between gap-3 rounded-2xl border p-4 text-left transition ${
-                  selected
-                    ? 'border-primary bg-primary/5 ring-2 ring-primary/30'
-                    : 'border-border bg-card hover:border-muted-foreground/30 hover:bg-muted/40'
-                }`}
-              >
-                <span className="min-w-0 flex-1">
-                  <span className={`block truncate text-sm font-semibold ${selected ? 'text-primary' : 'text-foreground'}`}>{preset.name}</span>
-                  <span className="mt-1 block text-xs text-muted-foreground">Looping musical ringtone</span>
-                </span>
-                <span
-                  role="button"
-                  tabIndex={0}
-                  aria-label={`Preview ${preset.name}`}
-                  onClick={(event) => { event.stopPropagation(); handlePreviewCallRingtone(preset) }}
-                  onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); event.stopPropagation(); handlePreviewCallRingtone(preset) } }}
-                  className={`inline-flex h-9 w-9 items-center justify-center rounded-full border ${isPlaying ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-muted text-muted-foreground'}`}
-                >
-                  <Play className="h-4 w-4" />
-                </span>
-              </button>
+              <div key={category}>
+                <h4 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{category}</h4>
+                <div className="grid gap-3 sm:grid-cols-2" aria-label={`${category} ringtones`}>
+                  {presets.map((preset) => {
+                    const selected = callRingtoneId === preset.id
+                    const isPlaying = playingCallRingtone === preset.id
+                    const available = availableRingtoneIds.has(preset.id)
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() => handleSelectCallRingtone(preset.id)}
+                        className={`group flex items-center justify-between gap-3 rounded-2xl border p-4 text-left transition ${
+                          selected
+                            ? 'border-primary bg-primary/5 ring-2 ring-primary/30'
+                            : 'border-border bg-card hover:border-muted-foreground/30 hover:bg-muted/40'
+                        }`}
+                      >
+                        <span className="min-w-0 flex-1">
+                          <span className={`block truncate text-sm font-semibold ${selected ? 'text-primary' : 'text-foreground'}`}>{preset.label}</span>
+                          <span className={`mt-1 block text-xs ${available ? 'text-muted-foreground' : 'text-amber-600 dark:text-amber-400'}`}>
+                            {available ? 'Looping ringtone' : 'Audio file not uploaded yet'}
+                          </span>
+                        </span>
+                        <span
+                          role="button"
+                          tabIndex={0}
+                          aria-label={`Preview ${preset.label}`}
+                          onClick={(event) => { event.stopPropagation(); void handlePreviewCallRingtone(preset) }}
+                          onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); event.stopPropagation(); void handlePreviewCallRingtone(preset) } }}
+                          className={`inline-flex h-9 w-9 items-center justify-center rounded-full border ${isPlaying ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-muted text-muted-foreground'}`}
+                        >
+                          <Play className="h-4 w-4" />
+                        </span>
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
             )
           })}
         </div>

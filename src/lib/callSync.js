@@ -61,7 +61,7 @@ export function createCallSync({ toneController, BroadcastChannelImpl, onDismiss
     if (activeAlertCallId === callId) return false
     if (activeAlertCallId) stopAlert(activeAlertCallId, 'replaced')
     activeAlertCallId = callId
-    if (mode === 'normal') tones.startRinger()
+    if (mode === 'normal') tones.startRinger(callId)
     else if (mode === 'vibrate') {
       tones.stopRinger()
       startCallVibration()

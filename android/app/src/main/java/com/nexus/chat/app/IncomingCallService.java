@@ -39,6 +39,8 @@ public class IncomingCallService extends Service {
     public static final String ACTION_END = "com.nexus.chat.app.action.END_INCOMING_CALL";
     public static final String EXTRA_PAYLOAD = "payload";
     public static final int NOTIFICATION_ID = 0x4E58; // "NX"
+    /** Rhythmic pulse used when the selected preset does not define its own. */
+    private static final long[] DEFAULT_VIBRATE_PATTERN = { 0, 180, 120, 180, 520, 180, 120, 180, 620 };
     private Ringtone ringer;
     private MediaPlayer fallbackRinger;
     private Vibrator vibrator;
@@ -106,22 +108,47 @@ public class IncomingCallService extends Service {
         timeoutHandler.postDelayed(timeoutStop, delay);
     }
 
-    private void startFallbackRinger() {
-        try {
-            if (ringer != null) {
-                try { ringer.stop(); } catch (Exception ignored) { }
-            }
-            fallbackRinger = MediaPlayer.create(this, RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE));
-            if (fallbackRinger == null) return;
-            fallbackRinger.setAudioAttributes(new AudioAttributes.Builder()
+    /**
+     * Resolves a preset id to its own cached file, trying `.mp3` before `.wav`.
+     * Nothing here is synthesized or pitch-shifted: the file is played as-is.
+     */
+    private boolean startRingerFromFile(String basename) {
+        String[] extensions = { ".mp3", ".wav" };
+        for (String extension : extensions) {
+            File cached = new File(getFilesDir(), "ringtones/" + basename + extension);
+            if (!cached.isFile() || cached.length() <= 100) continue;
+            MediaPlayer player = MediaPlayer.create(this, android.net.Uri.fromFile(cached));
+            if (player == null) continue;
+            player.setAudioAttributes(new AudioAttributes.Builder()
                 .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                 .build());
-            fallbackRinger.setLooping(true);
-            fallbackRinger.start();
-        } catch (Exception error) {
-            stopFallbackRinger();
+            player.setLooping(true);
+            player.start();
+            fallbackRinger = player;
+            return true;
         }
+        return false;
+    }
+
+    /** Resolves a preset id to a bundled {@code res/raw} file, then `/ringtones/default.*`. */
+    private boolean startRingerFromRaw(String ringtoneId) {
+        String[] names = { "nexus_" + ringtoneId, ringtoneId, "nexus_default", "default" };
+        for (String name : names) {
+            int resourceId = getResources().getIdentifier(name, "raw", getPackageName());
+            if (resourceId == 0) continue;
+            MediaPlayer player = MediaPlayer.create(this, resourceId);
+            if (player == null) continue;
+            player.setAudioAttributes(new AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build());
+            player.setLooping(true);
+            player.start();
+            fallbackRinger = player;
+            return true;
+        }
+        return false;
     }
 
     private void stopFallbackRinger() {
@@ -148,51 +175,12 @@ public class IncomingCallService extends Service {
             if (ringerMode == AudioManager.RINGER_MODE_SILENT || dndActive) return;
             if (ringerMode == AudioManager.RINGER_MODE_NORMAL) {
                 String ringtoneId = getRingtoneId();
-                if (!"system_default".equals(ringtoneId)) {
-                    boolean presetStarted = false;
-                    File cached = new File(getFilesDir(), "ringtones/" + ringtoneId + ".wav");
-                    if (cached.isFile() && cached.length() > 100) {
-                        fallbackRinger = MediaPlayer.create(this, android.net.Uri.fromFile(cached));
-                        if (fallbackRinger != null) {
-                            fallbackRinger.setAudioAttributes(new AudioAttributes.Builder()
-                                .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
-                                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                                .build());
-                            fallbackRinger.setLooping(true);
-                            fallbackRinger.start();
-                            presetStarted = true;
-                        }
-                    }
-                    if (!presetStarted) {
-                        int resourceId = getResources().getIdentifier("nexus_" + ringtoneId, "raw", getPackageName());
-                        if (resourceId == 0) {
-                            resourceId = getResources().getIdentifier(ringtoneId, "raw", getPackageName());
-                        }
-                        if (resourceId != 0) {
-                            fallbackRinger = MediaPlayer.create(this, resourceId);
-                            if (fallbackRinger != null) {
-                                fallbackRinger.setAudioAttributes(new AudioAttributes.Builder()
-                                    .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
-                                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                                    .build());
-                                fallbackRinger.setLooping(true);
-                                fallbackRinger.start();
-                                presetStarted = true;
-                            }
-                        }
-                    }
-                    if (!presetStarted) {
-                        ringer = RingtoneManager.getRingtone(this, RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE));
-                        if (ringer != null) {
-                            ringer.setAudioAttributes(new AudioAttributes.Builder()
-                                .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
-                                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                                .build());
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) ringer.setLooping(true);
-                            ringer.play();
-                        }
-                    }
-                } else {
+                // Resolve the preset file, then `/ringtones/default.*`, then a
+                // bundled raw asset; the device default ringtone is the last resort.
+                boolean started = startRingerFromFile(ringtoneId)
+                    || startRingerFromFile("default")
+                    || startRingerFromRaw(ringtoneId);
+                if (!started) {
                     ringer = RingtoneManager.getRingtone(this, RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE));
                     if (ringer != null) {
                         ringer.setAudioAttributes(new AudioAttributes.Builder()
@@ -204,21 +192,14 @@ public class IncomingCallService extends Service {
                     }
                 }
             }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                vibrator = (Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
-                if (vibrator != null) {
-                    vibrator.vibrate(VibrationEffect.createWaveform(
-                        new long[] { 0, 180, 120, 180, 520, 180, 120, 180, 620 },
-                        new int[] { 0, 180, 80, 180, 0, 180, 80, 180, 0 },
-                        0
-                    ));
+            long[] pattern = getVibratePattern();
+            vibrator = (Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
+            if (vibrator != null) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    vibrator.vibrate(VibrationEffect.createWaveform(pattern, 0));
+                } else {
+                    vibrator.vibrate(pattern, 0);
                 }
-            } else {
-                vibrator = (Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
-                if (vibrator != null) vibrator.vibrate(
-                    new long[] { 0, 180, 120, 180, 520, 180, 120, 180, 620 },
-                    0
-                );
             }
         } catch (Exception error) {
             stopRingerAndVibration();
@@ -280,6 +261,23 @@ public class IncomingCallService extends Service {
         } catch (Exception error) {
             return "elegant";
         }
+    }
+
+    /** Vibration pattern paired to the selected ringtone (falls back to the shared pulse). */
+    private long[] getVibratePattern() {
+        try {
+            SharedPreferences preferences = getSharedPreferences("nexus.call", MODE_PRIVATE);
+            String stored = preferences.getString("ringtone_pattern", null);
+            if (stored != null && !stored.trim().isEmpty()) {
+                String[] parts = stored.split(",");
+                long[] pattern = new long[parts.length];
+                for (int i = 0; i < parts.length; i++) {
+                    pattern[i] = Long.parseLong(parts[i].trim());
+                }
+                if (pattern.length >= 2) return pattern;
+            }
+        } catch (Exception ignored) { }
+        return DEFAULT_VIBRATE_PATTERN;
     }
 
     @SuppressWarnings("unchecked")

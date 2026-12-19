@@ -21,8 +21,9 @@ export async function setNativeCallRingtone(ringtoneId) {
   const capacitor = globalThis.Capacitor
   const plugin = capacitor?.Plugins?.NexusPush
   if (typeof plugin?.setRingtone !== 'function') return false
+  const preset = CALL_RINGTONES.find((item) => item.id === ringtoneId)
   try {
-    await plugin.setRingtone({ ringtoneId })
+    await plugin.setRingtone({ ringtoneId, vibratePattern: preset?.vibratePattern })
     return true
   } catch {
     return false

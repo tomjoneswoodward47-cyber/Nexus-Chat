@@ -1,3 +1,5 @@
+import { DEFAULT_VIBRATE_PATTERN } from './ringtones.manifest.ts'
+
 const NATIVE_PUSH_PLUGIN = 'NexusPush'
 
 function nativePushPlugin() {
@@ -11,18 +13,25 @@ function nativePushPlugin() {
   return null
 }
 
-export async function startCallVibration() {
+/**
+ * Starts the continuous rhythmic vibration for an incoming call.
+ *
+ * `pattern` is the millisecond on/off pulse paired to the selected ringtone
+ * (see `ringtones.manifest`); it defaults to the shared call pulse.
+ */
+export async function startCallVibration(pattern = DEFAULT_VIBRATE_PATTERN) {
+  const pulses = Array.isArray(pattern) && pattern.length ? pattern : DEFAULT_VIBRATE_PATTERN
   const plugin = nativePushPlugin()
   if (plugin && typeof plugin.startVibration === 'function') {
     try {
-      await plugin.startVibration({ pattern: [0, 180, 120, 180, 520, 180, 120, 180, 620] })
+      await plugin.startVibration({ pattern: pulses })
       return true
     } catch {
       // Fall through to the browser vibration API.
     }
   }
   if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
-    try { return navigator.vibrate([0, 180, 120, 180, 520, 180, 120, 180, 620]) } catch { return false }
+    try { return navigator.vibrate(pulses) } catch { return false }
   }
   return false
 }

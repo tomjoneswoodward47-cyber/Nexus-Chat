@@ -1,6 +1,7 @@
 import { readFromStorageQuick } from './settings-store.js'
-import { startCallVibration, stopCallVibration } from './callHaptics.js'
-import { CALL_RINGTONES, readCallRingtoneId } from './callRingtones.js'
+import { readCallRingtoneId } from './callRingtones.js'
+import { createRingtonePlayer } from './ringtonePlayer.js'
+import { DEFAULT_RINGTONE_ID, getRingtonePreset } from './ringtones.manifest.ts'
 
 let sharedContext = null
 
@@ -14,6 +15,9 @@ function getContext() {
   return sharedContext
 }
 
+// Outgoing-call ringback is the only synthesized tone left: there is no ringback
+// file to drop in, and it is not a ringtone preset. Everything a caller hears
+// for the incoming ringer comes from the dropped-in `.mp3`/`.wav` files.
 function burst(context, destination, frequencies, duration, volume) {
   const now = context.currentTime
   const gain = context.createGain()
@@ -40,12 +44,11 @@ function burst(context, destination, frequencies, duration, volume) {
 }
 
 export function createCallToneController({ volume = 0.22 } = {}) {
+  const player = createRingtonePlayer({ volume })
   let ringbackTimer = null
-  let ringerTimer = null
   let ringbackActive = false
   let ringerActive = false
   let stopNodes = new Set()
-  let ringerAudio = null
 
   const stopRingback = () => {
     ringbackActive = false
@@ -55,25 +58,7 @@ export function createCallToneController({ volume = 0.22 } = {}) {
     stopNodes.clear()
   }
 
-  const stopRinger = () => {
-    ringerActive = false
-    if (ringerTimer) clearInterval(ringerTimer)
-    ringerTimer = null
-    stopNodes.forEach((stop) => stop())
-    stopNodes.clear()
-    if (ringerAudio) {
-      try { ringerAudio.pause(); ringerAudio.currentTime = 0 } catch { /* already stopped */ }
-      ringerAudio = null
-    }
-    stopCallVibration()
-  }
-
-  const stopAll = () => {
-    stopRingback()
-    stopRinger()
-  }
-
-  const startPattern = async (kind) => {
+  const startRingbackPattern = async () => {
     const context = getContext()
     if (!context) return false
     try {
@@ -85,21 +70,20 @@ export function createCallToneController({ volume = 0.22 } = {}) {
     destination.gain.value = 1
     destination.connect(context.destination)
 
-    const ringback = kind === 'ringback'
     const play = () => {
-      if (ringback ? !ringbackActive : !ringerActive) return
-      const stop = burst(context, destination,
-        ringback ? [440, 480] : [480, 620],
-        ringback ? 1.8 : 1.0,
-        Math.max(0, Math.min(1, volume)),
-      )
+      if (!ringbackActive) return
+      const stop = burst(context, destination, [440, 480], 1.8, Math.max(0, Math.min(1, volume)))
       stopNodes.add(stop)
     }
     play()
-    const timer = setInterval(play, ringback ? 4000 : 3000)
-    if (ringback) ringbackTimer = timer
-    else ringerTimer = timer
+    ringbackTimer = setInterval(play, 4000)
     return true
+  }
+
+  const stopRinger = (callId) => {
+    const stopped = player.stopAlert(callId)
+    if (stopped) ringerActive = false
+    return stopped
   }
 
   return {
@@ -107,31 +91,35 @@ export function createCallToneController({ volume = 0.22 } = {}) {
       if (ringbackActive) return true
       stopRinger()
       ringbackActive = true
-      return startPattern('ringback')
+      return startRingbackPattern()
     },
     stopRingback,
-    startRinger() {
+    startRinger(callId) {
       if (ringerActive) return true
       stopRingback()
       ringerActive = true
       if (globalThis.Capacitor?.isNativePlatform?.()) {
         return true
       }
-      startCallVibration()
-      if (readFromStorageQuick('notificationSound', true) === false) return true
-      const ringtoneId = readCallRingtoneId()
-      const preset = CALL_RINGTONES.find((item) => item.id === ringtoneId) || CALL_RINGTONES[1]
-      try {
-        ringerAudio = new Audio(preset.asset)
-        ringerAudio.loop = true
-        ringerAudio.volume = Math.max(0, Math.min(1, volume))
-        void ringerAudio.play().catch(() => {})
-        return true
-      } catch {
-        return false
-      }
+      // Resolve the selected preset to its own file; missing audio is silent
+      // (no beep substitute) but the call still vibrates with the paired pattern.
+      const preset = getRingtonePreset(readCallRingtoneId()) || getRingtonePreset(DEFAULT_RINGTONE_ID)
+      const soundOn = readFromStorageQuick('notificationSound', true) !== false
+      void player.play({
+        id: preset?.id,
+        paths: preset?.paths,
+        loop: true,
+        callId,
+        audio: soundOn,
+        vibrate: true,
+        vibratePattern: preset?.vibratePattern,
+      })
+      return true
     },
     stopRinger,
-    stopAll,
+    stopAll() {
+      stopRingback()
+      stopRinger()
+    },
   }
 }

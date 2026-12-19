@@ -64,7 +64,7 @@ public class NexusPushPlugin: CAPPlugin, CAPBridgedPlugin, CXProviderDelegate {
     }
 
     @objc func setRingtone(_ call: CAPPluginCall) {
-        let ringtoneId = call.getString("ringtoneId") ?? "system_default"
+        let ringtoneId = call.getString("ringtoneId") ?? "elegant"
         UserDefaults.standard.set(ringtoneId, forKey: "nexus.call.ringtone")
         let configuration = CXProviderConfiguration(localizedName: "Nexus Chat")
         configuration.supportedHandleTypes = [.generic]
@@ -93,7 +93,8 @@ public class NexusPushPlugin: CAPPlugin, CAPBridgedPlugin, CXProviderDelegate {
                 let directory = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
                     .appendingPathComponent("ringtones", isDirectory: true)
                 try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-                let destination = directory.appendingPathComponent("\(ringtoneId).wav")
+                let fileExtension = url.pathExtension.isEmpty ? "wav" : url.pathExtension
+                let destination = directory.appendingPathComponent("\(ringtoneId).\(fileExtension)")
                 try? FileManager.default.removeItem(at: destination)
                 try FileManager.default.moveItem(at: location, to: destination)
                 call.resolve(["uri": destination.absoluteString])
@@ -141,35 +142,49 @@ public class NexusPushPlugin: CAPPlugin, CAPBridgedPlugin, CXProviderDelegate {
             if let error = error {
                 NSLog("Nexus CallKit incoming call report failed: \(error.localizedDescription)")
             }
-            startRingtone()
+            self.startRingtone()
         }
+    }
 
-        private func startRingtone() {
-            stopRingtone()
-            let ringtoneId = UserDefaults.standard.string(forKey: "nexus.call.ringtone") ?? "system_default"
-            guard ringtoneId != "system_default" else { return }
-            let cached = (try? FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true))?
-                .appendingPathComponent("ringtones/\(ringtoneId).wav")
-            let url = (cached?.isFileURL == true && FileManager.default.fileExists(atPath: cached!.path) ? cached : nil)
-                ?? Bundle.main.url(forResource: ringtoneId, withExtension: "wav", subdirectory: "ringtones")
-                ?? Bundle.main.url(forResource: ringtoneId, withExtension: "wav")
-            guard let url = url else { return }
-            do {
-                let player = try AVAudioPlayer(contentsOf: url)
-                player.numberOfLoops = -1
-                player.volume = 1.0
-                player.prepareToPlay()
-                player.play()
-                ringtonePlayer = player
-            } catch {
-                NSLog("Nexus ringtone playback failed: \(error.localizedDescription)")
+    /// Resolves a preset id to its own file, trying `.mp3` before `.wav`, first
+    /// in the downloaded app-support cache, then the bundled `ringtones/`
+    /// folder, then the bundle root.
+    private func ringtoneURL(for id: String) -> URL? {
+        let fileManager = FileManager.default
+        let supportDirectory = try? fileManager.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+        for fileExtension in ["mp3", "wav"] {
+            if let directory = supportDirectory {
+                let cached = directory.appendingPathComponent("ringtones/\(id).\(fileExtension)")
+                if fileManager.fileExists(atPath: cached.path) { return cached }
             }
+            if let bundled = Bundle.main.url(forResource: id, withExtension: fileExtension, subdirectory: "ringtones") { return bundled }
+            if let root = Bundle.main.url(forResource: id, withExtension: fileExtension) { return root }
         }
+        return nil
+    }
 
-        private func stopRingtone() {
-            ringtonePlayer?.stop()
-            ringtonePlayer = nil
+    private func startRingtone() {
+        stopRingtone()
+        let ringtoneId = UserDefaults.standard.string(forKey: "nexus.call.ringtone") ?? "elegant"
+        // Fall back to `/ringtones/default.*` so a call still rings once any file
+        // is dropped in; if nothing exists yet, sound stays off — the CallKit UI
+        // still appears and the call keeps its lifecycle.
+        guard let url = ringtoneURL(for: ringtoneId) ?? ringtoneURL(for: "default") else { return }
+        do {
+            let player = try AVAudioPlayer(contentsOf: url)
+            player.numberOfLoops = -1
+            player.volume = 1.0
+            player.prepareToPlay()
+            player.play()
+            ringtonePlayer = player
+        } catch {
+            NSLog("Nexus ringtone playback failed: \(error.localizedDescription)")
         }
+    }
+
+    private func stopRingtone() {
+        ringtonePlayer?.stop()
+        ringtonePlayer = nil
     }
 
     private func endCallKitCall(callId: String) {

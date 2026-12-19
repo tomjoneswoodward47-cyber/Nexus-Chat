@@ -111,10 +111,25 @@ hidden instead of shown as a dead link:
 | Codeberg | `VITE_CODEBERG_URL` |
 | SourceForge | `VITE_SOURCEFORGE_URL` |
 
-F-Droid and IzzyOnDroid are not offered. Both catalogues require an
-all-free-software dependency set, and this app depends on Google Firebase Cloud
-Messaging (`com.google.firebase:firebase-messaging`) for incoming-call push, so
-it cannot pass their inclusion policy.
+### F-Droid and IzzyOnDroid
+
+Nexus Chat's own code, like the rest of this repository, is MIT-licensed free
+software. The Android build, however, links Google Firebase Cloud Messaging
+(`com.google.firebase:firebase-messaging`) for incoming-call push, and each
+catalogue treats that proprietary dependency differently:
+
+- **F-Droid** forbids proprietary dependencies in the build it distributes — its
+  inclusion policy names Google Play Services and Firebase explicitly — and
+  expects upstream to offer a FLOSS build flavour that omits them. F-Droid
+  inclusion therefore requires a Firebase-free Android build flavour; the
+  default build cannot qualify as-is.
+- **IzzyOnDroid** tolerates proprietary components that are essential to an
+  app's core functionality, flagging them with the `NonFreeComp` anti-feature;
+  only trackers, ads and analytics are excluded outright. A listing there is
+  achievable.
+
+Neither listing exists yet. When one does, it is surfaced in the dropdown via
+`VITE_FDROID_URL` or `VITE_IZZY_URL`.
 
 ## Version numbering
 

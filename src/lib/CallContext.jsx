@@ -234,7 +234,12 @@ export function CallProvider({ children }) {
   // The active self-hosted signalling client, set once it connects. When null
   // (the default), call control falls back to the Supabase Realtime inbox.
   const backendRef = useRef(null)
-  const callActionRef = useRef({ answer: null, decline: null, end: null })
+  // Native (CallKit / Telecom) call actions. Held in refs because the push
+  // listener is registered once, while the handlers it maps to change every
+  // render. `pendingNativeActionRef` parks an action that arrives before its
+  // call is set up (a cold start launched from the incoming-call notification).
+  const nativeActionRef = useRef(null)
+  const pendingNativeActionRef = useRef(null)
   const toneControllerRef = useRef(createCallToneController())
   const toneStateRef = useRef(createCallToneState())
 
@@ -1236,9 +1241,14 @@ export function CallProvider({ children }) {
         handleRing(call)
       },
       onAction: (action) => {
-        if (action.type === 'answer') callActionRef.current.answer?.()
-        if (action.type === 'decline') callActionRef.current.decline?.()
-        if (action.type === 'end') callActionRef.current.end?.()
+        if (!action || typeof action.type !== 'string') return
+        // Route every native control (answer / decline / end / mute) through the
+        // same handlers the in-app buttons use. An action can arrive before its
+        // call exists - notably on a cold start launched straight from the
+        // incoming-call notification - so it is queued and replayed rather than
+        // dropped, which is what made answering unusable in that case.
+        const handled = nativeActionRef.current?.(action) === true
+        if (!handled) pendingNativeActionRef.current = action
       },
     }).then((fn) => {
       if (active) stop = fn
@@ -1249,6 +1259,17 @@ export function CallProvider({ children }) {
       stop()
     }
   }, [userId, handleRing])
+
+  // Replays a native call action that arrived before its call was ready (an
+  // answer/decline from a cold-start notification, or a mute before the
+  // transport existed). Retried on each call-state change until it lands, so a
+  // tap on the native call UI is never lost to a startup race.
+  useEffect(() => {
+    if (!call) return
+    const pending = pendingNativeActionRef.current
+    if (!pending) return
+    if (nativeActionRef.current?.(pending) === true) pendingNativeActionRef.current = null
+  }, [call])
 
   // Opt-in Centrifugo transport: when VITE_REALTIME_URL is configured, also join
   // the user's call inbox so a wake-up reaches this device even when the browser
@@ -1520,8 +1541,6 @@ export function CallProvider({ children }) {
     endCallInternal({ error: '' })
   }, [endCallInternal])
 
-  callActionRef.current = { answer: acceptCall, decline: declineCall, end: endCall }
-
   // Blind transfer: hand an active call to another contact. The target is rung
   // first (so a failed transfer leaves the live call untouched), then the peer
   // is told to expect them, then this device drops out silently — a normal hangup
@@ -1583,6 +1602,36 @@ export function CallProvider({ children }) {
       video: current.localVideo,
     }))
   }, [patchCall, sendCall])
+
+  // Maps a native (CallKit / Telecom) action onto the same handlers the in-app
+  // controls use, so the on-screen button and the OS call UI can never disagree.
+  // Returns true once applied, or false when the call (or, for mute, the live
+  // transport) is not ready yet, so the caller can hold the action and retry.
+  const applyNativeCallAction = useCallback((action) => {
+    if (!action || typeof action.type !== 'string') return false
+    const current = callRef.current
+    if (!current || current.state === 'ended') return false
+    if (action.callId && String(action.callId) !== current.id) return false
+    if (action.type === 'answer') {
+      if (current.direction !== 'incoming' || current.state !== 'ringing') return false
+      acceptCall()
+      return true
+    }
+    if (action.type === 'decline') { declineCall(); return true }
+    if (action.type === 'end') { endCall(); return true }
+    if (action.type === 'mute') {
+      // Mute toggles the live transport; without a track there is nothing to
+      // switch, so hold the action until the call has connected.
+      if (!transportRef.current) return false
+      const muted = action.muted !== false
+      if (Boolean(current.muted) === muted) return true
+      toggleMute()
+      return true
+    }
+    return false
+  }, [acceptCall, declineCall, endCall, toggleMute])
+
+  nativeActionRef.current = applyNativeCallAction
 
   // Upgrades an active voice call to video on the live peer connection, so the
   // audio session and the timer keep running through the switch.

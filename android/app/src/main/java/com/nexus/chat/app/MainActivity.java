@@ -46,9 +46,17 @@ public class MainActivity extends BridgeActivity {
         payload.put("expiresAt", parsePositiveLong(intent.getStringExtra("expiresAt"), System.currentTimeMillis() + 45000));
         payload.put("sipStage", "183".equals(intent.getStringExtra("sipStage")) ? "183" : "180");
 
+        boolean answered = CallNotifications.isAnswerIntent(intent);
         // Clear the action so a re-delivered intent (config change / process restore) does not re-ring.
         intent.setAction(null);
         NexusPushPlugin.emitCall(this, payload);
+        // A tap on the notification's Answer button answers the call in one step. The action is held
+        // by the call layer until the ringing session exists (it may arrive before the WebView has
+        // finished handling the call payload above), so it is never lost to the startup race.
+        if (answered) {
+            Object callId = payload.get("callId");
+            if (callId != null) NexusPushPlugin.emitCallAction(this, "answer", callId.toString());
+        }
     }
 
     private static long parsePositiveLong(String value, long fallback) {

@@ -21,13 +21,13 @@ test('the control bar exposes a mic mute control with distinct muted feedback', 
   // Muted and active states differ in icon, colour and label.
   assert.ok(overlay.includes('<MicOff className="h-5 w-5" />'))
   assert.ok(overlay.includes('<Mic className="h-5 w-5" />'))
-  assert.ok(overlay.includes("call.muted ? 'bg-red-600 ring-2 ring-red-400/50 hover:bg-red-700'"))
+  assert.ok(overlay.includes("call.muted ? 'bg-red-600/90 ring-1 ring-red-400/40'"))
   assert.ok(overlay.includes('pressed={call.muted === true}'))
   assert.ok(overlay.includes("{call.muted ? 'Muted' : 'Mute'}"))
 })
 
 test('the speaker control switches routes with a sliding knob and route label', () => {
-  assert.ok(overlay.includes('{speakerphoneSupported && ('))
+  assert.ok(overlay.includes('{speakerphoneSupported && canShowLoudspeaker && ('))
   assert.ok(overlay.includes('Switch to loudspeaker'))
   assert.ok(overlay.includes('Switch to earpiece'))
   assert.ok(overlay.includes('pressed={call.speakerphone === true}'))

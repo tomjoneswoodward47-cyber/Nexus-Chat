@@ -43,6 +43,8 @@ public final class CallNotifications {
     private static final String EXTRA_SEQ = "seq";
     private static final String EXTRA_EXPIRES_AT = "expiresAt";
     private static final String EXTRA_SIP_STAGE = "sipStage";
+    /** Marks a launch intent fired by the notification's Answer button, so it answers on open. */
+    private static final String EXTRA_ANSWER = "answerCall";
 
     private CallNotifications() {}
 
@@ -90,8 +92,8 @@ public final class CallNotifications {
         String text = "video".equals(kind) ? "Incoming video call" : "Incoming voice call";
 
         int piFlags = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
-        PendingIntent contentIntent = PendingIntent.getActivity(context, 0, launchIntent(context, payload), piFlags);
-        PendingIntent fullScreenIntent = PendingIntent.getActivity(context, 1, launchIntent(context, payload), piFlags);
+        PendingIntent contentIntent = PendingIntent.getActivity(context, 0, launchIntent(context, payload, false), piFlags);
+        PendingIntent fullScreenIntent = PendingIntent.getActivity(context, 1, launchIntent(context, payload, false), piFlags);
 
         NotificationCompat.Builder builder = new NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_call)
@@ -108,13 +110,18 @@ public final class CallNotifications {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             Person caller = new Person.Builder().setName(fromName).setImportant(true).build();
 
-            // Answer opens the app so the WebView can show the in-app call UI.
+            // Answer opens the app AND reports the answer, so a tap on the notification answers the
+            // call in one step (matching the iOS CallKit Answer action) instead of only opening the
+            // in-app ringing screen.
             PendingIntent answerIntent = PendingIntent.getActivity(
-                context, 2, launchIntent(context, payload), piFlags
+                context, 2, launchIntent(context, payload, true), piFlags
             );
 
-            // Decline asks the foreground service to stop and clear the notification.
-            Intent decline = new Intent(context, IncomingCallService.class).setAction(IncomingCallService.ACTION_END);
+            // Decline stops the foreground service and reports the decline to the call layer so the
+            // caller hears "declined" rather than ringing out to "no answer".
+            Intent decline = new Intent(context, IncomingCallService.class)
+                .setAction(IncomingCallService.ACTION_DECLINE)
+                .putExtra(IncomingCallService.EXTRA_CALL_ID, stringValue(payload, "callId", null));
             PendingIntent declineIntent = PendingIntent.getService(context, 3, decline, piFlags);
 
             builder.setStyle(NotificationCompat.CallStyle.forIncomingCall(caller, declineIntent, answerIntent));
@@ -139,7 +146,12 @@ public final class CallNotifications {
         NotificationManagerCompat.from(context).cancel(IncomingCallService.NOTIFICATION_ID);
     }
 
-    private static Intent launchIntent(Context context, Map<String, Object> payload) {
+    /** True when the launch came from the notification's Answer button (rather than its body). */
+    public static boolean isAnswerIntent(Intent intent) {
+        return intent != null && intent.getBooleanExtra(EXTRA_ANSWER, false);
+    }
+
+    private static Intent launchIntent(Context context, Map<String, Object> payload, boolean answer) {
         Intent intent = new Intent(context, MainActivity.class);
         intent.setAction(ACTION_INCOMING_CALL);
         intent.setFlags(
@@ -154,6 +166,7 @@ public final class CallNotifications {
         intent.putExtra(EXTRA_SEQ, stringValue(payload, "seq", "1"));
         intent.putExtra(EXTRA_EXPIRES_AT, stringValue(payload, "expiresAt", String.valueOf(System.currentTimeMillis() + 45000)));
         intent.putExtra(EXTRA_SIP_STAGE, stringValue(payload, "sipStage", "180"));
+        intent.putExtra(EXTRA_ANSWER, answer);
         return intent;
     }
 

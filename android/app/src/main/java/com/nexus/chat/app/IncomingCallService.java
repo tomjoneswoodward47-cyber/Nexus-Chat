@@ -37,7 +37,15 @@ public class IncomingCallService extends Service {
 
     public static final String ACTION_START = "com.nexus.chat.app.action.START_INCOMING_CALL";
     public static final String ACTION_END = "com.nexus.chat.app.action.END_INCOMING_CALL";
+    /**
+     * Stops the ring because the user declined from the call notification. Distinct from
+     * {@link #ACTION_END}, which the web layer uses to stand the ring down after it has already
+     * handled the call itself: only this action reports the decline back to the call layer, so a
+     * notification decline tells the caller while an in-app answer/decline does not loop back.
+     */
+    public static final String ACTION_DECLINE = "com.nexus.chat.app.action.DECLINE_INCOMING_CALL";
     public static final String EXTRA_PAYLOAD = "payload";
+    public static final String EXTRA_CALL_ID = "callId";
     public static final int NOTIFICATION_ID = 0x4E58; // "NX"
     /** Rhythmic pulse used when the selected preset does not define its own. */
     private static final long[] DEFAULT_VIBRATE_PATTERN = { 0, 180, 120, 180, 520, 180, 120, 180, 620 };
@@ -66,6 +74,16 @@ public class IncomingCallService extends Service {
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         if (intent != null && ACTION_END.equals(intent.getAction())) {
+            return endIncomingCall();
+        }
+        if (intent != null && ACTION_DECLINE.equals(intent.getAction())) {
+            // The user rejected the call from the notification. Report it so the caller is told the
+            // call was declined rather than left ringing until it times out as "no answer".
+            String declinedId = intent.getStringExtra(EXTRA_CALL_ID);
+            if (declinedId == null || declinedId.isEmpty()) declinedId = activeCallId;
+            if (declinedId != null && !declinedId.isEmpty()) {
+                NexusPushPlugin.emitCallAction(this, "decline", declinedId);
+            }
             return endIncomingCall();
         }
 

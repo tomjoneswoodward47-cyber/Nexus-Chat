@@ -226,7 +226,9 @@ public class NexusPushPlugin: CAPPlugin, CAPBridgedPlugin, CXProviderDelegate {
     }
 
     public func provider(_ provider: CXProvider, perform action: CXSetMutedCallAction) {
-        notifyListeners("callAction", data: ["type": "mute", "muted": action.isMuted])
+        // Carry the call id so the mute maps onto the right call when more than one is known.
+        let callId = callIdByUuid[action.callUUID] ?? action.callUUID.uuidString
+        notifyListeners("callAction", data: ["type": "mute", "callId": callId, "muted": action.isMuted])
         action.fulfill()
     }
 

@@ -57,7 +57,7 @@ test('participant tiles animate in as the peer joins', () => {
 })
 
 test('media controls give press feedback and stay accessible', () => {
-  assert.ok(overlay.includes('active:scale-90'))
+  assert.ok(overlay.includes('active:scale-[0.98]'))
   assert.ok(overlay.includes('focus-visible:ring-2 focus-visible:ring-white/70'))
   assert.ok(overlay.includes('aria-pressed={pressed}'))
   assert.ok(overlay.includes('aria-label={label}'))

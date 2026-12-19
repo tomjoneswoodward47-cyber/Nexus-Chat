@@ -59,6 +59,8 @@ public class NexusPushPlugin extends Plugin {
     private static NexusPushPlugin instance;
     private static String cachedToken;
     private static JSObject pendingCall;
+    /** A native call action (answer/decline/mute) that arrived before the WebView existed. */
+    private static JSObject pendingAction;
     /** Fallback pulse used when the JS layer does not supply a per-ringtone pattern. */
     private static final long[] DEFAULT_VIBRATE_PATTERN = { 0, 180, 120, 180, 520, 180, 120, 180, 620 };
     private Vibrator vibrator;
@@ -133,6 +135,10 @@ public class NexusPushPlugin extends Plugin {
         if (pendingCall != null) {
             notifyListeners("callNotification", pendingCall, true);
         }
+        if (pendingAction != null) {
+            notifyListeners("callAction", pendingAction, true);
+            pendingAction = null;
+        }
     }
 
     private void registerSelfManagedPhoneAccount() {
@@ -148,12 +154,20 @@ public class NexusPushPlugin extends Plugin {
         telecom.registerPhoneAccount(account);
     }
 
+    /**
+     * Emits a native call action to the web layer. The handler maps these onto the same
+     * answer/decline/end/mute code paths as the in-app buttons. When the WebView is not alive yet
+     * (a cold start launched from the call notification's Answer button) the action is cached and
+     * replayed once the plugin loads, so a tap is never silently dropped.
+     */
     public static void emitCallAction(Context context, String type, String callId) {
         JSObject data = new JSObject();
         data.put("type", type);
         data.put("callId", callId);
         if (instance != null) {
             instance.notifyListeners("callAction", data, true);
+        } else {
+            pendingAction = data;
         }
     }
 
@@ -180,6 +194,7 @@ public class NexusPushPlugin extends Plugin {
     public void dismissCall(PluginCall call) {
         IncomingCallService.end(getContext());
         pendingCall = null;
+        pendingAction = null;
         call.resolve();
     }
 

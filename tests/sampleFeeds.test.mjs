@@ -21,7 +21,7 @@ const NOW = Date.UTC(2026, 0, 15, 12, 0, 0)
 
 test('the author cast spans the required countries with full locale metadata', () => {
   const countries = new Set(FEED_AUTHORS.map((author) => author.countryName))
-  for (const name of ['Nigeria', 'Japan', 'Brazil', 'France', 'India', 'Germany', 'Kenya', 'Mexico', 'South Korea', 'United States']) {
+  for (const name of ['Japan', 'Brazil', 'France', 'India', 'Germany', 'Kenya', 'Mexico', 'South Korea', 'United States']) {
     assert.ok(countries.has(name), `missing author for ${name}`)
   }
   for (const author of FEED_AUTHORS) {
@@ -105,6 +105,25 @@ test('posts carry the locale metadata the feed renders', () => {
     assert.ok(post.flagEmoji)
     assert.equal(post.language, post.nativeLanguage)
     assert.ok(post.createdAt.startsWith('2026-01-15'))
+  }
+})
+
+test('a share of generated posts carry valid photo media', () => {
+  const history = createSampleFeeds({ now: NOW })
+  const withMedia = history.filter((post) => post.media.length > 0)
+  assert.ok(withMedia.length > 0, 'expected some generated posts to carry photos')
+  assert.ok(withMedia.length < history.length, 'not every post should carry photos')
+  for (const post of withMedia) {
+    assert.ok(post.media.length >= 1 && post.media.length <= 3, `unexpected media count ${post.media.length}`)
+    for (const item of post.media) {
+      assert.equal(item.type, 'image')
+      assert.match(item.url, /^https:\/\//, 'media must be an absolute https photo URL')
+      assert.ok(item.name, 'media needs a file name')
+    }
+  }
+  // Posts without media still expose an (empty) array so the feed never branches.
+  for (const post of createDailyBatch('2026-01-15', { now: NOW })) {
+    assert.ok(Array.isArray(post.media))
   }
 })
 

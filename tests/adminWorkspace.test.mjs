@@ -34,6 +34,7 @@ test('the admin navigation owns its own complete route list', () => {
     '/admin/users',
     '/admin/members',
     '/admin/feed',
+    '/admin/notifications',
     '/admin/verification',
     '/admin/diagnostics',
   ]) {

@@ -124,7 +124,7 @@ function ComposerMedia({ item }) {
 function MediaGrid({ media }) {
   if (!media?.length) return null
   return (
-    <div className={`grid gap-1 px-4 pb-3 ${media.length === 1 ? 'grid-cols-1' : 'grid-cols-2'}`}>
+    <div className={`grid gap-1 px-4 pb-3 sm:px-5 ${media.length === 1 ? 'grid-cols-1' : 'grid-cols-2'}`}>
       {media.map((item, index) => (
         <div key={`${item.url}-${index}`} className="overflow-hidden rounded-xl border border-border bg-black/5">
           <GridMedia item={item} index={index} />
@@ -1012,34 +1012,35 @@ export default function FeedsPage() {
             const myReaction = feed.reactedBy?.[String(user?.id)]
             const hidden = feed.status !== 'active'
             return (
-              <article key={feed.id} id={`post-${feed.id}`} data-testid="feed-post" className={`nx-card rounded-xl border bg-card shadow-sm ${hidden ? 'opacity-80' : 'border-border'}`}>
-                <div className="flex items-center justify-between p-4">
-                  <div className="flex items-center gap-3">
-                    <Avatar src={feed.userAvatar} alt={feed.userName} size="md" />
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <span className="font-bold text-foreground">{feed.userName}</span>
-                        {feed.isAdminPost && (
-                          <span className="rounded-full bg-primary px-2 py-0.5 text-[10px] font-medium text-primary-foreground">Official</span>
-                        )}
-                        {feed.language && (
-                          <span title={`Written in ${feed.language}`} className="rounded-full bg-badge-blue/15 px-2 py-0.5 text-[10px] font-medium text-badge-blue">
-                            {feed.language}
-                          </span>
-                        )}
-                        {hidden && <span className="rounded-full bg-destructive/10 px-2 py-0.5 text-[10px] text-destructive">{feed.status}</span>}
-                      </div>
-                      {(feed.authorHandle || feed.countryName) && (
-                        <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-                          {feed.flagEmoji && <span aria-hidden="true">{feed.flagEmoji}</span>}
-                          {feed.countryName && <span>{feed.countryName}</span>}
-                          {feed.authorHandle && <span className="truncate">@{feed.authorHandle}</span>}
-                        </p>
+              <article key={feed.id} id={`post-${feed.id}`} data-testid="feed-post" className={`nx-card overflow-hidden rounded-2xl border bg-card shadow-sm transition-shadow hover:shadow-md ${hidden ? 'border-dashed border-border opacity-80' : 'border-border'}`}>
+                <div className="flex items-start gap-3 p-4 sm:p-5">
+                  <Avatar src={feed.userAvatar} alt={feed.userName} size="md" className="shrink-0 ring-2 ring-primary/10" />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                      <span className="truncate text-[15px] font-semibold text-foreground">{feed.userName}</span>
+                      {feed.isAdminPost && (
+                        <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-primary">Official</span>
                       )}
-                      <FeedTimestamp createdAt={feed.createdAt} now={now} className="text-xs text-muted-foreground" edited={feed.edited} />
+                      {hidden && (
+                        <span className="rounded-full bg-destructive/10 px-2 py-0.5 text-[10px] font-semibold text-destructive">{feed.status}</span>
+                      )}
                     </div>
+                    <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
+                      {feed.authorHandle && <span className="font-medium text-foreground/70">@{feed.authorHandle}</span>}
+                      {(feed.flagEmoji || feed.countryName) && <span aria-hidden="true">·</span>}
+                      {feed.flagEmoji && <span aria-hidden="true">{feed.flagEmoji}</span>}
+                      {feed.countryName && <span>{feed.countryName}</span>}
+                      {feed.language && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span title={`Written in ${feed.language}`}>{feed.language}</span>
+                        </>
+                      )}
+                      <span aria-hidden="true">·</span>
+                      <FeedTimestamp createdAt={feed.createdAt} now={now} edited={feed.edited} />
+                    </p>
                   </div>
-                  <div className="relative">
+                  <div className="relative -mr-1 -mt-1 shrink-0">
                     <button onClick={() => setMenuFeedId(menuFeedId === feed.id ? null : feed.id)} className="rounded-full p-2 hover:bg-muted" title="Post options">
                       <EllipsisHorizontalIcon className="h-5 w-5 text-muted-foreground" />
                     </button>
@@ -1068,32 +1069,32 @@ export default function FeedsPage() {
                   </div>
                 </div>
 
-                {feed.content && <p className="whitespace-pre-wrap px-4 pb-3 leading-relaxed text-foreground">{feed.content}</p>}
+                {feed.content && <p className="whitespace-pre-wrap px-4 pb-3 text-[15px] leading-relaxed text-foreground sm:px-5">{feed.content}</p>}
                 <MediaGrid media={feed.media} />
 
-                <div className="flex items-center justify-between border-b border-border px-4 py-2">
+                <div className="flex items-center justify-between gap-2 px-4 pb-2 pt-1 sm:px-5">
                   <ReactionSummary reactions={feed.reactions} reactedBy={feed.reactedBy} userId={user?.id} />
-                  <button onClick={() => setActiveCommentFeedId(feed.id)} className="text-sm text-muted-foreground hover:underline">
-                    {feed.comments.length} comments
+                  <button onClick={() => setActiveCommentFeedId(feed.id)} className="text-xs font-medium text-muted-foreground transition hover:text-foreground hover:underline">
+                    {feed.comments.length} {feed.comments.length === 1 ? 'comment' : 'comments'}
                   </button>
                 </div>
 
-                <div className="relative flex items-center justify-between px-2 py-1">
+                <div className="relative mx-2 mb-2 flex items-center justify-between gap-1 border-t border-border pt-1 sm:mx-3">
                   <button
                     onClick={() => setReactionPickerId(reactionPickerId === feed.id ? null : feed.id)}
                     data-testid="post-react"
-                    className={`flex flex-1 items-center justify-center gap-2 rounded-md py-2 transition hover:bg-muted ${myReaction ? 'text-primary' : 'text-muted-foreground'}`}
+                    className={`flex flex-1 items-center justify-center gap-2 rounded-lg py-2 text-sm transition hover:bg-muted ${myReaction ? 'text-primary' : 'text-muted-foreground'}`}
                   >
-                    <HeartIcon className={`h-5 w-5 ${myReaction ? 'fill-current' : 'text-muted-foreground'}`} />
+                    <HeartIcon className={`h-[18px] w-[18px] ${myReaction ? 'fill-current' : ''}`} />
                     <span className="font-medium">{myReaction ? myReaction : 'React'}</span>
                   </button>
-                  <button onClick={() => setActiveCommentFeedId(feed.id)} data-testid="post-comment" className="flex flex-1 items-center justify-center gap-2 rounded-md py-2 text-muted-foreground transition hover:bg-muted">
-                    <ChatBubbleOvalLeftEllipsisIcon className="h-5 w-5 text-muted-foreground" />
-                    <span>Comment</span>
+                  <button onClick={() => setActiveCommentFeedId(feed.id)} data-testid="post-comment" className="flex flex-1 items-center justify-center gap-2 rounded-lg py-2 text-sm text-muted-foreground transition hover:bg-muted">
+                    <ChatBubbleOvalLeftEllipsisIcon className="h-[18px] w-[18px]" />
+                    <span className="font-medium">Comment</span>
                   </button>
-                  <button onClick={() => setActiveShareFeedId(feed.id)} data-testid="post-share" className="flex flex-1 items-center justify-center gap-2 rounded-md py-2 text-muted-foreground transition hover:bg-muted">
-                    <ShareIcon className="h-5 w-5 text-muted-foreground" />
-                    <span>Share</span>
+                  <button onClick={() => setActiveShareFeedId(feed.id)} data-testid="post-share" className="flex flex-1 items-center justify-center gap-2 rounded-lg py-2 text-sm text-muted-foreground transition hover:bg-muted">
+                    <ShareIcon className="h-[18px] w-[18px]" />
+                    <span className="font-medium">Share</span>
                   </button>
 
                   {reactionPickerId === feed.id && (

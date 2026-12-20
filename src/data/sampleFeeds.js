@@ -24,7 +24,6 @@ const DAY_MS = 86400000
 // A global, multi-lingual cast. Each author carries the locale metadata the
 // feed renders: name, handle, country, flag and the language they post in.
 export const FEED_AUTHORS = [
-  { id: 'author-ng-chidi', name: 'Chidi Okonkwo', handle: 'chidi_ok', countryName: 'Nigeria', countryCode: 'NG', flagEmoji: '🇳🇬', nativeLanguage: 'English' },
   { id: 'author-jp-kenji', name: 'Kenji Sato', handle: 'kenji.sato', countryName: 'Japan', countryCode: 'JP', flagEmoji: '🇯🇵', nativeLanguage: 'Japanese' },
   { id: 'author-jp-yuki', name: 'Yuki Tanaka', handle: 'yuki_t', countryName: 'Japan', countryCode: 'JP', flagEmoji: '🇯🇵', nativeLanguage: 'Japanese' },
   { id: 'author-br-larissa', name: 'Larissa Almeida', handle: 'lari.almeida', countryName: 'Brazil', countryCode: 'BR', flagEmoji: '🇧🇷', nativeLanguage: 'Portuguese' },
@@ -39,7 +38,6 @@ export const FEED_AUTHORS = [
   { id: 'author-kr-jiwoo', name: 'Ji-woo Park', handle: 'jiwoo.park', countryName: 'South Korea', countryCode: 'KR', flagEmoji: '🇰🇷', nativeLanguage: 'Korean' },
   { id: 'author-us-maya', name: 'Maya Chen', handle: 'maya.chen', countryName: 'United States', countryCode: 'US', flagEmoji: '🇺🇸', nativeLanguage: 'English' },
   { id: 'author-us-marcus', name: 'Marcus Bell', handle: 'marcus.bell', countryName: 'United States', countryCode: 'US', flagEmoji: '🇺🇸', nativeLanguage: 'English' },
-  { id: 'author-ng-adaeze', name: 'Adaeze Nwosu', handle: 'adaeze.n', countryName: 'Nigeria', countryCode: 'NG', flagEmoji: '🇳🇬', nativeLanguage: 'English' },
 ]
 
 // Post bodies per language, so a post reads in its author's own language.
@@ -218,6 +216,39 @@ export function buildPostComments(postId, { createdAt = Date.now(), authorId = '
   return comments
 }
 
+// ------------------------------------------------------------------- media
+//
+// The community preview should read like a real, image-forward feed, so a
+// deterministic slice of generated posts carries photos the same way a live
+// post does (rendered by MediaGrid in src/pages/FeedsPage.jsx). Photos are
+// addressed by seed, so a reload always resolves the same picture for a post.
+
+// Themed photo seeds, so an image sits alongside text of a matching mood.
+const MEDIA_TOPICS = ['city', 'coffee', 'mountain', 'street', 'harbour', 'forest', 'desk', 'skyline', 'garden', 'market', 'coastline', 'studio']
+
+// Portrait, square and landscape variants, mixed so a multi-image post reads
+// like a real gallery rather than a uniform grid.
+const MEDIA_SHAPES = [[1200, 900], [1080, 1080], [1200, 1500]]
+
+/** A stable photo URL for a seed. The same seed always resolves the same photo. */
+export function sampleMediaUrl(seed, width = 1200, height = 900) {
+  return `https://picsum.photos/seed/${encodeURIComponent(seed)}/${width}/${height}`
+}
+
+// Roughly two in five generated posts carry media and a few carry a small
+// gallery — enough to exercise both the single-image and multi-image layouts.
+// Uses its own PRNG so the post text, reactions and comments stay unchanged.
+function samplePostMedia(seedKey) {
+  const rng = seededRandom(`${seedKey}:media`)
+  const roll = rng()
+  const count = roll < 0.28 ? 1 : roll < 0.36 ? 2 : roll < 0.4 ? 3 : 0
+  return Array.from({ length: count }, (_, index) => {
+    const [width, height] = MEDIA_SHAPES[Math.floor(rng() * MEDIA_SHAPES.length)]
+    const topic = MEDIA_TOPICS[Math.floor(rng() * MEDIA_TOPICS.length)]
+    return { url: sampleMediaUrl(`${seedKey}-${index}`, width, height), type: 'image', name: `${topic}.jpg` }
+  })
+}
+
 // --------------------------------------------------------------- post builder
 
 function createPost({ dayKey, index, now }) {
@@ -226,6 +257,9 @@ function createPost({ dayKey, index, now }) {
   const language = author.nativeLanguage
   const templates = POST_TEMPLATES[language] || POST_TEMPLATES.English
   const content = templates[Math.floor(rng() * templates.length)]
+  // A separate, seeded stream keeps the media layout stable without disturbing
+  // the author/text/reaction draw above.
+  const media = samplePostMedia(`${dayKey}#${index}`)
 
   // Spread the day's posts between 06:00 and 22:00 UTC.
   const startOfDay = new Date(`${dayKey}T00:00:00.000Z`).getTime()
@@ -257,7 +291,7 @@ function createPost({ dayKey, index, now }) {
     nativeLanguage: language,
     language,
     content,
-    media: [],
+    media,
     status: 'active',
     isAdminPost: index === 0 && hashString(dayKey) % 9 === 0,
     createdAt,

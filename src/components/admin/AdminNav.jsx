@@ -14,6 +14,7 @@ export const ADMIN_NAV_ITEMS = [
   { id: 'users', label: 'Active Users', description: 'Members, roles and account controls', path: '/admin/users', icon: 'users' },
   { id: 'members', label: 'Members ID', description: 'Member identity records', path: '/admin/members', icon: 'members' },
   { id: 'feed', label: 'Feed Management', description: 'Publish and moderate content', path: '/admin/feed', icon: 'feed' },
+  { id: 'notifications', label: 'Notifications', description: 'Publish system announcements', path: '/admin/notifications', icon: 'notifications' },
   { id: 'verification', label: 'ID Verification', description: 'KYC review queue', path: '/admin/verification', icon: 'verification' },
   { id: 'diagnostics', label: 'Diagnostics', description: 'Configuration and schema checks', path: '/admin/diagnostics', icon: 'diagnostics' },
 ]

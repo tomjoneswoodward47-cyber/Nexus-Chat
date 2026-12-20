@@ -21,7 +21,7 @@ test('every admin section resolves to a glyph in the central icon registry', () 
   assert.ok(declared.size >= 20, `expected a full registry, found ${declared.size} names`)
 
   const names = [...nav.matchAll(/icon: '([^']+)'/g)].map((match) => match[1])
-  assert.equal(names.length, 9, 'all nine admin sections declare an icon')
+  assert.equal(names.length, 10, 'all ten admin sections declare an icon')
   for (const name of names) {
     assert.ok(declared.has(name), `the registry has no glyph for "${name}"`)
   }

@@ -7,6 +7,7 @@ import { CallProvider } from "./lib/CallContext.jsx";
 import ProtectedRoute from "./components/ProtectedRoute.jsx";
 import AuthGuard from "./components/AuthGuard.jsx";
 import AdminGuard from "./components/AdminGuard.jsx";
+import MaintenanceGate from "./components/MaintenanceGate.jsx";
 import AuthLanding from "./pages/AuthLanding.jsx";
 import Login from "./pages/Login.jsx";
 import Register from "./pages/Register.jsx";
@@ -28,6 +29,7 @@ const SettingsPage = lazy(() => import("./pages/SettingsPage.jsx"));
 const ContactsPanel = lazy(() => import("./components/chat/ContactsPanel.jsx"));
 const ArchivedPanel = lazy(() => import("./components/chat/ArchivedPanel.jsx"));
 const FeedsPage = lazy(() => import("./pages/FeedsPage.jsx"));
+const SystemNotificationsPage = lazy(() => import("./pages/SystemNotifications.jsx"));
 const LegalPage = lazy(() => import("./pages/LegalPage.jsx"));
 const DeleteAccountPage = lazy(() => import("./pages/DeleteAccountPage.jsx"));
 const DownloadPage = lazy(() => import("./pages/DownloadPage.jsx"));
@@ -41,6 +43,7 @@ const AdminUsers = lazy(() => import("./pages/AdminUsers.jsx"));
 const AdminUserConversations = lazy(() => import("./pages/AdminUserConversations.jsx"));
 const AdminMembersId = lazy(() => import("./pages/AdminMembersId.jsx"));
 const AdminFeed = lazy(() => import("./pages/AdminFeed.jsx"));
+const AdminNotifications = lazy(() => import("./pages/AdminNotifications.jsx"));
 const AdminVerification = lazy(() => import("./pages/AdminVerification.jsx"));
 const AdminDiagnostics = lazy(() => import("./pages/AdminDiagnostics.jsx"));
 const WorkflowCliHandoff = lazy(() => import("./pages/WorkflowCliHandoff.jsx"));
@@ -87,7 +90,11 @@ function App() {
                   element={
                     <ProtectedRoute>
                       <Suspense fallback={<RouteFallback />}>
-                        <ChatLayout />
+                        {/* While maintenance is on, the gate swaps the whole
+                            /app surface for the maintenance screen. */}
+                        <MaintenanceGate>
+                          <ChatLayout />
+                        </MaintenanceGate>
                       </Suspense>
                     </ProtectedRoute>
                   }
@@ -99,6 +106,7 @@ function App() {
                   <Route path="contacts" element={<ContactsPanel />} />
                   <Route path="archive" element={<ArchivedPanel />} />
                   <Route path="feeds" element={<FeedsPage />} />
+                  <Route path="notifications" element={<SystemNotificationsPage />} />
                   <Route path="privacy" element={<LegalPage doc="privacy" />} />
                   <Route path="terms" element={<LegalPage doc="terms" />} />
                 </Route>
@@ -128,6 +136,7 @@ function App() {
                   <Route path="users/:userId/conversations" element={<AdminUserConversations />} />
                   <Route path="members" element={<AdminMembersId />} />
                   <Route path="feed" element={<AdminFeed />} />
+                  <Route path="notifications" element={<AdminNotifications />} />
                   <Route path="verification" element={<AdminVerification />} />
                   <Route path="diagnostics" element={<AdminDiagnostics />} />
                 </Route>

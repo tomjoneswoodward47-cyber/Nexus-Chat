@@ -105,7 +105,12 @@ function loadMigrations(root) {
     // name segment may contain hyphens. Renaming those would rewrite applied history.
     const match = file.match(/^(\d{14})_([a-z0-9_-]+)\.sql$/)
     if (!match) throw new Error(`Invalid migration filename: ${file}. Expected YYYYMMDDHHMMSS_name.sql.`)
-    const sql = fs.readFileSync(path.join(migrationDir, file), 'utf8').trim()
+    // Line endings are normalised to LF before hashing and applying. On Windows
+    // (core.autocrlf=true) git checks migrations out with CRLF, which would give
+    // an already-applied file a different sha256 than the LF form recorded in
+    // nexus_schema_migrations and trip the "applied migration was modified"
+    // guard. Normalising makes the checksum track content, not the checkout OS.
+    const sql = fs.readFileSync(path.join(migrationDir, file), 'utf8').replace(/\r\n/g, '\n').trim()
     if (!sql) throw new Error(`Migration ${file} is empty.`)
     return {
       version: match[1],

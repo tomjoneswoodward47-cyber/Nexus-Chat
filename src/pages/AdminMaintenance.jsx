@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Activity, CalendarClock, Database, HardDriveDownload, HeartPulse, RefreshCw, ShieldCheck } from 'lucide-react'
 import AdminMaintenancePanel from '../components/AdminMaintenancePanel'
+import AdminAppMaintenancePanel from '../components/AdminAppMaintenancePanel'
 import { callAdminApi } from '../lib/adminApi'
 import {
   AdminActionButton,
@@ -65,10 +66,12 @@ export default function AdminMaintenance() {
   return (
     <div className="space-y-8">
       <AdminPageHeader
-        title="Database maintenance"
-        description="Monitor database health, run the atomic RLS policy refresh, trigger a logical backup, and review the maintenance schedule."
+        title="Database & app maintenance"
+        description="Monitor database health, run the atomic RLS policy refresh, trigger a logical backup, review the maintenance schedule, and take the app offline while you work on the tree."
         actions={<AdminActionButton tone="outline" onClick={loadHealth} busy={healthLoading} icon={healthLoading ? RefreshCw : RefreshCw}>Re-check health</AdminActionButton>}
       />
+
+      <AdminAppMaintenancePanel />
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <AdminStatCard label="Database size" value={health ? formatBytes(health.databaseSizeBytes) : '—'} icon={Database} tone="info" />

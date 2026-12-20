@@ -12,11 +12,13 @@
 
 import {
   Activity,
+  Bell,
   Contact,
   Database,
   LayoutDashboard,
   LoaderCircle,
   LogOut,
+  Megaphone,
   Menu,
   MoreHorizontal,
   RefreshCw,
@@ -53,6 +55,7 @@ export const ICONS = {
   feed: Rss,
   verification: ShieldCheck,
   diagnostics: Activity,
+  notifications: Bell,
   // Member navigation (heroicons solid).
   chats: ChatBubbleLeftRightIcon,
   feeds: RssIcon,
@@ -63,6 +66,9 @@ export const ICONS = {
   register: UserPlusIcon,
   login: LockClosedIcon,
   help: KeyIcon,
+  // System notifications: a bell for the surface, a megaphone for announcements.
+  bell: Bell,
+  megaphone: Megaphone,
   // Chrome and actions.
   'sign-out': ArrowRightOnRectangleIcon,
   logout: LogOut,

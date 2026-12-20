@@ -130,7 +130,7 @@ function SettingsMenu() {
     {
       id: 'download',
       label: 'Download & mirrors',
-      description: 'Get the app from GitHub Releases, F-Droid or a mirror',
+      description: 'Get the app as a direct download, from F-Droid or a mirror',
       icon: <Download className="w-5 h-5" />,
     },
   ]

@@ -11,15 +11,9 @@ const trimmed = (value) => String(value ?? '').trim()
 
 const isHttpUrl = (value) => /^https?:\/\/\S+$/i.test(trimmed(value))
 
-// The public repo the release pipeline publishes to. Overridable for a fork.
-export const GITHUB_REPO = /^[\w.-]+\/[\w.-]+$/.test(trimmed(env.VITE_APP_REPO))
-  ? trimmed(env.VITE_APP_REPO)
-  : 'tomjoneswoodward47-cyber/Nexus-Chat'
-
-export const GITHUB_RELEASES_URL = `https://github.com/${GITHUB_REPO}/releases/latest`
-
-// The official website. Defaults to the production domain (overridable for a
-// fork or a staging deployment via VITE_SITE_URL).
+// The official website. Releases are published here and it is the primary
+// download source; defaults to the production domain (overridable for a fork or
+// a staging deployment via VITE_SITE_URL).
 export const OFFICIAL_SITE_URL = isHttpUrl(env.VITE_SITE_URL)
   ? trimmed(env.VITE_SITE_URL)
   : 'https://www.nexus-chat-world.com'
@@ -30,17 +24,11 @@ export const SIDELOAD_STEPS = [
   'Tap the download option above and open the downloaded .apk file.',
   'If Android asks, allow your browser to "Install unknown apps" in Settings.',
   'Confirm the install. The SHA-256 in the download listing should match the file you received.',
-  'Nexus Chat updates itself from GitHub Releases and can be re-added to Obtainium at any time.',
+  'Nexus Chat installs updates in place, so you only need to do this once.',
 ]
 
-// Obtainium can track a GitHub repo directly. The custom scheme opens the app
-// pre-filled; a browser without it simply ignores the navigation.
-export function obtainiumLink(repoId = GITHUB_REPO) {
-  return `obtainium://add/https://github.com/${repoId}`
-}
-
-// The channels shown for a platform. `android` is the primary target; `ios`
-// only ever exposes the App Store listing.
+// The channels shown for a platform. `android` is the primary target and always
+// offers the official website; `ios` only ever exposes the App Store listing.
 export function listDownloadChannels(options = {}) {
   const { platform = 'android' } = options
   const { PLAY_STORE_URL, ANDROID_APK_URL, APP_STORE_URL } = appDownloadEnv()
@@ -60,15 +48,9 @@ export function listDownloadChannels(options = {}) {
 
   const channels = [
     {
-      id: 'github',
-      label: 'GitHub Releases (direct APK)',
-      description: 'Signed release APK published by the tag pipeline, with a SHA-256 checksum.',
-      url: GITHUB_RELEASES_URL,
-    },
-    {
       id: 'website',
       label: 'Official website',
-      description: 'The official Nexus Chat site — downloads, release notes and support.',
+      description: 'Download the signed APK and read the release notes on the official Nexus Chat site.',
       url: OFFICIAL_SITE_URL,
     },
   ]
@@ -129,15 +111,6 @@ export function listDownloadChannels(options = {}) {
       url: trimmed(env.VITE_UPTODOWN_URL),
     })
   }
-
-  // Obtainium tracks the GitHub repo directly; offered on Android only.
-  channels.push({
-    id: 'obtainium',
-    label: 'Obtainium (auto-updates)',
-    description: 'Track this GitHub repo and receive updates automatically.',
-    url: obtainiumLink(),
-    scheme: true,
-  })
 
   return channels
 }

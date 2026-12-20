@@ -120,6 +120,10 @@ export function createCallPushHandler({
     }
 
     const rows = []
+    // APNs 410 (and FCM 404) means the token is permanently dead: the device
+    // uninstalled the app or the token rotated. Prune it so the next call does
+    // not fan out to a device that can never receive the alert.
+    const staleEndpoints = []
     const summary = await dispatchCallPush({
       call,
       subscriptions: subscriptions || [],
@@ -136,12 +140,30 @@ export function createCallPushHandler({
           http_status: entry.httpStatus,
           error: entry.error,
         })
+        if (entry.unregistered && entry.deviceToken && entry.platform) {
+          staleEndpoints.push({ platform: entry.platform, endpoint: entry.deviceToken })
+        }
       },
     })
 
     if (rows.length) {
       const { error: recordError } = await admin.from(DELIVERY_TABLE).insert(rows)
       if (recordError) console.error('Could not record call push deliveries', recordError.message)
+    }
+
+    for (const stale of staleEndpoints) {
+      try {
+        const { error: pruneError } = await admin
+          .from(SUBSCRIPTION_TABLE)
+          .delete()
+          .eq('user_id', targetUserId)
+          .eq('platform', stale.platform)
+          .eq('endpoint', stale.endpoint)
+        if (pruneError) console.error('Could not prune an unregistered call push subscription', pruneError.message)
+      } catch (error) {
+        // Pruning a dead token must never fail the delivery response.
+        console.error('Could not prune an unregistered call push subscription', error?.message || error)
+      }
     }
 
     return send(res, 200, {

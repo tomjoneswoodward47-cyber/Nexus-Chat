@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useState } from 'react'
 import { CheckCircle2, Download, ExternalLink, Info, LoaderCircle, RefreshCw, ShieldCheck, Sparkles } from 'lucide-react'
-import { checkForUpdate, currentAppVersion, fetchChecksum, resolveRepoId } from '../../../lib/appUpdate'
+import { checkForUpdate, currentAppVersion, fetchChecksum } from '../../../lib/appUpdate'
 
 // In-app "App version" screen. It shows the version this install is running and
-// checks the GitHub Release channel for a newer one. Unlike the native-only
-// update prompt it renders on the web too, so anyone can see which version they
-// have, what changed in the next one, and where to download it.
+// checks the release channel for a newer one. Unlike the native-only update
+// prompt it renders on the web too, so anyone can see which version they have,
+// what changed in the next one, and where to download it.
 
 function formatDate(value) {
   if (!value) return ''
@@ -25,7 +25,6 @@ export default function AppVersionSettings() {
   const [release, setRelease] = useState(null)
   const [message, setMessage] = useState('')
   const [checksum, setChecksum] = useState('')
-  const repo = resolveRepoId()
 
   const runCheck = useCallback(async () => {
     setStatus('checking')
@@ -92,8 +91,7 @@ export default function AppVersionSettings() {
         <p className="mt-3 flex items-start gap-2 text-xs text-muted-foreground">
           <ShieldCheck className="mt-0.5 h-3.5 w-3.5 flex-shrink-0 text-primary" />
           <span>
-            Distributed through GitHub Releases (<span className="font-medium text-foreground">{repo}</span>). Every
-            release is a signed APK with a published SHA-256 checksum.
+            Every release is a signed APK with a published SHA-256 checksum.
           </span>
         </p>
         <button

@@ -1,7 +1,7 @@
 import { useMemo } from 'react'
 import { ListChecks, ShieldCheck } from 'lucide-react'
 import DownloadDropdown from '../../DownloadDropdown'
-import { GITHUB_REPO, SIDELOAD_STEPS } from '../../../lib/downloadMirrors'
+import { SIDELOAD_STEPS } from '../../../lib/downloadMirrors'
 import { currentAppVersion } from '../../../lib/appUpdate'
 
 // In-app "Download & mirrors" screen. Reuses the shared DownloadDropdown so the
@@ -34,7 +34,7 @@ export default function DownloadMirrorsSettings() {
       <p className="flex items-start gap-2 text-xs text-muted-foreground">
         <ShieldCheck className="mt-0.5 h-3.5 w-3.5 flex-shrink-0 text-primary" />
         <span>
-          Releases are published to <span className="font-medium text-foreground">{GITHUB_REPO}</span>.
+          Every release is a signed build published with a SHA-256 checksum.
           {version ? ` You are running version ${version}.` : ''}
         </span>
       </p>

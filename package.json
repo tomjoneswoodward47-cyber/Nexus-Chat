@@ -84,7 +84,8 @@
     "db:setup:dry": "node scripts/setup-supabase.js --dry-run",
     "db:verify": "node scripts/setup-supabase.js --verify-only",
     "deploy": "npm run build && wrangler deploy",
-    "admin:bootstrap": "node scripts/bootstrap-admin.js"
+    "admin:bootstrap": "node scripts/bootstrap-admin.js",
+    "r2:bootstrap": "node scripts/bootstrap-r2.js"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1165.0",

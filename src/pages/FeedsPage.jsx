@@ -65,6 +65,7 @@ import {
 import { ensureDailyBatch, loadSampleHistory, writeSampleHistory } from '../lib/sampleFeedHistory'
 import { createSamplePost } from '../data/sampleFeeds'
 import { isFeedCacheUsable, mergeFeedPosts, readFeedCache, writeFeedCache } from '../lib/feedCache'
+import { countryFlag, countryName } from '../lib/country'
 
 const MEDIA_ACCEPT = 'image/jpeg,image/png,image/gif,image/webp,video/mp4,video/quicktime,video/x-msvideo,.jpg,.jpeg,.png,.gif,.webp,.mp4,.mov,.avi'
 const MAX_MEDIA = 10
@@ -492,6 +493,9 @@ export default function FeedsPage() {
         post.userId = String(user?.id || 'sample-you')
         post.userName = user?.fullName || user?.name || 'You'
         post.userAvatar = user?.avatarUrl || null
+        post.countryCode = user?.country || null
+        post.countryName = countryName(user?.country) || null
+        post.flagEmoji = countryFlag(user?.country) || null
         post.content = composerText
         post.media = composerMedia
         post.isAdminPost = isAdmin
@@ -614,7 +618,7 @@ export default function FeedsPage() {
         postId: feedId,
         parentId,
         content: text,
-        author: { id: user?.id, name: user?.fullName || user?.name || 'You', avatarUrl: user?.avatarUrl || null },
+        author: { id: user?.id, name: user?.fullName || user?.name || 'You', avatarUrl: user?.avatarUrl || null, flagEmoji: countryFlag(user?.country) || null },
         now: Date.now(),
       }))
       if (parentId) { setReplyInputs((previous) => ({ ...previous, [parentId]: '' })); setActiveReplyId(null) }

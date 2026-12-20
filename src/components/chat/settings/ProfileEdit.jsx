@@ -1,8 +1,9 @@
 import { lazy, Suspense, useState, useRef, useEffect } from 'react'
 import { useAuth } from '../../../lib/authContextState'
+import { countryName } from '../../../lib/country'
 import Avatar from '../Avatar'
 import BioWriter from './BioWriter'
-import { Camera, Copy, Check, Save } from 'lucide-react'
+import { Camera, Copy, Check, Globe, Save } from 'lucide-react'
 
 const CameraCapture = lazy(() => import('../CameraCapture'))
 
@@ -148,6 +149,27 @@ export default function ProfileEdit() {
           Provide this Nexus number to contacts so they can find and message you.
         </p>
       </div>
+
+      {/* Country: detected at sign-up, read-only by design. */}
+      {user?.country && (
+        <div className="space-y-1.5">
+          <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+            Country
+          </label>
+          <div className="flex items-center gap-2 bg-muted/50 p-3 rounded-xl border border-border">
+            <Globe className="w-4 h-4 text-muted-foreground flex-shrink-0" />
+            <span className="text-foreground font-medium tracking-wide flex-1">
+              {countryName(user.country)}
+            </span>
+            <span className="text-[10px] font-bold uppercase tracking-wider bg-muted text-muted-foreground px-2 py-1 rounded-full">
+              Auto-detected
+            </span>
+          </div>
+          <p className="text-[10px] text-muted-foreground">
+            Detected from your location when your account was created. This can’t be changed.
+          </p>
+        </div>
+      )}
 
       {/* Form Details */}
       <form onSubmit={handleSave} className="space-y-4 pt-2">

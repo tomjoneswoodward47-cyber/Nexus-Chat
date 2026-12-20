@@ -37,6 +37,17 @@ function normalizedEmail(value) {
   return String(value || '').trim().toLowerCase()
 }
 
+// The sign-up country, as a two-letter ISO 3166-1 alpha-2 code. Vercel's edge
+// geolocates the caller, so its header is authoritative when present; the body
+// value is a browser locale hint that only fills in on hosts without IP
+// geolocation. Returns '' when neither yields a usable code.
+function resolveCountry(req, body) {
+  const header = String(req.headers['x-vercel-ip-country'] || '').trim().toUpperCase()
+  if (/^[A-Z]{2}$/.test(header)) return header
+  const hint = String(body.country || '').trim().toUpperCase()
+  return /^[A-Z]{2}$/.test(hint) ? hint : ''
+}
+
 function secureOrigin(req) {
   const origin = req.headers.origin
   const host = req.headers.host
@@ -338,11 +349,17 @@ export default async function handler(req, res) {
     if (firstName.length > 128 || lastName.length > 128 || !/^10\d{8}$/.test(memberId)) {
       return json(res, 400, { error: 'Provide a valid name and member ID.' })
     }
+    const country = resolveCountry(req, body)
     const { data, error } = await admin.auth.admin.createUser({
       email,
       password,
       email_confirm: false,
-      user_metadata: { first_name: firstName, last_name: lastName, member_id: memberId },
+      user_metadata: {
+        first_name: firstName,
+        last_name: lastName,
+        member_id: memberId,
+        ...(country ? { country } : {}),
+      },
     })
     if (error) {
       const existing = await findAuthUserByEmail(admin, email)

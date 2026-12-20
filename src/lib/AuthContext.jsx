@@ -42,6 +42,7 @@ function normalizeUser(user) {
     avatarUrl: user.avatar_url || user.avatarUrl || null,
     bio: user.bio ?? user.bioText ?? '',
     interests: user.interests || [],
+    country: user.country || null,
     createdAt: user.created_at || user.createdAt || user.$createdAt
   }
 }
@@ -191,7 +192,7 @@ export function AuthProvider({ children }) {
     setUser(null)
   }, [])
 
-  const register = useCallback(async ({ email, firstName, lastName, password }) => {
+  const register = useCallback(async ({ email, firstName, lastName, password, country }) => {
     if (!isSupabaseConfigured()) throw new Error('Account registration is not configured.')
     const normalizedEmail = String(email || '').trim().toLowerCase()
     const normalizedFirstName = String(firstName || '').trim()
@@ -205,6 +206,7 @@ export function AuthProvider({ children }) {
       firstName: normalizedFirstName,
       lastName: normalizedLastName,
       memberId: nexusId,
+      country: String(country || '').trim().toUpperCase(),
     })
     return { user: null, nexusId, email: normalizedEmail, needsEmailConfirmation: true }
   }, [])

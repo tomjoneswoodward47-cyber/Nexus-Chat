@@ -111,7 +111,7 @@ async function invokeEmailCode(payload) {
   return data
 }
 
-export async function startSignupEmailCode({ email, password, firstName, lastName, memberId }) {
+export async function startSignupEmailCode({ email, password, firstName, lastName, memberId, country }) {
   if (!supabase) throw new Error('Account registration is not configured.')
   await invokeEmailCode({
     action: 'signup',
@@ -121,6 +121,9 @@ export async function startSignupEmailCode({ email, password, firstName, lastNam
     firstName,
     lastName,
     memberId,
+    // A locale hint; the server geolocates the request IP and prefers that code
+    // when it can, this is only a fallback for hosts without IP geolocation.
+    country: String(country || '').trim().toUpperCase(),
   })
   return { ok: true }
 }
@@ -319,7 +322,7 @@ export async function getMemberProfile(userId) {
   if (!supabase) throw new Error('Supabase Auth is not configured.')
   const { data, error } = await supabase
     .from('members')
-    .select('id, member_id, first_name, last_name, full_name, avatar_url, bio, interests, created_at')
+    .select('id, member_id, first_name, last_name, full_name, avatar_url, bio, interests, country, created_at')
     .eq('id', userId)
     .single()
   if (error) throw error
@@ -392,7 +395,7 @@ export async function updateMemberProfile(userId, updates) {
     .from('members')
     .update(profileUpdates)
     .eq('id', userId)
-    .select('id, member_id, first_name, last_name, full_name, avatar_url, bio, interests, created_at')
+    .select('id, member_id, first_name, last_name, full_name, avatar_url, bio, interests, country, created_at')
     .single()
   if (error) throw error
   const { data: isAdmin } = await supabase.rpc('has_role', { _user_id: userId, _role: 'admin' })

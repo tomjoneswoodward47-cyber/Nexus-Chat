@@ -2713,3 +2713,75 @@ do $$ begin alter publication supabase_realtime add table public.app_settings; e
 do $$ begin alter publication supabase_realtime add table public.maintenance_targets; exception when others then null; end $$;
 
 notify pgrst, 'reload schema';
+
+-- 20261220000000_member_country.sql
+-- Auto-detected country on each member profile. Captured at sign-up into
+-- auth.users.raw_user_meta_data->>'country' (the Vercel sign-up handler
+-- geolocates the request IP and prefers it over the browser locale hint),
+-- mirrored onto the members table by handle_new_member(), and locked so an
+-- authenticated member can never change it.
+alter table public.members add column if not exists country text;
+
+create or replace function public.protect_member_fields() returns trigger language plpgsql set search_path = public as $$
+begin
+  if current_user = 'authenticated' then
+    new.member_id := old.member_id; new.email := old.email;
+    new.email_verified := old.email_verified; new.auth_user_id := old.auth_user_id;
+    new.country := old.country;
+  end if;
+  return new;
+end $$;
+
+create or replace function public.handle_new_member() returns trigger language plpgsql security definer set search_path = public as $$
+declare
+  mid text := coalesce(nullif(new.raw_user_meta_data->>'member_id',''), '10' || lpad((floor(random()*100000000))::text, 8, '0'));
+  ctry text := nullif(upper(trim(coalesce(new.raw_user_meta_data->>'country',''))), '');
+begin
+  insert into public.members (id, auth_user_id, member_id, first_name, last_name, full_name, email, email_verified, country)
+  values (new.id, new.id, mid, new.raw_user_meta_data->>'first_name', new.raw_user_meta_data->>'last_name',
+    nullif(trim(coalesce(new.raw_user_meta_data->>'first_name','') || ' ' || coalesce(new.raw_user_meta_data->>'last_name','')), ''),
+    lower(new.email), new.email_confirmed_at is not null, ctry)
+  on conflict (id) do nothing;
+  return new;
+end $$;
+revoke execute on function public.handle_new_member() from public, anon, authenticated;
+
+update public.members m
+set country = upper(trim(u.raw_user_meta_data->>'country'))
+from auth.users u
+where m.id = u.id
+  and m.country is null
+  and nullif(trim(u.raw_user_meta_data->>'country'), '') is not null;
+
+notify pgrst, 'reload schema';
+
+-- 20261221000000_public_member_country.sql
+-- Exposes each member's auto-detected country through the directory resolver so
+-- it can be shown publicly (e.g. the country flag beside a feed post). The
+-- members table keeps its read-your-own-row policy; only this server-owned
+-- security-definer RPC widens visibility.
+drop function if exists public.list_member_profiles(uuid[]);
+
+create or replace function public.list_member_profiles(p_ids uuid[])
+returns table (
+  id uuid,
+  member_id text,
+  full_name text,
+  first_name text,
+  last_name text,
+  avatar_url text,
+  country text,
+  online boolean,
+  last_seen timestamptz
+)
+language sql stable security definer set search_path = public as $$
+  select m.id, m.member_id, m.full_name, m.first_name, m.last_name, m.avatar_url,
+         m.country, m.online, m.last_seen
+  from public.members m
+  where m.id = any(coalesce(p_ids, array[]::uuid[]))
+  limit 500
+$$;
+revoke execute on function public.list_member_profiles(uuid[]) from public, anon;
+grant execute on function public.list_member_profiles(uuid[]) to authenticated, service_role;
+
+notify pgrst, 'reload schema';

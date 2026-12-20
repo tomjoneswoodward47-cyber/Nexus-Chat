@@ -46,9 +46,13 @@ if (!SUPABASE_URL || !SERVICE_ROLE) {
   process.exit(1)
 }
 
+// Store-review accounts are created before any country capture existed, so the
+// country is pinned here. It is folded into the sign-up metadata (the trigger on
+// INSERT copies it onto public.members) and re-asserted for rows that already
+// exist further down, which keeps the reviewer's posts showing a flag.
 const ACCOUNTS = [
-  { email: 'demo1@nexus-chat-world.com', firstName: 'Demo', lastName: 'Reviewer One', memberId: '1000000001' },
-  { email: 'demo2@nexus-chat-world.com', firstName: 'Demo', lastName: 'Reviewer Two', memberId: '1000000002' },
+  { email: 'demo1@nexus-chat-world.com', firstName: 'Demo', lastName: 'Reviewer One', memberId: '1000000001', country: 'GB' },
+  { email: 'demo2@nexus-chat-world.com', firstName: 'Demo', lastName: 'Reviewer Two', memberId: '1000000002', country: 'GB' },
 ]
 
 const headers = {
@@ -96,6 +100,7 @@ async function createUser(account, password) {
         first_name: account.firstName,
         last_name: account.lastName,
         member_id: account.memberId,
+        country: account.country,
       },
     }),
   })
@@ -168,8 +173,16 @@ if (DB_URL) {
   })
   await client.connect()
   try {
+    // The accounts may already exist from before the country column was added,
+    // so re-assert the pinned country directly. `coalesce` keeps it idempotent.
+    for (const account of ACCOUNTS) {
+      await client.query(
+        'update public.members set country = coalesce(country, $2) where email = $1',
+        [account.email, account.country],
+      )
+    }
     const { rows } = await client.query(
-      `select m.member_id, m.email, m.email_verified, m.full_name, m.e2ee_enabled, m.e2ee_key_published_at
+      `select m.member_id, m.email, m.email_verified, m.full_name, m.country, m.e2ee_enabled, m.e2ee_key_published_at
          from public.members m
         where m.email = any($1)
         order by m.member_id`,
@@ -178,7 +191,7 @@ if (DB_URL) {
     console.log('\nDatabase verification (public.members):')
     for (const row of rows) {
       console.log(
-        `  ${row.member_id}  ${row.email}  verified=${row.email_verified}  e2ee=${row.e2ee_enabled}  name="${row.full_name}"`,
+        `  ${row.member_id}  ${row.email}  verified=${row.email_verified}  country=${row.country || '(none)'}  e2ee=${row.e2ee_enabled}  name="${row.full_name}"`,
       )
     }
     const missing = ACCOUNTS.filter((a) => !rows.some((r) => r.email === a.email))

@@ -18,6 +18,14 @@ export const OFFICIAL_SITE_URL = isHttpUrl(env.VITE_SITE_URL)
   ? trimmed(env.VITE_SITE_URL)
   : 'https://www.nexus-chat-world.com'
 
+// The official site's public download page. Pointing the "official website"
+// channel at the bare origin loops back into the app: the site root redirects a
+// signed-in visitor to the in-app dashboard. The /download route is public and
+// lists every real channel, so it is the correct destination.
+export function officialDownloadUrl(base = OFFICIAL_SITE_URL) {
+  return `${trimmed(base).replace(/\/+$/, '')}/download`
+}
+
 // Short, plain instructions for installing a sideloaded APK. The "unknown
 // sources" permission changed name per Android version, so both names appear.
 export const SIDELOAD_STEPS = [
@@ -51,7 +59,7 @@ export function listDownloadChannels(options = {}) {
       id: 'website',
       label: 'Official website',
       description: 'Download the signed APK and read the release notes on the official Nexus Chat site.',
-      url: OFFICIAL_SITE_URL,
+      url: officialDownloadUrl(),
     },
   ]
 

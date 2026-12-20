@@ -1,5 +1,5 @@
 /* eslint-disable react/prop-types */
-import { useState, useRef, useEffect, useCallback, useMemo } from 'react'
+import { Fragment, useState, useRef, useEffect, useCallback, useMemo } from 'react'
 import { ArrowLeftIcon, PhoneIcon } from '@heroicons/react/24/solid'
 import Avatar from './Avatar'
 import MessageInput from './MessageInput'
@@ -18,6 +18,7 @@ import ContactInfoDialog from './ContactInfoDialog'
 import ReportDialog from '../ReportDialog'
 import { peerIdOf, chatDisplayName, isPreviewableMessage, cacheChatPreviewText } from '../../lib/chatPreview'
 import { resolveMessages, decodeContent, encodeReply, normalizeMessageText } from '../../lib/chatProtocol'
+import { formatMessageDay, messageDayKey } from '../../lib/relativeTime'
 import { blockUser, unblockUser, getBlockedUserIds, isModerationAvailable } from '../../lib/moderation'
 import { isPinnedToBottom, readChatScrollPosition, writeChatScrollPosition } from '../../lib/chatScroll'
 import { supabase, isSupabaseConfigured } from '../../lib/supabase'
@@ -736,20 +737,34 @@ export default function ChatView({ chat, onBack, autoStartCall = false }) {
                 </div>
               </div>
             ) : (
-              visibleMessages.map((message) => (
-                <MessageBubble
-                  key={message.id}
-                  message={message}
-                  userId={user?.id}
-                  onReact={handleReact}
-                  onReply={setReply}
-                  reacting={reacting}
-                  receiptsEnabled={readReceiptsEnabled}
-                  onCallBack={startCall}
-                  videoSupported={videoSupported}
-                  isOwn={String(message.sender_id) === String(user?.id) || message.sender_id === 'me'}
-                />
-              ))
+              visibleMessages.map((message, index) => {
+                // One conversation spans many days, so a day pill ("Today",
+                // "Yesterday", a weekday…) opens each new calendar day.
+                const dayKey = messageDayKey(message.created_at)
+                const showDay = Boolean(dayKey) && dayKey !== messageDayKey(visibleMessages[index - 1]?.created_at)
+                return (
+                  <Fragment key={message.id}>
+                    {showDay && (
+                      <div className="flex justify-center py-0.5">
+                        <span className="rounded-full bg-card/90 px-3 py-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground shadow-sm">
+                          {formatMessageDay(message.created_at)}
+                        </span>
+                      </div>
+                    )}
+                    <MessageBubble
+                      message={message}
+                      userId={user?.id}
+                      onReact={handleReact}
+                      onReply={setReply}
+                      reacting={reacting}
+                      receiptsEnabled={readReceiptsEnabled}
+                      onCallBack={startCall}
+                      videoSupported={videoSupported}
+                      isOwn={String(message.sender_id) === String(user?.id) || message.sender_id === 'me'}
+                    />
+                  </Fragment>
+                )
+              })
             )}
             {typingUsers.length > 0 && <TypingIndicator users={typingUsers} />}
             {/* Trailing spacer so the newest message never sits flush against the composer. */}

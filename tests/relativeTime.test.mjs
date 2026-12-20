@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { formatChatTimestamp, formatConversationDay, formatExactTime, formatTimeAgo } from '../src/lib/relativeTime.js'
+import { formatChatTimestamp, formatConversationDay, formatExactTime, formatMessageDay, formatTimeAgo, messageDayKey } from '../src/lib/relativeTime.js'
 
 const MINUTE = 60000
 const HOUR = 3600000
@@ -117,4 +117,30 @@ test('the conversation day renders nothing for an unusable date', () => {
   assert.equal(formatConversationDay('not-a-date', CHAT_NOW), '')
   assert.equal(formatConversationDay(null, CHAT_NOW), '')
   assert.equal(formatConversationDay('', CHAT_NOW), '')
+})
+
+test('the message day pill names today and yesterday', () => {
+  assert.equal(formatMessageDay(local(2026, 9, 20, 8), CHAT_NOW), 'Today')
+  assert.equal(formatMessageDay(local(2026, 9, 19, 23), CHAT_NOW), 'Yesterday')
+})
+
+test('the message day pill names the weekday across the past week', () => {
+  assert.equal(formatMessageDay(local(2026, 9, 17), CHAT_NOW), 'Saturday')
+  assert.equal(formatMessageDay(local(2026, 9, 14), CHAT_NOW), 'Wednesday')
+})
+
+test('the message day pill falls back to a date, then to a year', () => {
+  assert.equal(formatMessageDay(local(2026, 9, 5), CHAT_NOW), '5 October')
+  assert.equal(formatMessageDay(local(2025, 8, 15), CHAT_NOW), '15 September 2025')
+})
+
+test('the message day pill renders nothing for an unusable date', () => {
+  assert.equal(formatMessageDay('not-a-date', CHAT_NOW), '')
+  assert.equal(formatMessageDay(null, CHAT_NOW), '')
+})
+
+test('the message day key groups one calendar day and separates the rest', () => {
+  assert.equal(messageDayKey(local(2026, 9, 20, 8)), messageDayKey(local(2026, 9, 20, 22)))
+  assert.notEqual(messageDayKey(local(2026, 9, 20)), messageDayKey(local(2026, 9, 19)))
+  assert.equal(messageDayKey('not-a-date'), '')
 })

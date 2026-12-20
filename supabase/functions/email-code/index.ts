@@ -354,11 +354,20 @@ Deno.serve(async (req) => {
     if (firstName.length > 128 || lastName.length > 128 || !/^10\d{8}$/.test(memberId)) {
       return json(400, { error: 'Provide a valid name and member ID.' })
     }
+    // No request IP is available here, so the country comes from the browser
+    // locale hint the client sent. The Vercel handler geolocates the IP first.
+    const countryHint = String(body.country || '').trim().toUpperCase()
+    const country = /^[A-Z]{2}$/.test(countryHint) ? countryHint : ''
     const { data, error } = await admin.auth.admin.createUser({
       email,
       password,
       email_confirm: false,
-      user_metadata: { first_name: firstName, last_name: lastName, member_id: memberId },
+      user_metadata: {
+        first_name: firstName,
+        last_name: lastName,
+        member_id: memberId,
+        ...(country ? { country } : {}),
+      },
     })
     if (error) {
       const existing = await findAuthUserByEmail(admin, email)

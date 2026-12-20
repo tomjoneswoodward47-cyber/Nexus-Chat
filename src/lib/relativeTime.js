@@ -98,6 +98,42 @@ export function formatConversationDay(dateString, now = Date.now()) {
   return String(date.getFullYear())
 }
 
+// A stable per-day key (local time) used to group a message list into days.
+// Returns '' for an unusable value so callers can skip the separator.
+export function messageDayKey(dateString) {
+  const time = toTime(dateString)
+  if (!Number.isFinite(time)) return ''
+  const date = new Date(time)
+  return `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`
+}
+
+// The day label that sits above a run of messages: "Today", "Yesterday", the
+// weekday name over the past week, then a day-and-month (and year once it is no
+// longer the current year). Addresses the message thread, so it stays a short
+// standalone pill rather than a sentence.
+export function formatMessageDay(dateString, now = Date.now()) {
+  const time = toTime(dateString)
+  if (!Number.isFinite(time)) return ''
+
+  const date = new Date(time)
+  const today = new Date(now)
+  if (date.toDateString() === today.toDateString()) return 'Today'
+
+  const yesterday = new Date(now)
+  yesterday.setDate(yesterday.getDate() - 1)
+  if (date.toDateString() === yesterday.toDateString()) return 'Yesterday'
+
+  // Whole local calendar days apart, so a message sent late last night still
+  // reads as a weekday rather than drifting by the hour.
+  const startOfToday = new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime()
+  const startOfDate = new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime()
+  const dayDiff = Math.round((startOfToday - startOfDate) / DAY)
+  if (dayDiff < 7) return WEEKDAY_NAMES[date.getDay()]
+
+  if (date.getFullYear() === today.getFullYear()) return `${date.getDate()} ${MONTH_NAMES[date.getMonth()]}`
+  return `${date.getDate()} ${MONTH_NAMES[date.getMonth()]} ${date.getFullYear()}`
+}
+
 // Exact posting timestamp, shown next to the relative age so members and admins
 // always see when a post was really created.
 export function formatExactTime(dateString) {

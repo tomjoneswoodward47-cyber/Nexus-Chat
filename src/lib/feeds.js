@@ -18,6 +18,7 @@ export { formatTimeAgo, formatExactTime } from './relativeTime'
 import { withSync } from './syncStatus'
 import { getBlockedUserIds } from './moderation'
 import { REACTION_EMOJIS, isReactionEmoji } from './emoji.js'
+import { countryFlag, countryName } from './country'
 
 const POST_COLUMNS = 'id, author_id, content, media, is_admin_post, status, created_at, updated_at'
 const COMMENT_COLUMNS = 'id, post_id, author_id, parent_id, content, status, created_at, updated_at'
@@ -82,15 +83,28 @@ async function memberProfiles(ids) {
     map.set(String(row.id), {
       name: row.full_name || `${row.first_name || ''} ${row.last_name || ''}`.trim() || 'Nexus member',
       avatarUrl: row.avatar_url || null,
+      country: row.country || null,
     })
   }
   return map
 }
 
-function buildCommentTree(rows, reactionMap) {
+// Turns a resolved author country code into the flag/name pair every feed row
+// carries. Country is public directory data (exposed through the resolver RPC),
+// so a real post shows the same flag treatment as a generated one.
+function countryFields(code) {
+  return {
+    countryCode: code || null,
+    countryName: countryName(code) || null,
+    flagEmoji: countryFlag(code) || null,
+  }
+}
+
+function buildCommentTree(rows, reactionMap, profiles) {
   const byId = new Map()
   for (const row of rows) {
     const reactions = reactionMap.get(String(row.id)) || { counts: {}, mine: null }
+    const author = profiles.get(String(row.author_id)) || {}
     byId.set(String(row.id), {
       id: String(row.id),
       userId: String(row.author_id),
@@ -103,6 +117,7 @@ function buildCommentTree(rows, reactionMap) {
       reactions: reactions.counts,
       reactedBy: reactions.mine,
       replies: [],
+      ...countryFields(author.country),
     })
   }
   const roots = []
@@ -192,13 +207,14 @@ export async function listFeed() {
       }
 
       return postRows.map((post) => {
-        const author = profiles.get(String(post.author_id)) || { name: 'Nexus member', avatarUrl: null }
+        const author = profiles.get(String(post.author_id)) || { name: 'Nexus member', avatarUrl: null, country: null }
         const reaction = postReactionMap.get(String(post.id)) || { counts: {}, byUser: {} }
         return {
           id: String(post.id),
           userId: String(post.author_id),
           userName: author.name,
           userAvatar: author.avatarUrl,
+          ...countryFields(author.country),
           content: post.content || '',
           media: Array.isArray(post.media) ? post.media : [],
           status: post.status,
@@ -208,7 +224,7 @@ export async function listFeed() {
           edited: post.updated_at && post.created_at && post.updated_at !== post.created_at,
           reactions: reaction.counts,
           reactedBy: reaction.byUser,
-          comments: buildCommentTree(commentsByPost.get(String(post.id)) || [], commentReactionMap),
+          comments: buildCommentTree(commentsByPost.get(String(post.id)) || [], commentReactionMap, profiles),
         }
       })
     } catch (err) {

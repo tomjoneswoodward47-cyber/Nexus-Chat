@@ -1,8 +1,9 @@
 import ChatButton from '../components/chat/ChatButton'
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useMemo } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Eye, EyeOff } from 'lucide-react'
 import { useAuth } from '../lib/authContextState'
+import { detectCountryHint } from '../lib/country'
 import AuthShell from '../components/AuthShell'
 
 export default function Register() {
@@ -16,6 +17,9 @@ export default function Register() {
   const [loading, setLoading] = useState(false)
   const { register, user } = useAuth()
   const navigate = useNavigate()
+  // A locale hint only; the server resolves the country from the request IP when
+  // it can and prefers that value.
+  const countryHint = useMemo(() => detectCountryHint(), [])
 
   useEffect(() => {
     if (user) {
@@ -32,7 +36,7 @@ export default function Register() {
     setLoading(true)
 
     try {
-      const result = await register({ email, firstName, lastName, password })
+      const result = await register({ email, firstName, lastName, password, country: countryHint })
       if (result.needsEmailConfirmation) {
         try {
           sessionStorage.setItem('nexus-pending-verification-email', result.email)

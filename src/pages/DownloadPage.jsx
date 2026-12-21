@@ -13,6 +13,7 @@ import { Apple } from 'lucide-react'
 import Header from '../components/Header'
 import DownloadBottomNav from '../components/DownloadBottomNav'
 import DownloadDropdown from '../components/DownloadDropdown'
+import DownloadVerifyCard from '../components/DownloadVerifyCard'
 import AmbientBackground from '../components/AmbientBackground'
 import {
   ANDROID_APK_URL,
@@ -321,6 +322,8 @@ export default function DownloadPage() {
             <li>Launch Nexus Chat from your home screen like any other app.</li>
           </ol>
         </section>
+
+        <DownloadVerifyCard className="mt-10" />
 
         <section className="mt-10" aria-labelledby="included-heading">
           <h2 id="included-heading" className="text-lg font-semibold">

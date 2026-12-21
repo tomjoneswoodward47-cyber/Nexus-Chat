@@ -11,13 +11,13 @@ import { useCall } from '../../lib/callContextState'
 import { sendChatMessage, toggleMessageReaction, sendReadReceipt, clearChatUnread } from '../../lib/persistence'
 import { isChatServiceAvailable, newId, archiveChat } from '../../lib/persistence'
 import { useAuth } from '../../lib/authContextState'
-import { Search, X, MessageCircle, Video, Phone, MessageSquare, UserRound, UserX, UserCheck, Flag, Archive } from 'lucide-react'
+import { MessageCircle, Video, Phone, MessageSquare, UserRound, UserX, UserCheck, Flag, Archive } from 'lucide-react'
 import ChatButton from './ChatButton'
 import VerificationBadge from './VerificationBadge'
 import ContactInfoDialog from './ContactInfoDialog'
 import ReportDialog from '../ReportDialog'
 import { peerIdOf, chatDisplayName, isPreviewableMessage, cacheChatPreviewText } from '../../lib/chatPreview'
-import { resolveMessages, decodeContent, encodeReply, normalizeMessageText } from '../../lib/chatProtocol'
+import { resolveMessages, encodeReply, normalizeMessageText } from '../../lib/chatProtocol'
 import { formatMessageDay, messageDayKey } from '../../lib/relativeTime'
 import { blockUser, unblockUser, getBlockedUserIds, isModerationAvailable } from '../../lib/moderation'
 import { isPinnedToBottom, readChatScrollPosition, writeChatScrollPosition } from '../../lib/chatScroll'
@@ -61,8 +61,6 @@ export default function ChatView({ chat, onBack, autoStartCall = false }) {
   const [decryptedMessages, setDecryptedMessages] = useState({})
   const [sendError, setSendError] = useState('')
   const [reply, setReply] = useState(null)
-  const [showSearch, setShowSearch] = useState(false)
-  const [search, setSearch] = useState('')
   const [reacting, setReacting] = useState(false)
   // The inner message scroller. Auto-scroll talks to this element directly
   // (never to scrollIntoView) so bringing the newest message into view can never
@@ -601,9 +599,8 @@ export default function ChatView({ chat, onBack, autoStartCall = false }) {
     finally { setReacting(false) }
   }, [reacting, user?.id, chat.id])
 
-  const visibleMessages = useMemo(() => {
-    const query = search.trim().toLowerCase()
-    return resolveMessages(messages)
+  const visibleMessages = useMemo(() => (
+    resolveMessages(messages)
       .map(message => ({
         ...message,
         plaintext: decryptedMessages[message.id] || normalizeMessageText(message) || null,
@@ -611,8 +608,7 @@ export default function ChatView({ chat, onBack, autoStartCall = false }) {
           ? (decryptedMessages[message.id] || normalizeMessageText(message) || '')
           : normalizeMessageText(message) || '',
       }))
-      .filter(message => !query || decodeContent(message.content).text.toLowerCase().includes(query))
-  }, [messages, decryptedMessages, search])
+  ), [messages, decryptedMessages])
 
   const wallpaperStyle = useMemo(() => (
     wallpaper.url
@@ -700,7 +696,6 @@ export default function ChatView({ chat, onBack, autoStartCall = false }) {
         </div>
 
         <div className="flex items-center gap-1 sm:gap-2 flex-shrink-0">
-          <ChatButton title="Search conversation" aria-expanded={showSearch} onClick={() => { setShowSearch(!showSearch); setSearch('') }} className="w-9"><Search className="w-5 h-5" /></ChatButton>
           <ChatButton
             onClick={() => startCall(false)}
             disabled={!peerId || Boolean(call)}
@@ -724,7 +719,6 @@ export default function ChatView({ chat, onBack, autoStartCall = false }) {
 
       {menuError && <p role="alert" className="border-b border-destructive/30 bg-destructive/10 chat-page-x py-2 text-sm text-destructive break-words">{menuError}</p>}
 
-      {showSearch && <div className="flex items-center gap-2 chat-page-x py-3 bg-card border-b border-border chat-enter"><Search className="w-4 h-4 text-muted-foreground" /><input autoFocus type="search" enterKeyHint="search" autoComplete="off" spellCheck="false" aria-label="Search messages" value={search} onChange={e => setSearch(e.target.value)} placeholder="Search messages" className="flex-1 min-w-0 bg-muted text-foreground px-3 py-2 rounded-lg focus:outline-none focus:ring-2 focus:ring-ring" /><ChatButton title="Close search" onClick={() => { setSearch(''); setShowSearch(false) }} className="w-9"><X className="w-4 h-4" /></ChatButton></div>}
       <div className="flex-1 min-h-0 min-w-0 relative overflow-hidden" style={wallpaperStyle}>
         <div className="absolute inset-0 bg-card/60 pointer-events-none" />
         <div className="relative h-full flex flex-col min-h-0">
@@ -732,7 +726,7 @@ export default function ChatView({ chat, onBack, autoStartCall = false }) {
             {visibleMessages.length === 0 ? (
               <div className="h-full flex items-center justify-center">
                 <div className="text-center">
-                  <MessageCircle className="w-10 h-10 text-primary mx-auto mb-3" /><p className="text-foreground font-medium text-sm">{search ? 'No matching messages' : 'No messages yet'}</p>
+                  <MessageCircle className="w-10 h-10 text-primary mx-auto mb-3" /><p className="text-foreground font-medium text-sm">No messages yet</p>
                   <p className="text-muted-foreground text-xs mt-1">Start a conversation</p>
                 </div>
               </div>

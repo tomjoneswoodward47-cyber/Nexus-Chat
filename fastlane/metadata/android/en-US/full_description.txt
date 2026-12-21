@@ -1,0 +1,50 @@
+Nexus Chat is a secure, modern way to stay in touch. Send end-to-end encrypted
+messages, make voice calls, share photos, videos and files, and keep up with a
+private social feed — all for free, with no subscriptions, no paid tiers and no
+in-app purchases.
+
+PRIVATE BY DESIGN
+• Text and sticker messages require end-to-end encryption on your device.
+• If a contact's key is unavailable or encryption fails, the app will not send
+  that text message. Encryption cannot be turned off.
+• Attachments and voice notes are not covered by end-to-end encryption.
+
+MESSAGING THAT KEEPS UP
+• One-to-one and group conversations with delivery status.
+• Voice notes you record, review, then choose to send or delete.
+• Share photos, videos, documents and office files with progress and size checks.
+• Reactions, replies and message metadata carried over a versioned protocol so
+  nothing breaks as the app evolves.
+
+VOICE CALLS
+• Crystal-clear voice calls with cross-device signalling, so you can call from
+  phone, tablet or desktop.
+
+YOUR CONTACTS, FOUND SAFELY
+• Add people with their 10-digit Nexus ID — no address book upload required.
+• Search a Nexus ID to Message, Call or Save the person.
+
+A PRIVATE SOCIAL FEED
+• Post updates, photos and thoughts to your feed.
+• Comment and react with a live, real-time timeline.
+• Report any post, comment or member, and block anyone so their content is
+  hidden from your view. Blocked accounts are managed in Settings.
+
+VERIFY WHO YOU TALK TO
+• Optional verification badges: instant on-device face matching, or manual
+  review of a government ID and selfie by our team.
+
+BUILT TO BE SAFE
+• Content is sanitised before display and media links are validated.
+• Reports and blocks are logged so moderators can act quickly.
+
+FREE, HONESTLY
+• Nexus Chat is free to use. There are no hidden paywalls, storage upgrades,
+  subscriptions or in-app purchases. Storage is a single fixed allowance on
+  every account.
+
+Your account, your choice: edit your profile any time, and delete your account
+and its data from Settings → Account or at
+https://www.nexus-chat-world.com/delete-account.
+
+Nexus Chat is for users aged 13 and over.

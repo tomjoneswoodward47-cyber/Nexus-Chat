@@ -39,6 +39,7 @@ export const SIDELOAD_STEPS = [
 // offers the official website; `ios` only ever exposes the App Store listing.
 export function listDownloadChannels(options = {}) {
   const { platform = 'android' } = options
+
   const { PLAY_STORE_URL, ANDROID_APK_URL, APP_STORE_URL } = appDownloadEnv()
 
   if (platform === 'ios') {

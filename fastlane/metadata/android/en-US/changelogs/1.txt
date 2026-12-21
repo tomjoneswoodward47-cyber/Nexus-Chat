@@ -1,0 +1,8 @@
+First release of Nexus Chat.
+
+• End-to-end encrypted private messages, enabled by default for new accounts.
+• Voice calls with cross-device signalling.
+• Contacts by 10-digit Nexus ID — no address book upload.
+• Private social feed with posts, comments, reactions, reporting and blocking.
+• Optional identity verification badges.
+• Free to use: no purchases, no subscriptions, no ads.

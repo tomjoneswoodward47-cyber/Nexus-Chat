@@ -134,7 +134,7 @@ test('a running native shell counts as an installed copy', () => {
   )
 })
 
-test('install verification is remembered per session user', () => {
+test('install verification is remembered per device, not per account', () => {
   const store = new Map()
   const window = {
     localStorage: {
@@ -145,12 +145,16 @@ test('install verification is remembered per session user', () => {
     navigator: {},
   }
   withGlobals({ window }, () => {
-    assert.equal(installVerificationKey('user-a'), 'nexus:app-install-verified:user-a')
-    assert.equal(isInstallVerified('user-a'), false)
-    assert.equal(markInstallVerified('user-a'), true)
-    assert.equal(isInstallVerified('user-a'), true)
-    // A different session user on the same device is unaffected.
-    assert.equal(isInstallVerified('user-b'), false)
+    // The key follows the shared device id, so a second account on the same
+    // phone reuses one flag instead of consuming another device slot.
+    const key = installVerificationKey()
+    assert.match(key, /^nexus:app-install-verified:/)
+    assert.doesNotMatch(key, /user-/)
+    assert.equal(isInstallVerified(), false)
+    assert.equal(markInstallVerified(), true)
+    assert.equal(isInstallVerified(), true)
+    // Reading again resolves to the same device-scoped key.
+    assert.equal(installVerificationKey(), key)
   })
 })
 
@@ -160,9 +164,9 @@ test('an installed app verifies itself without a stored flag', () => {
     matchMedia: () => ({ matches: false }),
     navigator: {},
   }
-  assert.equal(withGlobals({ window }, () => isInstallVerified('anyone')), true)
+  assert.equal(withGlobals({ window }, () => isInstallVerified()), true)
   // Writing when storage is unavailable must not throw.
-  assert.equal(withGlobals({ window: {} }, () => markInstallVerified('anyone')), false)
+  assert.equal(withGlobals({ window: {} }, () => markInstallVerified()), false)
 })
 
 test('store links stay empty until a channel is published', () => {

@@ -5,7 +5,7 @@ import { ADMIN_NAV_ITEMS } from './AdminNav'
 
 // Mobile-only navigation for the admin workspace. It is a bottom tab bar (not
 // the member `BottomNav`) with four primary sections plus a "More" button that
-// opens the remaining sections in a sheet, so all nine destinations stay one or
+// opens the remaining sections in a sheet, so every destination stays one or
 // two taps away without crowding the bar. Rendered below `lg`; the desktop
 // sidebar covers wider viewports.
 const PRIMARY_IDS = ['dashboard', 'users', 'feed', 'verification']

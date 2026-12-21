@@ -79,6 +79,8 @@
     "cap:android": "npx cap open android",
     "cap:ios": "npx cap open ios",
     "build-and-sync": "npm run build && npx cap sync",
+    "android:signing-info": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/signing-info.ps1",
+    "android:release": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/release-apk.ps1",
     "ringtones:push": "node scripts/push-ringtones.mjs",
     "db:setup": "node scripts/setup-supabase.js",
     "db:setup:dry": "node scripts/setup-supabase.js --dry-run",

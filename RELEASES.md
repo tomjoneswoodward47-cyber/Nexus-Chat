@@ -133,8 +133,12 @@ accepts either flavour — it tolerates proprietary components that are essentia
 to an app's core functionality, flagging them with the `NonFreeComp`
 anti-feature; only trackers, ads and analytics are excluded outright.
 
-Neither listing exists yet; submitting to either is an operator action. When one
-does, it is surfaced in the dropdown via `VITE_FDROID_URL` or `VITE_IZZY_URL`.
+Neither listing exists yet; submitting to either is an operator action. The
+fastlane metadata both catalogues read is already prepared under
+`fastlane/metadata/android/en-US/` (title, short and full descriptions, plus a
+per-`versionCode` changelog), so a submission only needs the listing created and
+the repository pointed at it. When one does, it is surfaced in the dropdown via
+`VITE_FDROID_URL` or `VITE_IZZY_URL`.
 
 ## Version numbering
 

@@ -9,6 +9,29 @@ if (releaseKeystorePropertiesFile.exists()) {
     releaseKeystoreProperties.load(new FileInputStream(releaseKeystorePropertiesFile))
 }
 
+// The same signing material can also arrive through environment variables, so
+// CI can sign without writing a passwords file to disk. key.properties wins when
+// both are present; otherwise the release build stays unsigned rather than
+// failing to configure.
+def envStoreFile = System.getenv('ANDROID_KEYSTORE_FILE')
+def envStorePassword = System.getenv('ANDROID_KEYSTORE_PASSWORD')
+def envKeyAlias = System.getenv('ANDROID_KEY_ALIAS')
+def envKeyPassword = System.getenv('ANDROID_KEY_PASSWORD')
+def envStoreType = System.getenv('ANDROID_KEYSTORE_TYPE') ?: 'PKCS12'
+def hasEnvSigning = envStoreFile && envStorePassword && envKeyAlias && envKeyPassword
+def hasReleaseSigning = releaseKeystorePropertiesFile.exists() || hasEnvSigning
+
+// Android Developer ID (ADI) registration is optional and off by default. When
+// enabled (ANDROID_ADI_REGISTRATION=1 or -PadiRegistration=true) a Google-issued
+// `adi-registration.properties` under src/main/assets is packaged into the APK
+// to answer a key/ownership challenge; otherwise it is excluded so a default
+// build never carries it. See SECURITY_SIGNING.md.
+def adiRegistrationEnabled = ['1', 'true', 'yes'].contains(
+        (System.getenv('ANDROID_ADI_REGISTRATION')
+                ?: project.findProperty('adiRegistration')
+                ?: 'false').toString().toLowerCase())
+def adiRegistrationFile = file('src/main/assets/adi-registration.properties')
+
 // Versioning: the release workflow passes the pushed tag through these variables
 // so a build and its git tag never drift. Priority is environment ->
 // gradle property (-PversionCode / -PversionName) -> checked-in default, so a
@@ -64,12 +87,18 @@ android {
                 storePassword releaseKeystoreProperties['storePassword']
                 keyAlias releaseKeystoreProperties['keyAlias']
                 keyPassword releaseKeystoreProperties['keyPassword']
+            } else if (hasEnvSigning) {
+                storeFile file(envStoreFile)
+                storeType envStoreType
+                storePassword envStorePassword
+                keyAlias envKeyAlias
+                keyPassword envKeyPassword
             }
         }
     }
     buildTypes {
         release {
-            if (releaseKeystorePropertiesFile.exists()) {
+            if (hasReleaseSigning) {
                 signingConfig signingConfigs.release
             }
             // A shipped release build must never be debuggable. `debuggable true`
@@ -81,6 +110,24 @@ android {
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }
     }
+    // Keeps the ADI registration file out of every build unless it was asked for.
+    sourceSets {
+        main {
+            if (!adiRegistrationEnabled) {
+                assets.exclude 'adi-registration.properties'
+            }
+        }
+    }
+}
+
+if (adiRegistrationEnabled) {
+    if (!adiRegistrationFile.exists()) {
+        throw new GradleException(
+                "ANDROID_ADI_REGISTRATION is enabled but ${adiRegistrationFile} is missing. " +
+                "Place the Google-issued adi-registration.properties there, or unset the flag. " +
+                "See SECURITY_SIGNING.md.")
+    }
+    logger.lifecycle("ADI registration enabled — packaging ${adiRegistrationFile.name}")
 }
 
 repositories {

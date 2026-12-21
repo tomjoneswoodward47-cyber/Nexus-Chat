@@ -5,6 +5,9 @@
 // APK is advertised only when a real URL is configured, so the page never links
 // to a store page or package that does not exist yet.
 
+// Install verification is device-scoped, so it reads the shared device identity.
+import { getDeviceId } from './deviceIdentity.js'
+
 // `import.meta.env` is injected by Vite at build time and is undefined under a
 // plain Node import (the unit tests), so fall back to an empty object rather
 // than throwing on the property access.
@@ -75,28 +78,29 @@ export function storeLinkFor(platform) {
   return ''
 }
 
-// Installation is verified per session user: once a user has the app, the
-// "Download App" prompt stays hidden for that account on this device. The flag
-// is the fallback for a browser session that happens to run outside the
-// installed app (for example the installed app opened a link in a browser).
-export function installVerificationKey(userId) {
-  return `nexus:app-install-verified:${String(userId || 'anonymous')}`
+// Installation is verified per device: once the app is installed on a phone, the
+// "Download App" prompt stays hidden for every account and session on it. Keying
+// on the account instead would double-count one phone when someone signs in with
+// several accounts, so the flag is keyed on the shared device id
+// (deviceIdentity.js), with the native/PWA check as the first-line signal.
+export function installVerificationKey(deviceId = getDeviceId()) {
+  return `nexus:app-install-verified:${deviceId || 'anonymous'}`
 }
 
-export function isInstallVerified(userId) {
+export function isInstallVerified() {
   if (isAppInstalled()) return true
   if (typeof window === 'undefined' || !window.localStorage) return false
   try {
-    return window.localStorage.getItem(installVerificationKey(userId)) === '1'
+    return window.localStorage.getItem(installVerificationKey()) === '1'
   } catch {
     return false
   }
 }
 
-export function markInstallVerified(userId) {
+export function markInstallVerified() {
   if (typeof window === 'undefined' || !window.localStorage) return false
   try {
-    window.localStorage.setItem(installVerificationKey(userId), '1')
+    window.localStorage.setItem(installVerificationKey(), '1')
     return true
   } catch {
     return false

@@ -35,8 +35,8 @@ function SettingsMenu() {
 
   useEffect(() => {
     setPlatform(detectCurrentPlatform())
-    const verified = isInstallVerified(user?.id)
-    if (verified) markInstallVerified(user?.id)
+    const verified = isInstallVerified()
+    if (verified) markInstallVerified()
     setInstallVerified(verified)
 
     const onBeforeInstall = (event) => {
@@ -45,7 +45,7 @@ function SettingsMenu() {
       deferredPromptRef.current = event
     }
     const onInstalled = () => {
-      markInstallVerified(user?.id)
+      markInstallVerified()
       setInstallVerified(true)
     }
     window.addEventListener('beforeinstallprompt', onBeforeInstall)
@@ -73,7 +73,7 @@ function SettingsMenu() {
       const choice = await prompt.userChoice
       deferredPromptRef.current = null
       if (choice?.outcome === 'accepted') {
-        markInstallVerified(user?.id)
+        markInstallVerified()
         setInstallVerified(true)
       }
       return

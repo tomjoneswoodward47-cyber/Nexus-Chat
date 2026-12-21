@@ -1,65 +1,50 @@
-# Mandatory end-to-end encryption for text messages
+# Chat encryption setup
 
-All text and sticker messages must be end-to-end encrypted (E2EE). New accounts provision
-encryption during signup; existing accounts enable it on their next signed-in
-app boot. Users cannot switch E2EE off.
+The app keeps a device-side end-to-end encryption (E2EE) key toolchain — the key
+pair, the published-key directory and the safety-number check — but **new text
+messages are written as readable content**. Encryption is no longer forced on the
+send path.
 
-## What "enabled by default" means
+## What the app provides
 
-- Every account gets a device key pair before it can send text messages.
-- Private keys are generated on the device and stay in `localStorage`
-  (`nexus_e2ee_keys`). They are never uploaded; only the public key is published.
-- Messages are encrypted with the protocol `ECDH-P256+AES-256-GCM`: an ECDH P-256
-  key agreement deriving an AES-256-GCM key, implemented with the Web Crypto API.
+- A device key pair is generated on the device and stays in `localStorage`
+  (`nexus_e2ee_keys`). It is never uploaded; only the public key can be published to
+  `public.e2ee_public_keys` via the `publish_e2ee_public_key` RPC.
+- The protocol is `ECDH-P256+AES-256-GCM`: an ECDH P-256 key agreement deriving an
+  AES-256-GCM key, implemented with the Web Crypto API
+  (`src/lib/crypto/e2ee.js`).
+- `src/lib/crypto/e2ee.js` exposes `getMyPublicKey`, `generateSafetyNumber`,
+  `encryptMessage`, `decryptMessage`, `list_chat_public_keys` and
+  `publish_e2ee_public_key`. **Settings → Privacy & Security** shows the
+  "Text message encryption" control and the safety number.
 
-## Signup pipeline
+## Send path
 
-1. The user submits the signup form, then verifies the email OTP.
-2. `verifyEmailCode` (in `src/lib/AuthContext.jsx`) detects `purpose === 'signup'`
-   and calls `provisionE2EEForNewAccount()` from `src/lib/crypto/e2ee.js`.
-3. Provisioning records the default decision, enables the E2EE flag, generates the
-   device key pair, and publishes the public key to `public.e2ee_public_keys`.
-4. The outcome (`e2eeProvisioned`, `e2eeError`) is returned to `VerifyEmail.jsx`.
+- New text and sticker messages are sent as readable content and stored as such; the
+  per-row `messages.encrypted` flag is `false` for them.
+- If key material is missing, sending still works — the send path no longer blocks
+  on encryption.
 
-## Validation and fallback
+## Legacy ciphertext
 
-- `VerifyEmail.jsx` blocks the redirect to `/app` when provisioning fails and shows
-  a recoverable "Continue to Nexus" panel instead of stranding the user.
-- If key material cannot be created on the device, the account remains in the
-  app, but text-message sending fails until key setup succeeds.
-- If the recipient has not published a key, or encryption fails, the message is
-  not sent. No plaintext fallback is permitted.
-- Both persistence adapters validate the encrypted envelope before sending, and
-  the database rejects new text/sticker rows without the versioned E2EE envelope.
-- Existing accounts are switched to mandatory E2EE at app boot. Their public key
-  is published and the server-side status is synchronized; failed publication
-  leaves text sending blocked and can be retried from Privacy & Security settings.
+- Rows written before the change may still hold the versioned
+  `ECDH-P256+AES-256-GCM` envelope. The reader decrypts those as a recovery path and
+  never replaces an unreadable row with a blocking placeholder
+  ([e2ee-decrypt-self-heal.md](file:///c:/Users/User$/Downloads/welcome-hub/docs/e2ee-decrypt-self-heal.md)).
+- Private keys are device-only, so a message encrypted on one device cannot be read
+  on another device signed into the same account.
 
-## Compliance controls
+## Audit status
 
-- **Purpose limitation / data minimisation**: private keys are device-only; the
-  server never holds key material capable of decrypting message content.
-- **Auditability**: `public.members.e2ee_enabled` and `e2ee_key_published_at` mirror
-  the device outcome for audit. Only the authenticated owner can write them, via
-  `public.set_my_e2ee_status(...)` (RLS-safe, `security definer`, `auth.uid()` guarded).
-- **Transparency**: a one-time, dismissible notice ("Your messages are end-to-end
-  encrypted by default on this device...") is shown in `ChatLayout.jsx` after
-  provisioning and can be acknowledged.
-- **No opt-out**: both the settings UI and send path enforce encryption for all
-  text messages, including on accounts whose prior setting was off.
-- **Integrity after signup**: the device key pair is reused across launches and
-  is never regenerated automatically.
+- `public.members.e2ee_enabled` and `e2ee_key_published_at` mirror the device
+  outcome for audit; only the authenticated owner can write them, via
+  `public.set_my_e2ee_status(...)` (RLS-safe, `security definer`, `auth.uid()`
+  guarded).
 
-## Known limitation
+## Schema
 
-Because private keys are device-only, a message encrypted on one device cannot be
-read on another device signed into the same account. This is an intentional
-trade-off: it keeps the server unable to decrypt message content. Multi-device key
-sharing is out of scope.
-
-## Schema change
-
-The status columns and the RPC live in
-`supabase/migrations/20261017080000_e2ee_default_enabled.sql`. The migration adds
-`e2ee_enabled` with `default false`, so existing rows stay off, then switches the
-column default to `true` so only new rows are enabled by default.
+- The `messages_text_requires_encryption` CHECK constraint was dropped by
+  `supabase/migrations/20261218000000_allow_plaintext_chat_messages.sql`, so the
+  canonical schema no longer rejects plaintext rows.
+- The `e2ee_enabled` status columns and the RPC live in
+  `supabase/migrations/20261017080000_e2ee_default_enabled.sql`.

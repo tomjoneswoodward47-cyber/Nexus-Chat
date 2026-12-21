@@ -11,10 +11,11 @@ import {
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
-test('loading presentation remains visible for about a second and clamps its exit delay', () => {
-  assert.equal(MIN_LOADING_PRESENTATION_MS, 800)
+test('loading presentation clamps its exit delay against the configured minimum', () => {
+  // The minimum hold was removed, so only the exit fade delay ever applies.
+  assert.equal(MIN_LOADING_PRESENTATION_MS, 0)
   assert.equal(LOADING_EXIT_MS, 180)
-  assert.equal(getLoadingExitDelay(1000, 1500), 300)
+  assert.equal(getLoadingExitDelay(1000, 1500), 0)
   assert.equal(getLoadingExitDelay(1000, 1900), 0)
 })
 

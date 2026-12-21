@@ -191,7 +191,7 @@ test('the admin bottom navigation is mobile-only, labelled and touch-sized', () 
   // Below `lg` the sidebar is gone, so the tab bar is the only navigation.
   assert.match(nav, /lg:hidden/)
   assert.match(nav, /data-admin-bottom-nav/)
-  assert.match(nav, /aria-label="Admin sections"/)
+  assert.match(nav, /aria-label="Workspace sections"/)
   // Active state is announced, not conveyed by colour alone.
   assert.ok(nav.includes("aria-current={active ? 'page' : undefined}"), 'the active tab must expose aria-current')
   // Clears the home indicator / gesture bar on every mobile OS.
@@ -268,7 +268,7 @@ function contrastRatio(a, b) {
 }
 
 // Pull the body of a declaration block, tolerating nested braces, so the
-// light (`:root`) and dark (`.dark`) token sheets can be asserted separately.
+// single light token sheet (`:root`) can be asserted on its own.
 function cssBlock(css, selector) {
   const start = css.indexOf(selector)
   assert.notEqual(start, -1, `expected to find ${selector} in index.css`)
@@ -289,13 +289,12 @@ function cssBlock(css, selector) {
   return css.slice(open + 1, end)
 }
 
-// The design system ships a bright default (`:root`) and an opt-in dark
-// counterpart (`.dark`) that only the member app (/app) applies to <html>.
+// The design system ships a single bright token sheet (`:root`); the
+// application deliberately exposes no dark variant.
 function themeBlocks() {
   const css = read('src/index.css')
   const light = cssBlock(css, ':root {')
-  const dark = cssBlock(css, '.dark {')
-  return { light, dark, css }
+  return { light, css }
 }
 
 function token(block, name) {
@@ -346,95 +345,13 @@ test('every per-block card tint keeps its card text above the AA floor', () => {
   }
 })
 
-test('the dark sheet keeps body, muted and brand text above the AA floor', () => {
-  const { dark } = themeBlocks()
-
-  for (const surface of ['background', 'card']) {
-    const background = toRgb(token(dark, surface))
-    for (const name of ['foreground', 'muted-foreground', 'font-color-muted', 'primary-text', 'destructive-text']) {
-      const ratio = contrastRatio(toRgb(token(dark, name)), background)
-      assert.ok(
-        ratio >= 4.5,
-        `--${name} is ${ratio.toFixed(2)}:1 on --${surface} in dark mode, below the 4.5:1 AA floor`,
-      )
-    }
-  }
-
-  // Brand foregrounds that sit on the saturated surfaces as white text.
-  for (const surface of ['primary', 'accent', 'destructive']) {
-    const ratio = contrastRatio(toRgb(token(dark, `${surface}-foreground`)), toRgb(token(dark, surface)))
-    assert.ok(
-      ratio >= 4.5,
-      `--${surface}-foreground is ${ratio.toFixed(2)}:1 on --${surface} in dark mode, below the 4.5:1 AA floor`,
-    )
-  }
-})
-
-test('every dark card tint keeps its card text above the AA floor', () => {
-  const { dark } = themeBlocks()
-  const texts = [
-    ['foreground', toRgb(token(dark, 'foreground'))],
-    ['muted-foreground', toRgb(token(dark, 'muted-foreground'))],
-  ]
-  // The same seven-tint cycle drives the dark card surfaces, so each one must
-  // still carry both text tokens at WCAG AA after the theme flips.
-  for (const tint of ['orange', 'yellow', 'red', 'blue', 'green', 'violet', 'purple']) {
-    const surface = toRgb(token(dark, `tint-${tint}`))
-    for (const [label, text] of texts) {
-      const ratio = contrastRatio(text, surface)
-      assert.ok(
-        ratio >= 4.5,
-        `dark --tint-${tint} is ${ratio.toFixed(2)}:1 against --${label}, below the 4.5:1 AA floor`,
-      )
-    }
-  }
-})
-
-test('dark mode is opt-in and scoped to the member app shell', () => {
+test('the token sheet is light-only and exposes no dark variant', () => {
   const css = read('src/index.css')
-  // The token sheet declares a dark counterpart with its own colour scheme...
-  assert.match(css, /\.dark\s*\{/, 'the dark token sheet is missing')
-  assert.match(css, /color-scheme:\s*dark/)
-
-  // ...but <html> only carries the class while the /app shell is mounted, so
-  // the admin workspace, auth screens and public pages stay bright.
-  const chatLayout = read('src/layouts/ChatLayout.jsx')
-  assert.match(chatLayout, /classList\.toggle\('dark'/, 'the /app shell must scope the dark class')
-  assert.match(chatLayout, /showThemeToggle/, 'the /app header must render the toggle')
-  assert.doesNotMatch(read('src/layouts/AdminLayout.jsx'), /toggleTheme|\.dark\b/, 'the admin shell stays light')
-
-  // The toggle lives in the shared Header and flips the stored preference.
-  const header = read('src/components/Header.jsx')
-  assert.match(header, /useTheme/)
-  assert.match(header, /toggleTheme/)
-  assert.match(header, /theme-light/)
-  assert.match(header, /theme-dark/)
-  assert.match(header, /aria-pressed/)
-
-  // Tailwind must generate the class-driven dark variant.
-  assert.match(read('tailwind.config.js'), /darkMode:\s*\[\s*'class'\s*\]/, 'dark mode must be class-driven')
-
-  // The old hook stays gone; the provider modules own the state instead.
-  assert.ok(!fs.existsSync(path.join(root, 'src/hooks/useTheme.js')), 'the removed hook must not return')
-  assert.ok(fs.existsSync(path.join(root, 'src/lib/themeContextState.jsx')), 'the theme state module is missing')
-  assert.ok(fs.existsSync(path.join(root, 'src/lib/ThemeContext.jsx')), 'the theme provider is missing')
-})
-
-test('the theme preference persists across reloads and tabs without a flash', () => {
-  const state = read('src/lib/themeContextState.jsx')
-  assert.match(state, /nexus-theme/, 'the storage key must be stable')
-  assert.match(state, /localStorage/)
-
-  const provider = read('src/lib/ThemeContext.jsx')
-  assert.match(provider, /writeStoredTheme/, 'a change must be persisted')
-  assert.match(provider, /addEventListener\('storage'/, 'the preference must sync across tabs')
-
-  // Reload in dark mode must not flash light: the class is applied by an inline
-  // bootstrap before React mounts.
-  const html = read('index.html')
-  assert.match(html, /localStorage\.getItem\('nexus-theme'\)/)
-  assert.match(html, /classList\.add\('dark'\)/)
-  assert.match(html, /colorScheme = 'dark'/)
+  // A single bright sheet, pinned to the light colour scheme.
+  assert.match(css, /color-scheme:\s*light/)
+  // No dark counterpart survives anywhere in the stylesheet.
+  assert.doesNotMatch(css, /\.dark\s*\{/)
+  assert.doesNotMatch(css, /color-scheme:\s*dark/)
 })
 
 test('brand text keeps its own token while surfaces keep the brand colour', () => {

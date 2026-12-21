@@ -12,8 +12,9 @@ if (releaseKeystorePropertiesFile.exists()) {
 // The same signing material can also arrive through environment variables, so
 // CI can sign without writing a passwords file to disk. key.properties wins when
 // both are present; otherwise the release build stays unsigned rather than
-// failing to configure.
-def envStoreFile = System.getenv('ANDROID_KEYSTORE_FILE')
+// failing to configure. The keystore path is read from ANDROID_KEYSTORE_PATH
+// (the canonical name) or ANDROID_KEYSTORE_FILE (the earlier alias).
+def envStoreFile = System.getenv('ANDROID_KEYSTORE_PATH') ?: System.getenv('ANDROID_KEYSTORE_FILE')
 def envStorePassword = System.getenv('ANDROID_KEYSTORE_PASSWORD')
 def envKeyAlias = System.getenv('ANDROID_KEY_ALIAS')
 def envKeyPassword = System.getenv('ANDROID_KEY_PASSWORD')

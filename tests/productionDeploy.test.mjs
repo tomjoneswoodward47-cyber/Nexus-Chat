@@ -225,7 +225,11 @@ test('the deploy workflow keeps least-privilege permissions and never cancels a 
 test('the deploy workflow gates on lint, tests, env validation and a build', () => {
   const workflow = sourceOf('.github/workflows/deploy-production.yml')
   assert.match(workflow, /npm run lint/)
-  assert.match(workflow, /node --test "tests\/\*\.test\.mjs"/)
+  assert.match(workflow, /npm test/)
+  // `npm test` must still run the whole suite, with a forced exit so a lingering
+  // handle can never stall the gate.
+  const pkg = JSON.parse(sourceOf('package.json'))
+  assert.match(pkg.scripts.test, /node --test --test-force-exit "tests\/\*\.test\.mjs"/)
   assert.match(workflow, /npm run env:validate/)
   assert.match(workflow, /npm run build/)
   assert.match(workflow, /verify-build-artifacts\.mjs/)

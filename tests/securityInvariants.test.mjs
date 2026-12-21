@@ -35,20 +35,24 @@ test('every table declared in the canonical schema has row level security enable
   }
 })
 
-test('messages are required to be encrypted at the database level', () => {
-  assert.match(schema, /constraint messages_text_requires_encryption check/i)
+test('the messages table records an encryption flag without forcing ciphertext', () => {
+  // New chat text is persisted as readable content, so the schema keeps the
+  // per-row `encrypted` flag but no longer rejects plaintext rows.
+  assert.match(schema, /encrypted boolean not null default false/i)
+  assert.doesNotMatch(schema, /messages_text_requires_encryption/i)
 })
 
-test('end-to-end encryption is mandatory and cannot be disabled', () => {
+test('the end-to-end encryption feature flag stays hardcoded on', () => {
   assert.equal(isE2EEEnabled(), true)
   // The on/off switch is hardcoded on rather than exposed as configuration.
   assert.match(read('src/lib/crypto/e2ee.js'), /export function isE2EEEnabled\(\)\s*\{\s*return true\s*\}/)
 })
 
-test('the send path is fail-closed: it never sends plaintext when encryption fails', () => {
+test('the send path persists readable text and does not block on encryption', () => {
   const chatView = read('src/components/chat/ChatView.jsx')
-  assert.match(chatView, /if \(!result\.encrypted\)/)
-  assert.match(chatView, /end-to-end encryption is required/i)
+  assert.match(chatView, /const plaintextContent = content/)
+  assert.match(chatView, /const encrypted = false/)
+  assert.doesNotMatch(chatView, /end-to-end encryption is required/i)
 })
 
 test('client source contains no raw HTML injection sinks', () => {

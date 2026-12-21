@@ -9,6 +9,7 @@
     "lint": "eslint . && node scripts/check-project-rules.mjs",
     "lint:eslint": "eslint .",
     "lint:rules": "node scripts/check-project-rules.mjs",
+    "test": "node --test --test-force-exit \"tests/*.test.mjs\"",
     "verify:live": "node scripts/live-verify.mjs",
     "smoke:live": "node scripts/live-smoke.mjs",
     "env:generate": "node scripts/generate-runtime-env.js",

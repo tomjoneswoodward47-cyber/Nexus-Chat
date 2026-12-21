@@ -50,7 +50,7 @@ jobs:
         run: npm run lint
 
       - name: Run the full test suite
-        run: node --test "tests/*.test.mjs"
+        run: npm test
 
       # Integration coverage for the calling stack. `e2e:all` runs every backend
       # E2E suite: the raw-frame signalling smoke test plus the client-adapter

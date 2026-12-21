@@ -66,6 +66,11 @@ test('ringPayloadFromCall maps a backend call record to the inbox ring payload',
     fromName: 'Nexus user',
     fromAvatar: null,
     kind: 'voice',
+    // The versioned call protocol carries ring sequencing + expiry so a late or
+    // duplicated invite can be ordered and time-boxed by the callee.
+    seq: 1,
+    expiresAt: null,
+    status: 'RINGING',
   })
   assert.equal(ringPayloadFromCall({ id: 'c2', from: 'bob', video: true }).kind, 'video')
   // Missing identity is rejected so no phantom ring is raised.
@@ -74,12 +79,17 @@ test('ringPayloadFromCall maps a backend call record to the inbox ring payload',
 })
 
 test('controlFromCallState maps only the call-control states', () => {
-  assert.deepEqual(controlFromCallState({ id: 'c1', state: 'accepted' }), { event: 'ready', payload: { callId: 'c1' } })
-  assert.deepEqual(controlFromCallState({ id: 'c1', state: 'declined' }), { event: 'decline', payload: { callId: 'c1' } })
-  assert.deepEqual(controlFromCallState({ id: 'c1', state: 'busy' }), { event: 'busy', payload: { callId: 'c1' } })
-  assert.deepEqual(controlFromCallState({ id: 'c1', state: 'ended' }), { event: 'hangup', payload: { callId: 'c1' } })
-  // `ringing` is a no-op (the caller is already ringing).
-  assert.equal(controlFromCallState({ id: 'c1', state: 'ringing' }), null)
+  // The relayed control carries the same sequencing/expiry envelope as the ring,
+  // so the callee can order and time-box the transition.
+  const meta = { seq: 0, status: undefined, answeredBy: null, expiresAt: null }
+  assert.deepEqual(controlFromCallState({ id: 'c1', state: 'accepted' }), { event: 'ready', payload: { callId: 'c1', ...meta } })
+  assert.deepEqual(controlFromCallState({ id: 'c1', state: 'declined' }), { event: 'decline', payload: { callId: 'c1', ...meta } })
+  assert.deepEqual(controlFromCallState({ id: 'c1', state: 'busy' }), { event: 'busy', payload: { callId: 'c1', ...meta } })
+  assert.deepEqual(controlFromCallState({ id: 'c1', state: 'ended' }), { event: 'hangup', payload: { callId: 'c1', ...meta } })
+  // `ringing` is relayed so the caller's UI can show the peer is ringing.
+  assert.deepEqual(controlFromCallState({ id: 'c1', state: 'ringing' }), { event: 'ringing', payload: { callId: 'c1', ...meta } })
+  // A state with no mapped event is a no-op, as is a missing call.
+  assert.equal(controlFromCallState({ id: 'c1', state: 'progress' }), null)
   assert.equal(controlFromCallState(null), null)
 })
 

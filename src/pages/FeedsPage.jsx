@@ -242,7 +242,7 @@ export default function FeedsPage() {
   const [menuFeedId, setMenuFeedId] = useState(null)
   const [reportTarget, setReportTarget] = useState(null)
 
-  const showSamples = useCallback((reason = '') => {
+  const showSamples = useCallback(() => {
     sampleDirtyRef.current = false
     setPendingFeeds([])
     const posts = loadSampleHistory({ now: Date.now() })
@@ -250,7 +250,6 @@ export default function FeedsPage() {
     feedsRef.current = posts
     setUsingSamples(true)
     setLoadError('')
-    setNotice(reason ? `Community preview is active. ${reason}` : 'Community preview is active.')
     writeFeedCache(user?.id, posts, { source: 'samples' })
   }, [user?.id])
 
@@ -272,14 +271,14 @@ export default function FeedsPage() {
     if (!preserveLoading && !feedsRef.current.length) setLoading(true)
     setLoadError('')
     if (!feedAvailable) {
-      showSamples('The live database is not configured.')
+      showSamples()
       setLoading(false)
       return
     }
     try {
       const next = await listFeed()
       if (!next.length) {
-        showSamples('The live database returned no posts.')
+        showSamples()
         return
       }
       setUsingSamples(false)
@@ -292,8 +291,8 @@ export default function FeedsPage() {
       setFeeds(merged)
       feedsRef.current = merged
       writeFeedCache(user?.id, merged, { source: 'live' })
-    } catch (loadError) {
-      showSamples(loadError?.message || 'The live feed could not be loaded.')
+    } catch {
+      showSamples()
     } finally {
       setLoading(false)
     }
@@ -958,13 +957,6 @@ export default function FeedsPage() {
       <div ref={listRef} className="mx-auto w-full max-w-2xl flex-1 space-y-4 overflow-y-auto p-4">
         {error && <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">{error}</p>}
         {notice && <p role="status" className="rounded-lg border border-primary/30 bg-primary/10 p-3 text-sm text-primary">{notice}</p>}
-        {usingSamples && (
-          <div className="relative overflow-hidden rounded-2xl border border-amber-400/40 bg-gradient-to-r from-amber-400/10 via-primary/10 to-fuchsia-400/10 px-4 py-3" role="status">
-            <div className="absolute inset-y-0 left-0 w-1 animate-pulse bg-amber-400" aria-hidden="true" />
-            <p className="font-semibold text-foreground">Community preview</p>
-            <p className="text-xs text-muted-foreground">Live activity is unavailable right now, so this preview stays on this device.</p>
-          </div>
-        )}
         {pendingFeeds.length > 0 && (
           <button
             type="button"

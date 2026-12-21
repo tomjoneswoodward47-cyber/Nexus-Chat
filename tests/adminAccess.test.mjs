@@ -167,5 +167,5 @@ test('the admin session endpoint and route guards exist in the app', () => {
   const login = fs.readFileSync(new URL('../src/pages/AdminLogin.jsx', import.meta.url), 'utf8')
   assert.match(login, /prepareAdminMfa/)
   assert.match(login, /verifyAdminMfaCode/)
-  assert.match(login, /Privileged admin sign-in is disabled with Appwrite authentication/)
+  assert.match(login, /Privileged workspace sign-in is unavailable until its verification workflow is configured/)
 })

@@ -148,7 +148,8 @@ jobs:
           ./gradlew --no-daemon assembleFossRelease
 
       # Runs on success, failure and cancellation alike, so no signing material
-      # is ever left behind on the runner.
+      # is ever left behind on the runner. It runs as soon as both builds finish
+      # to keep the decoded keystore's presence on the runner to a minimum.
       - name: Remove the keystore and passwords
         if: always()
         run: rm -f android/app/nexus-release.keystore android/key.properties
@@ -215,3 +216,10 @@ jobs:
             echo "- versionCode: \`${{ steps.version.outputs.code }}\`"
             echo "- APK SHA-256: \`${{ steps.artifacts.outputs.sha256 }}\`"
           } >> "$GITHUB_STEP_SUMMARY"
+
+      # Runs last and unconditionally, so the temporary artifact and checksum
+      # directories are removed even when a Gradle build or the Release upload
+      # failed part-way through.
+      - name: Remove the temporary checksum directories
+        if: always()
+        run: rm -rf artifacts foss-artifacts

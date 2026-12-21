@@ -57,12 +57,13 @@ Crash logs · Diagnostics · Performance data.
 
 ### Messages and encryption note
 
-Text-message and sticker bodies must be end-to-end encrypted on the device (ECDH P-256 key
-agreement, AES-256-GCM payloads). Encryption is mandatory for all accounts and
-cannot be disabled. If the sender or recipient key is unavailable, or encryption
-fails, the app blocks the text message instead of sending plaintext. Attachments
-and voice notes are not covered by E2EE and are stored for delivery. Row 9 is
-disclosed because message contents and delivery metadata are collected.
+Text-message and sticker bodies are stored on the server as **readable content** so
+they sync across a member's sessions and devices; the server can read message
+bodies. The app ships a device-side E2EE toolchain (ECDH P-256 key agreement,
+AES-256-GCM payloads) and private keys never leave the device, but new text
+messages are not encrypted on the send path. Attachments and voice notes are not
+covered by E2EE and are stored for delivery. Row 9 is disclosed because message
+contents and delivery metadata are collected.
 
 ### Third parties (for the "sharing" definition)
 

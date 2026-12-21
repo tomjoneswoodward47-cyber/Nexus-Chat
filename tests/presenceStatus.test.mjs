@@ -18,7 +18,9 @@ test('formats hours, yesterday, weekday, and older dates', () => {
   assert.match(formatPresenceStatus({ lastSeen: '2026-12-16T15:35:00' }, now).label, /^Last seen Yesterday at/)
   assert.match(formatPresenceStatus({ lastSeen: '2026-12-16T11:15:00' }, now).label, /^Last seen Yesterday at/)
   assert.match(formatPresenceStatus({ lastSeen: '2026-12-15T11:15:00' }, now).label, /^Last seen Tuesday at/)
-  assert.match(formatPresenceStatus({ lastSeen: '2026-11-22T22:00:00' }, now).label, /^Last seen Nov 22 at/)
+  // The month/day order follows the ambient locale (en-US "Nov 22" vs
+  // en-GB/en-NG "22 Nov"), so accept either arrangement.
+  assert.match(formatPresenceStatus({ lastSeen: '2026-11-22T22:00:00' }, now).label, /^Last seen (Nov 22|22 Nov) at/)
 })
 
 test('presence sync sends an initial heartbeat and shares one lifecycle', () => {

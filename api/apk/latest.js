@@ -1,0 +1,96 @@
+// GET /api/apk/latest — release metadata for the web download machine.
+//
+// Reads the repository's latest (or `?tag=vX.Y.Z`) GitHub Release through the
+// server-side GitHub API and returns the small shape the /download page needs:
+// the version, publish date, release notes, the signed `.apk` asset and its
+// published SHA-256. The GitHub API allows only 60 unauthenticated requests per
+// hour, so the response is cached at the edge with s-maxage and the browser never
+// calls GitHub directly.
+//
+// Errors are always structured JSON (`{ ok:false, error, message, releasesUrl }`)
+// so the client can fall back to a direct GitHub download instead of breaking.
+import {
+  fetchChecksumDigest,
+  resolveRelease,
+  resolveRepoId,
+  releasesPageUrl,
+  sanitizeTag,
+} from '../../server/apkRelease.js'
+
+// Keeps a hung GitHub connection from holding the function open.
+const META_TIMEOUT_MS = 8000
+
+function sendJson(res, status, body, cacheControl) {
+  res.statusCode = status
+  res.setHeader('Content-Type', 'application/json; charset=utf-8')
+  res.setHeader('Cache-Control', cacheControl)
+  res.end(JSON.stringify(body))
+}
+
+function errorBody(releasesUrl, error, message) {
+  return { ok: false, error, message, releasesUrl }
+}
+
+export default async function handler(req, res) {
+  res.setHeader('Access-Control-Allow-Origin', '*')
+  res.setHeader('Vary', 'Accept-Encoding')
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    res.setHeader('Allow', 'GET, HEAD')
+    return sendJson(res, 405, errorBody(releasesPageUrl(), 'method-not-allowed', 'Use GET.'), 'no-store')
+  }
+
+  const repo = resolveRepoId()
+  const releasesUrl = releasesPageUrl(repo)
+  const tag = sanitizeTag(req.query && req.query.tag)
+
+  const controller = typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(META_TIMEOUT_MS) : undefined
+
+  const result = await resolveRelease(repo, tag, { signal: controller })
+
+  if (result.error) {
+    const messages = {
+      'no-release': 'No published release was found for this repository.',
+      'no-apk': 'The latest release has no APK asset attached yet.',
+      'rate-limited': 'The release service is rate limited right now. Try again shortly.',
+      'github-unreachable': 'The release service could not be reached.',
+      'github-error': 'The release service returned an unexpected response.',
+      aborted: 'The release lookup timed out.',
+    }
+    // A rate limit or outage is transient, so let the edge retry soon; a missing
+    // asset is a stable answer and may be cached a little longer.
+    const cache = result.error === 'rate-limited' || result.error === 'github-unreachable' ? 'public, s-maxage=30' : 'public, s-maxage=120'
+    return sendJson(res, result.status || 502, errorBody(releasesUrl, result.error, messages[result.error] || 'The release could not be read.'), cache)
+  }
+
+  const { release, apk, checksum } = result
+  const releaseTag = String(release.tag_name || tag || '')
+  const sha256 = await fetchChecksumDigest(apk, checksum, { signal: controller })
+
+  const payload = {
+    ok: true,
+    repo,
+    tag: releaseTag,
+    version: releaseTag.replace(/^v/i, ''),
+    name: String(release.name || releaseTag || 'Nexus Chat'),
+    publishedAt: String(release.published_at || release.created_at || ''),
+    notes: String(release.body || ''),
+    prerelease: Boolean(release.prerelease),
+    apk: {
+      name: String(apk.name || ''),
+      size: Number.isFinite(apk.size) ? apk.size : 0,
+      url: String(apk.browser_download_url || ''),
+    },
+    sha256,
+    streamUrl: `/api/apk/stream${releaseTag ? `?tag=${encodeURIComponent(releaseTag)}` : ''}`,
+    releasesUrl: releasesUrl,
+  }
+
+  // A HEAD probe only needs the headers to prove the endpoint is live.
+  if (req.method === 'HEAD') {
+    res.statusCode = 200
+    res.setHeader('Cache-Control', 'public, s-maxage=300, stale-while-revalidate=600')
+    return res.end()
+  }
+
+  return sendJson(res, 200, payload, 'public, s-maxage=300, stale-while-revalidate=600')
+}

@@ -76,7 +76,7 @@ test('first-time admin setup removes incomplete factors and returns a new TOTP e
   assert.deepEqual(calls.map(([name]) => name), ['assurance', 'listFactors', 'unenroll', 'enroll'])
   assert.deepEqual(calls.at(-1), ['enroll', {
     factorType: 'totp',
-    friendlyName: 'Nexus admin (admin@example.test)',
+    friendlyName: 'Nexus workspace (admin@example.test)',
   }])
 })
 

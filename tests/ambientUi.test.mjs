@@ -23,11 +23,9 @@ function block(source, selector) {
 
 test('ambient background defines the gradient, grid and particle layers', () => {
   assert.match(css, /\.nx-ambient\s*\{/)
-  // The bright wash is the default; the member app (/app) can opt into a dark
-  // counterpart that re-paints the gradient and dims the grid so content keeps
-  // its contrast against it.
-  assert.match(css, /\.dark \.nx-ambient\s*\{/)
-  assert.match(css, /\.dark \.nx-ambient__grid\s*\{/)
+  // The application ships a single light theme, so the bright wash is the only
+  // variant; there is deliberately no dark counterpart to re-paint it.
+  assert.doesNotMatch(css, /\.dark \.nx-ambient\s*\{/)
   // Gradient must blend complementary purple and blue hues.
   assert.match(block(css, '.nx-ambient {'), /linear-gradient\(/)
   assert.match(css, /radial-gradient\(/)

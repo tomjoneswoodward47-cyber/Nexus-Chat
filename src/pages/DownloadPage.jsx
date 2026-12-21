@@ -14,6 +14,7 @@ import Header from '../components/Header'
 import DownloadBottomNav from '../components/DownloadBottomNav'
 import DownloadDropdown from '../components/DownloadDropdown'
 import DownloadVerifyCard from '../components/DownloadVerifyCard'
+import ApkDownloadMachine from '../components/ApkDownloadMachine'
 import AmbientBackground from '../components/AmbientBackground'
 import {
   ANDROID_APK_URL,
@@ -269,6 +270,8 @@ export default function DownloadPage() {
             </p>
           )}
         </section>
+
+        <ApkDownloadMachine className="mt-10" />
 
         <section className="mt-10" aria-labelledby="platforms-heading">
           <h2 id="platforms-heading" className="text-lg font-semibold">

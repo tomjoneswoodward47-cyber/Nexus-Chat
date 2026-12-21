@@ -103,7 +103,7 @@ A read-only audit of the security model was performed (authentication, authoriza
 
 **Audit result — no Critical issues.** Confirmed controls:
 
-- **Encryption:** E2EE is mandatory and fail-closed. `isE2EEEnabled()` returns `true` unconditionally; the send path rejects any message that fails to encrypt; the database enforces `messages_text_requires_encryption` (CHECK).
+- **Encryption:** The E2EE feature flag is hardcoded on (`isE2EEEnabled()` returns `true` unconditionally) and the published-key directory, safety numbers and legacy-ciphertext decrypt path remain in place. New text messages are stored as readable content (`messages.encrypted = false`); the `messages_text_requires_encryption` CHECK was dropped by `20261218000000_allow_plaintext_chat_messages.sql`, so the database no longer forces ciphertext.
 - **Access control:** every table in [supabase-schema.sql](file:///c:/Users/User$/Downloads/welcome-hub/docs/supabase-schema.sql) has row level security enabled (~30 tables); user data is never proxied with the service-role key.
 - **Input validation / injection:** no raw HTML injection sinks (`dangerouslySetInnerHTML` / `.innerHTML =`) in client source; parameterised queries and the Appwrite gateway's pre-DB validation (negative size, plaintext text, forged encryption flag) reject bad input before database access.
 - **Session management:** Appwrite admin actions are MFA-gated; the admin session cookie is `HttpOnly` and fails closed when the signing secret is missing.
@@ -114,9 +114,9 @@ A read-only audit of the security model was performed (authentication, authoriza
 | Test | Guarantee |
 |---|---|
 | every table declared in the canonical schema has row level security enabled | RLS coverage |
-| messages are required to be encrypted at the database level | E2EE CHECK present |
-| end-to-end encryption is mandatory and cannot be disabled | fail-closed E2EE |
-| the send path is fail-closed: it never sends plaintext when encryption fails | no plaintext fallback |
+| the messages table records an encryption flag without forcing ciphertext | encryption flag, no CHECK |
+| the end-to-end encryption feature flag stays hardcoded on | E2EE flag pinned |
+| the send path persists readable text and does not block on encryption | readable send path |
 | client source contains no raw HTML injection sinks | no XSS sink |
 | the service-role key is never referenced in client source | no privilege leak |
 | the committed `.env` holds only public values and empty server secrets | no secret in source |

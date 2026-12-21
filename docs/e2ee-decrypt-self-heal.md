@@ -40,10 +40,8 @@ and the transcript reader never retried a message it had already attempted.
    the message list changes. A message that failed once stayed on the placeholder
    for as long as the list was unchanged — no retry when a key arrived late.
 
-The mandatory-encryption build, the versioned envelope, the
-`messages_text_requires_encryption` CHECK constraint, and the key-directory RPCs
-were all correct and green; the defect was purely this un-invalidated cache plus a
-one-shot attempt set.
+The versioned envelope, the key-directory RPCs and the reader were all correct and
+green; the defect was purely this un-invalidated cache plus a one-shot attempt set.
 
 ```mermaid
 sequenceDiagram
@@ -104,24 +102,21 @@ sequenceDiagram
   number of times, clearing the placeholder once the key resolves.
 - A contact who rotates or republishes a key mid-session is picked up without
   reopening the app.
-- Nothing about the security model changed: text is still stored as the versioned
-  `ECDH-P256+AES-256-GCM` envelope, sends still fail closed with no plaintext
-  fallback, and both persistence adapters and the database still reject plaintext
-  text/sticker rows.
+- Nothing about the send path changed: new messages are written as readable
+  content, and the self-heal only applies to the legacy `ECDH-P256+AES-256-GCM`
+  rows the reader still tries to decrypt.
 
 ## Scope and limitations
 
 - **No schema change was needed.** The fix is entirely client-side; the existing
-  migrations, `docs/supabase-schema.sql`, the key-directory RPCs, and the
-  `messages_text_requires_encryption` constraint are unchanged, so no forward
-  migration was added.
+  migrations, `docs/supabase-schema.sql` and the key-directory RPCs are unchanged,
+  so no forward migration was added.
 - **Device-local keys (pre-existing, unchanged).** Private keys live only in
   `localStorage` (`nexus_e2ee_keys`), so the same account on a second device
   cannot read history encrypted on the first device
   ([e2ee-default-enablement.md](file:///c:/Users/User$/Downloads/welcome-hub/docs/e2ee-default-enablement.md)).
   A message whose key is genuinely gone still shows the placeholder after the
-  bounded retries — that is the intended fail-closed behaviour, not the bug fixed
-  here.
+  bounded retries — that recovery limit is intended, not the bug fixed here.
 - **Group chats (latent, unchanged).** `list_chat_public_keys` is
   participant-scoped; the current reader resolves the first other participant's
   key. There is no group-creation UI, so this is latent.

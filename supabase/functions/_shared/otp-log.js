@@ -1,5 +1,5 @@
 // Structured, secret-free logging for the email-code (OTP) endpoints. Both the
-// Vercel function (api/auth/email-code.js) and the Supabase Edge Function
+// Vercel function (server/auth/emailCode.js) and the Supabase Edge Function
 // (supabase/functions/email-code) import this, so a failed sign-up or resend is
 // diagnosable from the server logs alone. It deliberately never records the
 // code, the code hash, or a full email address — only a masked form.

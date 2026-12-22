@@ -1,5 +1,5 @@
 import { createClient } from '@supabase/supabase-js'
-import { IdentityLinkError, linkAppwriteIdentity, verifyAppwriteSession } from '../../server/appwriteIdentity.js'
+import { IdentityLinkError, linkAppwriteIdentity, verifyAppwriteSession } from '../appwriteIdentity.js'
 
 function send(res, status, body) {
   res.setHeader('Cache-Control', 'no-store')

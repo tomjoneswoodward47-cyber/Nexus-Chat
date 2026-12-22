@@ -125,7 +125,7 @@ globalThis.fetch = async (request, options = {}) => {
   throw new Error(`Unexpected mocked request: ${options.method} ${url.pathname}`)
 }
 
-const { default: handler } = await import('../api/auth/email-code.js')
+const { default: handler } = await import('../server/auth/emailCode.js')
 
 function responseRecorder() {
   return {

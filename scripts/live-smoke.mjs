@@ -244,7 +244,7 @@ async function waitForCode(email, { afterIso, timeoutMs = CODE_TTL_WAIT_MS } = {
 // The endpoint persists only a keyed hash of the four-digit code, so with the
 // same OTP_HASH_SECRET the server uses the code can be recovered from the 10,000
 // candidates. The stored value is HMAC-SHA256(secret, `${purpose}:${email}:${code}`),
-// mirroring hashOtpCode in api/auth/email-code.js.
+// mirroring hashOtpCode in server/auth/emailCode.js.
 export function recoverCodeFromHash(codeHash, email, purpose, secret = OTP_HASH_SECRET) {
   const target = String(email).toLowerCase().trim()
   for (let i = 0; i < OTP_CODE_SPACE; i += 1) {

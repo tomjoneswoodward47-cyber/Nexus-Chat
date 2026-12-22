@@ -35,7 +35,7 @@ credentials this document is responsible for.
 | Variable | Class | Required for | Consequence if missing |
 | --- | --- | --- | --- |
 | `SUPABASE_SERVICE_ROLE_KEY` | Server-only | Admin operations, the email-code endpoint, the live smoke test, storage cleanup | The endpoint/admin actions fail closed; the smoke test refuses to run |
-| `OTP_HASH_SECRET` | Server-only | Hashing signup/recovery codes (`api/auth/email-code.js`, `supabase/functions/email-code`) and recovering them in the smoke test | The Edge Function fails closed rather than reusing another key; the mailbox-free smoke code path is unavailable |
+| `OTP_HASH_SECRET` | Server-only | Hashing signup/recovery codes (`server/auth/emailCode.js`, `supabase/functions/email-code`) and recovering them in the smoke test | The Edge Function fails closed rather than reusing another key; the mailbox-free smoke code path is unavailable |
 | `LIVE_SMOKE_ENABLED` | Operator-only | Opting in to `npm run smoke:live` | The smoke flow stays inert (it is off unless set to `1`/`true`/`yes`/`on`) |
 | `LIVE_SMOKE_EMAIL_BASE` / `LIVE_SMOKE_PASSWORD` | Operator-only | Creating the four throwaway accounts | The smoke flow refuses to run |
 | `LIVE_SMOKE_MAILBOX_URL` *or* `OTP_HASH_SECRET` | Operator-only | Reading the four-digit codes back | With neither, the smoke flow refuses to run; with the mailbox alone it needs no service-role key |

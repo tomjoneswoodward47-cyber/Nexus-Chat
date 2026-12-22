@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { linkAppwriteIdentity } from '../server/appwriteIdentity.js'
 import { createDatabasePool, withAuthenticatedDatabaseTransaction } from '../server/appwriteDatabase.js'
-import appwriteSessionHandler from '../api/auth/appwrite-session.js'
+import appwriteSessionHandler from '../server/auth/appwriteSession.js'
 import appwriteProfileHandler from '../server/data/profile.js'
 
 function createAdmin({ members = [], users = [], links = [], insertError = null } = {}) {

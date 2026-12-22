@@ -241,9 +241,12 @@ async function run(): Promise<void> {
     assert.equal(roomToken.payload.token.split('.').length, 3, 'LiveKit access token is a signed JWT')
 
     // --- the state machine rejects an illegal transition ---
+    // The call is already `accepted`, so a decline is illegal. Once a call has
+    // left `ringing`, an illegal transition reports ALREADY_TERMINATED — the
+    // conflict code the client resyncs on — rather than invalid_state.
     callee.send({ type: 'call:decline', payload: { callId } })
     const illegal = await callee.waitFor('error', 'illegal transition rejection')
-    assert.equal(illegal.payload.code, 'invalid_state')
+    assert.equal(illegal.payload.code, 'ALREADY_TERMINATED')
 
     // --- end the call (either party may end) ---
     caller.send({ type: 'call:end', payload: { callId } })
@@ -283,20 +286,20 @@ async function run(): Promise<void> {
 
     // --- ring timeout: an unanswered call resolves server-side ---
     // A caller that never gets an answer (or simply disappears) must not leave
-    // the callee ringing forever; the server ends the call on its own.
+    // the callee ringing forever; the server marks the call missed on its own.
     caller.send({ type: 'call:invite', payload: { to: 'bob', video: false } })
     const timeoutIncoming = await callee.waitFor('call:incoming', 'callee timeout call:incoming')
     const timeoutCallId = timeoutIncoming.payload.call.id
     const timedOutCaller = await caller.waitFor(
       'call:state',
       'caller ring timed out',
-      (message) => message.payload.call.id === timeoutCallId && message.payload.call.state === 'ended',
+      (message) => message.payload.call.id === timeoutCallId && message.payload.call.state === 'missed',
     )
-    assert.equal(timedOutCaller.payload.call.state, 'ended')
+    assert.equal(timedOutCaller.payload.call.state, 'missed')
     await callee.waitFor(
       'call:state',
       'callee ring timed out',
-      (message) => message.payload.call.id === timeoutCallId && message.payload.call.state === 'ended',
+      (message) => message.payload.call.id === timeoutCallId && message.payload.call.state === 'missed',
     )
 
     // --- heartbeat ping/pong and malformed-frame handling ---

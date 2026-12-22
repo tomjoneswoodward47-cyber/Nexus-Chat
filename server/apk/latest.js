@@ -15,7 +15,7 @@ import {
   resolveRepoId,
   releasesPageUrl,
   sanitizeTag,
-} from '../../server/apkRelease.js'
+} from '../apkRelease.js'
 
 // Keeps a hung GitHub connection from holding the function open.
 const META_TIMEOUT_MS = 8000

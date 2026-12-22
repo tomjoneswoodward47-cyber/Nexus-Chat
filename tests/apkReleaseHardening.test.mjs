@@ -179,9 +179,9 @@ test('GET /api/apk/latest answers a deterministic no-release 404 with releasesUr
   const originalFetch = globalThis.fetch
   globalThis.fetch = async () => response({ status: 404 })
   try {
-    const { default: handler } = await import('../api/apk/latest.js')
+    const { default: handler } = await import('../api/apk/[...path].js')
     const res = fakeRes()
-    await handler({ method: 'GET', query: {}, headers: {} }, res)
+    await handler({ method: 'GET', query: { path: ['latest'] }, headers: {} }, res)
 
     assert.equal(res.statusCode, 404)
     assert.match(res.headers['content-type'], /application\/json/)
@@ -227,9 +227,9 @@ test('GET /api/apk/latest caches a valid release and exposes the stream URL', as
     }
   }
   try {
-    const { default: handler } = await import('../api/apk/latest.js')
+    const { default: handler } = await import('../api/apk/[...path].js')
     const res = fakeRes()
-    await handler({ method: 'GET', query: {}, headers: {} }, res)
+    await handler({ method: 'GET', query: { path: ['latest'] }, headers: {} }, res)
 
     assert.equal(res.statusCode, 200)
     assert.equal(res.headers['cache-control'], 'public, s-maxage=300, stale-while-revalidate=600')

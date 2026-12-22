@@ -26,12 +26,7 @@ import {
   resolveRepoId,
   sanitizeFilename,
   sanitizeTag,
-} from '../../server/apkRelease.js'
-
-// Hobby allows a longer function once a duration is declared; a slow client on a
-// large APK streams within this window. Past it the client falls back to the
-// direct GitHub download the UI offers on error.
-export const config = { maxDuration: 60 }
+} from '../apkRelease.js'
 
 const USER_AGENT = 'nexus-chat-apk-proxy'
 

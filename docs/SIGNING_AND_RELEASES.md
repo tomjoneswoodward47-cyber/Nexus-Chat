@@ -35,7 +35,8 @@ git push origin v1.0.0
 ```
 
 The browser then downloads through the Vercel streaming proxy
-(`api/apk/stream.js`), which reads the release via `api/apk/latest.js` — see
+(`api/apk/[...path].js` → `server/apk/stream.js`), which reads the release via
+`server/apk/latest.js` — see
 [Part 2 in the download docs](#related) below.
 
 ---
@@ -195,5 +196,5 @@ build without publishing a Release, use **Actions → Release APK → Run workfl
 
 <a id="related"></a>
 **Related:** the web download experience and its Vercel endpoints are documented
-inline in `api/apk/latest.js`, `api/apk/stream.js` and
-`src/components/ApkDownloadMachine.jsx`.
+inline in `api/apk/[...path].js`, `server/apk/latest.js`, `server/apk/stream.js`
+and `src/components/ApkDownloadMachine.jsx`.

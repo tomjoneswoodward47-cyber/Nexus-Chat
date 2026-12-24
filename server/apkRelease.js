@@ -89,6 +89,44 @@ export function sanitizeFilename(value) {
   return /\.apk$/i.test(name) ? name : `${name}.apk`
 }
 
+// Release bodies come from GitHub and, when the workflow runs `gh release create
+// --generate-notes`, end with a generated
+// `**Full Changelog**: https://github.com/<owner>/<repo>/compare/...` line and
+// `... by @user in https://github.com/<owner>/<repo>/pull/...` links. Neither the
+// publishing repository nor its owner may reach the browser, so every URL, the
+// repo id and the owner account are stripped here — on the server, before the
+// notes are placed in the payload. A Markdown link keeps its visible label, and
+// the blank lines the removals leave behind are collapsed.
+export function sanitizeReleaseNotes(body) {
+  const text = String(body || '')
+  if (!text) return ''
+
+  const repo = resolveRepoId()
+  const owner = repo.split('/')[0]
+  const literal = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+  const cleaned = text
+    // Drop a whole generated "Full Changelog: …" line.
+    .replace(/^[^\w]*full changelog\b.*$/gim, '')
+    // Reduce a Markdown link to its label before the URL is removed.
+    .replace(/\[([^\]]*)\]\(\s*(?:https?:\/\/|\/)[^)]*\)/g, '$1')
+    // Any absolute URL, then any leftover host-like token.
+    .replace(/https?:\/\/\S+/gi, '')
+    .replace(/www\.\S+/gi, '')
+    .replace(/\b[\w.-]*github[\w.-]*\b/gi, '')
+    // The repository id and the owner account, however they are spelled.
+    .replace(new RegExp(literal(repo), 'gi'), '')
+    .replace(new RegExp(literal(owner), 'gi'), '')
+
+  return cleaned
+    // Tidy the " by @user in " / trailing-label stubs URL removal leaves behind.
+    .replace(/[ \t]+(?:in|by)[ \t]*(?=\n|$)/gim, '')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/[ \t]{2,}/g, ' ')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+}
+
 // True only for an exact 64-character hex digest.
 export function isValidSha256(value) {
   return SHA256_HEX.test(String(value || '').trim())

@@ -1,4 +1,4 @@
-import { Navigate } from 'react-router-dom'
+import { Navigate, useNavigate } from 'react-router-dom'
 import { useAuth } from '../lib/authContextState'
 import { isAdminMode } from '../lib/adminMode'
 import { LoadingSplash } from './LoadingExperience'
@@ -10,11 +10,23 @@ import { useLoadingPresentation } from '../hooks/useLoadingPresentation'
 // flow, so an administrator authenticated there is permanently prevented from
 // crossing into the regular application until they sign out.
 export default function ProtectedRoute({ children }) {
-  const { user, loading } = useAuth()
+  const { user, loading, authError, retryAuth, logout } = useAuth()
+  const navigate = useNavigate()
   const presentation = useLoadingPresentation(loading)
+
+  const handleSignOut = async () => {
+    await logout()
+    navigate('/login', { replace: true })
+  }
   const splash = presentation.visible
-    ? <LoadingSplash label="Opening your conversations" exiting={presentation.exiting} />
+    ? <LoadingSplash label="Opening your conversations" exiting={presentation.exiting} error={authError} onRetry={retryAuth} onSignOut={handleSignOut} />
     : null
+
+  // Never leave the member stuck: a failed session restore shows the actionable
+  // Retry / Sign out splash rather than an endless spinner.
+  if (authError) {
+    return splash || <LoadingSplash label="Opening your conversations" error={authError} onRetry={retryAuth} onSignOut={handleSignOut} />
+  }
 
   if (loading) {
     return splash || <LoadingSplash label="Opening your conversations" />

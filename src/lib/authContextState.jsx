@@ -3,6 +3,10 @@ import { createContext, useContext } from 'react'
 export const DEFAULT_AUTH = {
   user: null,
   loading: true,
+  // Structured, retryable bootstrap failure (or null). The guards render a
+  // Retry / Sign out escape hatch while it is set.
+  authError: null,
+  retryAuth: () => {},
   login: async () => { throw new Error('Account services are still loading. Please try again.') },
   logout: async () => {},
   register: async () => { throw new Error('Account services are still loading. Please try again.') },

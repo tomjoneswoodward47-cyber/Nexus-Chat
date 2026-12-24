@@ -1,5 +1,6 @@
 import { createClient } from '@supabase/supabase-js'
 import { appwriteAccount, appwriteData, createAppwriteRecovery, isAppwriteAuthEnabled, signOutFromAppwrite } from './appwrite.js'
+import { logSupabaseEnvDiagnostics } from './envDiagnostics.js'
 
 const env = import.meta.env || {}
 const supabaseUrl = env.VITE_SUPABASE_URL || ''
@@ -15,6 +16,11 @@ export const supabase = supabaseUrl && supabaseAnonKey
       },
     })
   : null
+
+// Report the resolved build configuration once, at startup. A missing URL/key
+// is the usual cause of a blank "verifying workspace" screen on the device, and
+// this line makes it visible in the dev console and in `adb logcat`.
+export const SUPABASE_ENV = logSupabaseEnvDiagnostics(env)
 
 export function isSupabaseConfigured() {
   return isAppwriteAuthEnabled() || Boolean(supabase && supabaseUrl && supabaseAnonKey)

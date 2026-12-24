@@ -11,6 +11,7 @@ import {
   openUpstream,
   resolveRelease,
   sanitizeFilename,
+  sanitizeReleaseNotes,
 } from '../server/apkRelease.js'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -167,6 +168,29 @@ test('Content-Disposition filenames cannot inject CRLF or headers', () => {
   assert.equal(sanitizeFilename(''), 'nexus-chat.apk')
 })
 
+test('release notes are scrubbed of every URL, the generated changelog line, the repo id and the owner', () => {
+  const body = [
+    "## What's Changed",
+    '* Fix the download flow by @contributor in https://github.com/tomjoneswoodward47-cyber/Nexus-Chat/pull/12',
+    '* Polish the feed in [the PR](https://github.com/tomjoneswoodward47-cyber/Nexus-Chat/pull/13)',
+    '',
+    '**Full Changelog**: https://github.com/tomjoneswoodward47-cyber/Nexus-Chat/compare/v0.9.0...v1.0.0',
+  ].join('\n')
+
+  const cleaned = sanitizeReleaseNotes(body)
+  assert.doesNotMatch(cleaned, /github/i)
+  assert.doesNotMatch(cleaned, /tomjoneswoodward47-cyber/i)
+  assert.doesNotMatch(cleaned, /Nexus-Chat/i)
+  assert.doesNotMatch(cleaned, /https?:\/\//i)
+  assert.doesNotMatch(cleaned, /full changelog/i)
+  // The human-readable content survives; only the host detail is removed.
+  assert.match(cleaned, /What's Changed/)
+  assert.match(cleaned, /Fix the download flow by @contributor/)
+  assert.match(cleaned, /Polish the feed in the PR/)
+  assert.equal(sanitizeReleaseNotes(''), '')
+  assert.equal(sanitizeReleaseNotes(undefined), '')
+})
+
 // ---- (c) no-release 404 shape + valid-release caching ----------------------
 
 test('resolveRelease reports a missing release as a 404 record', async () => {
@@ -212,7 +236,12 @@ test('GET /api/apk/latest caches a valid release and exposes the stream URL', as
         tag_name: 'v1.0.0',
         name: 'Nexus Chat v1.0.0',
         published_at: '2026-12-21T00:00:00Z',
-        body: 'notes',
+        body: [
+          "## What's Changed",
+          '* Ship the release by @maintainer in https://github.com/o/r/pull/7',
+          '',
+          '**Full Changelog**: https://github.com/o/r/compare/v0.9.0...v1.0.0',
+        ].join('\n'),
         prerelease: false,
         assets: [
           {
@@ -242,6 +271,9 @@ test('GET /api/apk/latest caches a valid release and exposes the stream URL', as
     assert.equal(payload.sha256, digest)
     assert.match(payload.streamUrl, /^\/api\/apk\/stream\?tag=v1\.0\.0$/)
     assert.match(payload.apk.name, /\.apk$/)
+    // The release notes keep their readable content but drop every host detail.
+    assert.match(payload.notes, /What's Changed/)
+    assert.doesNotMatch(payload.notes, /github/i)
     // The repository, owner, raw asset URL and release-page URL never reach the
     // browser payload — only the same-origin stream URL does.
     assert.equal(payload.repo, undefined)

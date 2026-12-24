@@ -11,7 +11,7 @@
 // only way to obtain the file is the same-origin `streamUrl`, so the publishing
 // pipeline is never exposed to the client. Errors are always structured JSON
 // (`{ ok:false, error, message }`).
-import { fetchChecksumDigest, resolveRelease, resolveRepoId, sanitizeTag } from '../apkRelease.js'
+import { fetchChecksumDigest, resolveRelease, resolveRepoId, sanitizeReleaseNotes, sanitizeTag } from '../apkRelease.js'
 
 // Keeps a hung GitHub connection from holding the function open.
 const META_TIMEOUT_MS = 8000
@@ -67,7 +67,9 @@ export default async function handler(req, res) {
     version: releaseTag.replace(/^v/i, ''),
     name: String(release.name || releaseTag || 'Nexus Chat'),
     publishedAt: String(release.published_at || release.created_at || ''),
-    notes: String(release.body || ''),
+    // The body is scrubbed of every URL, the repo id and the owner so the
+    // publishing host can never appear in the browser payload's release notes.
+    notes: sanitizeReleaseNotes(release.body),
     prerelease: Boolean(release.prerelease),
     apk: {
       name: String(apk.name || ''),

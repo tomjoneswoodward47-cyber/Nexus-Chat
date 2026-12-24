@@ -40,6 +40,14 @@
 
     --radius: 0.75rem;
 
+    /* Device safe-area insets, resolved once so every surface reads the same
+       value. Android 15+ (targetSdk 35+) enforces edge-to-edge, so the system
+       status bar overlays the web content; the header reserves this top inset
+       so its contents clear the status bar instead of hiding under it. Falls
+       back to 0 where the platform reports no inset. */
+    --safe-area-top: env(safe-area-inset-top, 0px);
+    --safe-area-bottom: env(safe-area-inset-bottom, 0px);
+
     /* Text colours are deliberately dark so they stay AA-legible against the
        bright surfaces. */
     --font-color-primary: #0f172a;
@@ -344,6 +352,21 @@
     background: #ef4444;
     box-shadow: 0 0 6px 1px rgb(239 68 68 / 38%);
   }
+  /* Shared top bar for both the auth pages and the app shell. Keeps the same
+     vertical rhythm as the old `py-3 sm:py-4`, but adds the device status-bar
+     inset on top so the header sits cleanly at the very top on Android (edge-to-
+     edge) without its content sliding under the status bar. The violet
+     background still paints behind the status bar, so it reads as one bar. */
+  .app-topbar {
+    padding-top: calc(0.75rem + var(--safe-area-top, 0px));
+    padding-bottom: 0.75rem;
+  }
+  @media (min-width: 640px) {
+    .app-topbar {
+      padding-top: calc(1rem + var(--safe-area-top, 0px));
+      padding-bottom: 1rem;
+    }
+  }
   /* App shell for the chat routes. On mobile it follows the *visible* viewport
      (`--vv-height`, written by useViewportInsets) so the composer always ends up
      on screen — above the bottom navigation when the keyboard is closed, and at
@@ -450,7 +473,9 @@
      Fixed + pointer-events:none so it never shifts layout or blocks taps. */
   .sync-bar-track {
     position: fixed;
-    top: 0;
+    /* Offset below the status bar so the indicator stays visible on Android
+       edge-to-edge instead of hiding under the system bar. */
+    top: var(--safe-area-top, 0px);
     left: 0;
     right: 0;
     height: 3px;

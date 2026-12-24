@@ -1,8 +1,18 @@
-export function LoadingSplash({ label = 'Loading Nexus Chat', exiting = false }) {
+export function LoadingSplash({
+  label = 'Loading Nexus Chat',
+  exiting = false,
+  error = null,
+  onRetry,
+  onSignOut,
+}) {
+  // With an error the splash becomes a terminal, actionable state instead of an
+  // endless spinner: it announces itself, drops aria-busy and offers the
+  // Retry / Sign out escape hatches the guards wire up.
+  const failed = Boolean(error)
   return (
     <div
-      role="status"
-      aria-busy="true"
+      role={failed ? 'alert' : 'status'}
+      aria-busy={!failed}
       aria-label={label}
       className={`fixed inset-0 z-[100] flex min-h-screen h-[100dvh] items-center justify-center bg-background px-6 text-foreground ${
         exiting
@@ -24,10 +34,33 @@ export function LoadingSplash({ label = 'Loading Nexus Chat', exiting = false })
           </div>
         </div>
         <p className="mt-5 text-lg font-bold tracking-tight">Nexus Chat</p>
-        <p className="mt-1 text-sm text-muted-foreground">{label}</p>
-        <div className="mt-6 h-1 w-36 overflow-hidden rounded-full bg-violet-200" aria-hidden="true">
-          <span className="block h-full w-full rounded-full bg-violet-700" />
-        </div>
+        <p className="mt-1 max-w-xs text-sm text-muted-foreground">{failed ? error.message : label}</p>
+        {failed ? (
+          <div className="mt-6 flex flex-col items-center gap-3 sm:flex-row">
+            {onRetry && (
+              <button
+                type="button"
+                onClick={onRetry}
+                className="chat-button rounded-full bg-violet-700 px-5 py-2.5 text-sm font-semibold text-white shadow-[0_10px_30px_rgba(76,29,149,0.22)] transition hover:bg-violet-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                Retry
+              </button>
+            )}
+            {onSignOut && (
+              <button
+                type="button"
+                onClick={onSignOut}
+                className="chat-button rounded-full border border-violet-300 bg-card px-5 py-2.5 text-sm font-semibold text-violet-800 transition hover:bg-violet-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                Sign out
+              </button>
+            )}
+          </div>
+        ) : (
+          <div className="mt-6 h-1 w-36 overflow-hidden rounded-full bg-violet-200" aria-hidden="true">
+            <span className="block h-full w-full rounded-full bg-violet-700" />
+          </div>
+        )}
       </div>
     </div>
   )

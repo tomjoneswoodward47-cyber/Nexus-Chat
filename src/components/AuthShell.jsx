@@ -4,7 +4,10 @@ import AmbientBackground from './AmbientBackground'
 
 export default function AuthShell({ children, title, subtitle, compact = false }) {
   return (
-    <div className="relative min-h-screen text-foreground pb-24 md:pb-0">
+    // `min-h-dvh` (not `100vh`) so the page tracks the dynamic Android viewport
+    // as the URL/gesture bars settle; the bottom padding clears the fixed auth
+    // navigation *plus* the device gesture-bar inset.
+    <div className="relative min-h-dvh text-foreground pb-[calc(6rem_+_var(--safe-area-bottom,0px))] md:pb-0">
       {/* Shared, out-of-flow, aria-hidden and pointer-events:none ambient layer
           so it never affects layout, focus order or the accessibility tree. */}
       <AmbientBackground seed={31} />

@@ -1,5 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import {
   RELEASE_ENDPOINT,
   checkForUpdate,
@@ -99,6 +102,21 @@ test('normalizeRelease reshapes the in-app payload and drops every host detail',
 
 test('currentAppVersion falls back to a safe default', () => {
   assert.equal(typeof currentAppVersion(), 'string')
+})
+
+test('the build always bakes a real version so the app never reports Unknown', () => {
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+  // The fallback version is the package version, so it must be real semver and
+  // not the old 0.0.0 placeholder that read as "Unknown" on the App version page.
+  const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'))
+  assert.match(pkg.version, /^\d+\.\d+\.\d+$/)
+  assert.notEqual(pkg.version, '0.0.0')
+
+  // vite.config.js resolves VITE_APP_VERSION, falling back to that package
+  // version when the release workflow has not baked a tag in.
+  const config = fs.readFileSync(path.join(root, 'vite.config.js'), 'utf8')
+  assert.match(config, /readFileSync\(new URL\("\.\/package\.json"/)
+  assert.match(config, /String\(pick\("VITE_APP_VERSION"\)\)\.trim\(\) \|\| APP_VERSION_FALLBACK/)
 })
 
 test('fetchLatestRelease reads the in-app endpoint and normalises the release', async () => {

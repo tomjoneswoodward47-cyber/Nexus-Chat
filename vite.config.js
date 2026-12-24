@@ -1,8 +1,17 @@
 import { defineConfig, loadEnv } from "vite";
 import react from "@vitejs/plugin-react";
+import { readFileSync } from "node:fs";
 import { fileURLToPath, URL } from "node:url";
 
 import { cloudflare } from "@cloudflare/vite-plugin";
+
+// The app version to report when the release workflow has not baked one in.
+// Only a tagged release build sets VITE_APP_VERSION, so the ordinary web build
+// (Vercel, local dev) falls back to this package version instead of showing
+// "Unknown". Keep it in step with the newest release tag.
+const APP_VERSION_FALLBACK = JSON.parse(
+  readFileSync(new URL("./package.json", import.meta.url), "utf8"),
+).version;
 
 // The Supabase project ref is the `https://<ref>.supabase.co` subdomain. Deriving
 // it means a deployment that only sets SUPABASE_URL still exposes a usable
@@ -84,9 +93,13 @@ function resolveAppReleaseEnv(mode) {
   const env = loadEnv(mode, process.cwd(), "");
   const pick = (key) => env[key] || process.env[key] || "";
   const repo = String(pick("VITE_APP_REPO")).trim();
+  // A tagged release build injects VITE_APP_VERSION from the git tag; every
+  // other build (Vercel, local dev) falls back to the package version so the
+  // reported version is never empty.
+  const version = String(pick("VITE_APP_VERSION")).trim() || APP_VERSION_FALLBACK;
   return {
     repo: /^[\w.-]+\/[\w.-]+$/.test(repo) ? repo : DEFAULT_APP_REPO,
-    version: String(pick("VITE_APP_VERSION")).trim(),
+    version,
     androidApkUrl: httpUrl(pick("VITE_ANDROID_APK_URL")),
     playStoreUrl: httpUrl(pick("VITE_PLAY_STORE_URL")),
     appStoreUrl: httpUrl(pick("VITE_APP_STORE_URL")),

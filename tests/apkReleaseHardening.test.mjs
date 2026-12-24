@@ -175,7 +175,7 @@ test('resolveRelease reports a missing release as a 404 record', async () => {
   assert.equal(result.status, 404)
 })
 
-test('GET /api/apk/latest answers a deterministic no-release 404 with releasesUrl', async () => {
+test('GET /api/apk/latest answers a deterministic no-release 404 without exposing the release host', async () => {
   const originalFetch = globalThis.fetch
   globalThis.fetch = async () => response({ status: 404 })
   try {
@@ -190,7 +190,10 @@ test('GET /api/apk/latest answers a deterministic no-release 404 with releasesUr
     assert.equal(payload.ok, false)
     assert.equal(payload.error, 'no-release')
     assert.equal(typeof payload.message, 'string')
-    assert.match(payload.releasesUrl, /^https:\/\/github\.com\/.+\/releases\/latest$/)
+    // The payload never carries the repository, owner or release-page URL.
+    assert.equal(payload.releasesUrl, undefined)
+    assert.equal(payload.repo, undefined)
+    assert.doesNotMatch(res.body, /github/i)
   } finally {
     globalThis.fetch = originalFetch
   }
@@ -239,7 +242,12 @@ test('GET /api/apk/latest caches a valid release and exposes the stream URL', as
     assert.equal(payload.sha256, digest)
     assert.match(payload.streamUrl, /^\/api\/apk\/stream\?tag=v1\.0\.0$/)
     assert.match(payload.apk.name, /\.apk$/)
-    assert.match(payload.releasesUrl, /\/releases\/latest$/)
+    // The repository, owner, raw asset URL and release-page URL never reach the
+    // browser payload — only the same-origin stream URL does.
+    assert.equal(payload.repo, undefined)
+    assert.equal(payload.releasesUrl, undefined)
+    assert.equal(payload.apk.url, undefined)
+    assert.doesNotMatch(res.body, /github/i)
   } finally {
     globalThis.fetch = originalFetch
   }
@@ -258,19 +266,18 @@ test('the download machine revokes object URLs and keeps every recovery path rea
   assert.match(machine, /Download cancelled/)
   assert.match(machine, /Start again/)
 
-  // Error state always offers the direct GitHub fallback.
-  assert.match(machine, /Direct GitHub download/)
-
   // A Content-Length: 0 header or empty body is treated as a failure.
   assert.match(machine, /Content-Length/)
   assert.match(machine, /empty stream/)
 
-  // The no-release view still renders the source picker (GitHub fallback and the
-  // mirror catalogues) plus a Retry, so the visitor is never trapped.
-  assert.match(machine, /Open GitHub Releases/)
+  // The release is loaded and streamed only through the in-app proxy.
+  assert.match(machine, /\/api\/apk\/latest/)
+  assert.match(machine, /streamUrl/)
   assert.match(machine, /Retry/)
-  const pickers = machine.match(/\{sourceDropdown\}/g) || []
-  assert.equal(pickers.length, 2, 'the source picker renders in both the live and the no-release view')
-  const mirrors = machine.match(/\{mirrorList\}/g) || []
-  assert.equal(mirrors.length, 2, 'the mirror list renders in both the live and the no-release view')
+
+  // There is a single download option: no source picker, mirror list or GitHub
+  // fallback, and no repository, owner or external URL is surfaced.
+  assert.doesNotMatch(machine, /github/i)
+  assert.doesNotMatch(machine, /sourceDropdown|mirrorList|releasesUrl|apkUrl|htmlUrl/)
+  assert.doesNotMatch(machine, /Open GitHub Releases|Direct GitHub download/)
 })

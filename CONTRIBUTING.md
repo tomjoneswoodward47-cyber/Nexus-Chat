@@ -36,7 +36,7 @@ not expand `*.mjs`) and, for the suites that keep the event loop alive, add
 `--test-force-exit`:
 
 ```powershell
-node --test --test-force-exit tests/appUpdate.test.mjs tests/downloadMirrors.test.mjs
+node --test --test-force-exit tests/appUpdate.test.mjs tests/apkReleaseHardening.test.mjs
 ```
 
 ## Architecture rules (enforced)

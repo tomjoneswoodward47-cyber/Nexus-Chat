@@ -1,18 +1,17 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  DEFAULT_REPO,
+  RELEASE_ENDPOINT,
+  checkForUpdate,
   compareVersions,
   currentAppVersion,
   fetchChecksum,
   fetchLatestRelease,
-  findReleaseAsset,
   isNewerVersion,
   isUpdateSkipped,
   normalizeRelease,
   parseVersion,
   readSkippedVersion,
-  resolveRepoId,
   summarizeNotes,
   writeSkippedVersion,
   clearSkippedVersion,
@@ -20,7 +19,9 @@ import {
 
 // The module reads `import.meta.env` at load, which is undefined under a plain
 // Node import, so the tests exercise the defaults and drive the network layer
-// with an injected `fetchImpl`.
+// with an injected `fetchImpl`. The browser only ever talks to this project's
+// own `/api/apk/latest` endpoint — never the release host — so the payload the
+// tests feed back is the endpoint's small, host-free shape.
 
 function response({ status = 200, body = {}, headers = {}, text } = {}) {
   return {
@@ -32,26 +33,17 @@ function response({ status = 200, body = {}, headers = {}, text } = {}) {
   }
 }
 
-const RELEASE = {
-  tag_name: 'v1.2.0',
+const API_RELEASE = {
+  ok: true,
+  tag: 'v1.2.0',
+  version: '1.2.0',
   name: 'Nexus Chat 1.2.0',
-  body: '## Highlights\n- Faster chat\n- Bug fixes',
-  html_url: 'https://github.com/acme/app/releases/tag/v1.2.0',
-  published_at: '2026-01-02T03:04:05Z',
+  publishedAt: '2026-01-02T03:04:05Z',
+  notes: '## Highlights\n- Faster chat\n- Bug fixes',
   prerelease: false,
-  draft: false,
-  assets: [
-    {
-      name: 'nexus-chat-v1.2.0.apk',
-      browser_download_url: 'https://github.com/acme/app/releases/download/v1.2.0/nexus-chat-v1.2.0.apk',
-      size: 1234,
-      digest: 'sha256:' + 'a'.repeat(64),
-    },
-    {
-      name: 'nexus-chat-v1.2.0.apk.sha256',
-      browser_download_url: 'https://github.com/acme/app/releases/download/v1.2.0/nexus-chat-v1.2.0.apk.sha256',
-    },
-  ],
+  apk: { name: 'nexus-chat-v1.2.0.apk', size: 1234 },
+  sha256: 'a'.repeat(64),
+  streamUrl: '/api/apk/stream?tag=v1.2.0',
 }
 
 test('parseVersion normalises a leading v and splits a prerelease', () => {
@@ -84,51 +76,66 @@ test('summarizeNotes strips Markdown headings and truncates long bodies', () => 
   assert.ok(long.endsWith('…'))
 })
 
-test('findReleaseAsset matches by name pattern and rejects a miss', () => {
-  const assets = [{ name: 'app-release.apk', browser_download_url: 'https://x/app-release.apk' }]
-  assert.equal(findReleaseAsset(assets, /\.apk$/).name, 'app-release.apk')
-  assert.equal(findReleaseAsset(assets, /\.aab$/), null)
-  assert.equal(findReleaseAsset(null, /\.apk$/), null)
-})
-
-test('normalizeRelease picks the apk and checksum assets and strips the digest prefix', () => {
-  const release = normalizeRelease(RELEASE)
+test('normalizeRelease reshapes the in-app payload and drops every host detail', () => {
+  const release = normalizeRelease(API_RELEASE)
   assert.equal(release.version, '1.2.0')
   assert.equal(release.tag, 'v1.2.0')
+  assert.equal(release.name, 'Nexus Chat 1.2.0')
   assert.equal(release.apkName, 'nexus-chat-v1.2.0.apk')
+  assert.equal(release.apkSize, 1234)
   assert.equal(release.apkDigest, 'a'.repeat(64))
-  assert.ok(release.checksumUrl.endsWith('.apk.sha256'))
-  assert.equal(release.prerelease, false)
+  assert.equal(release.streamUrl, '/api/apk/stream?tag=v1.2.0')
+
+  // There is intentionally no repository, owner or external URL in the shape.
+  assert.equal(release.repo, undefined)
+  assert.equal(release.htmlUrl, undefined)
+  assert.equal(release.apkUrl, undefined)
+  assert.equal(release.checksumUrl, undefined)
+
   assert.equal(normalizeRelease(null), null)
-  assert.equal(normalizeRelease({ assets: [] }), null)
+  assert.equal(normalizeRelease({ ok: false, error: 'no-release' }), null)
+  assert.equal(normalizeRelease({ ok: true }), null)
 })
 
-test('resolveRepoId and currentAppVersion fall back to safe defaults', () => {
-  assert.equal(resolveRepoId(), DEFAULT_REPO)
+test('currentAppVersion falls back to a safe default', () => {
   assert.equal(typeof currentAppVersion(), 'string')
 })
 
-test('fetchLatestRelease normalises a successful response', async () => {
-  const result = await fetchLatestRelease({ repoId: 'acme/app', fetchImpl: async () => response({ body: RELEASE }) })
+test('fetchLatestRelease reads the in-app endpoint and normalises the release', async () => {
+  const seen = []
+  const result = await fetchLatestRelease({
+    fetchImpl: async (url) => {
+      seen.push(url)
+      return response({ body: API_RELEASE })
+    },
+  })
   assert.equal(result.ok, true)
   assert.equal(result.release.version, '1.2.0')
+  assert.deepEqual(seen, [RELEASE_ENDPOINT])
 })
 
-test('fetchLatestRelease maps rate limit, forbidden, missing and error statuses', async () => {
-  const rate = await fetchLatestRelease({
-    fetchImpl: async () => response({ status: 403, headers: { 'x-ratelimit-remaining': '0' } }),
-  })
-  assert.equal(rate.ok, false)
-  assert.equal(rate.reason, 'rate-limited')
-
-  const forbidden = await fetchLatestRelease({ fetchImpl: async () => response({ status: 403 }) })
-  assert.equal(forbidden.reason, 'forbidden')
+test('fetchLatestRelease maps busy, missing and error statuses', async () => {
+  const busy = await fetchLatestRelease({ fetchImpl: async () => response({ status: 429 }) })
+  assert.equal(busy.ok, false)
+  assert.equal(busy.reason, 'rate-limited')
 
   const missing = await fetchLatestRelease({ fetchImpl: async () => response({ status: 404 }) })
   assert.equal(missing.reason, 'no-releases')
 
+  const forbidden = await fetchLatestRelease({ fetchImpl: async () => response({ status: 403 }) })
+  assert.equal(forbidden.reason, 'http-error')
+
   const broken = await fetchLatestRelease({ fetchImpl: async () => response({ status: 500 }) })
   assert.equal(broken.reason, 'http-error')
+})
+
+test('fetchLatestRelease surfaces a structured error payload', async () => {
+  const result = await fetchLatestRelease({
+    fetchImpl: async () => response({ body: { ok: false, error: 'no-release', message: 'Nothing published.' } }),
+  })
+  assert.equal(result.ok, false)
+  assert.equal(result.reason, 'no-release')
+  assert.equal(result.message, 'Nothing published.')
 })
 
 test('fetchLatestRelease never throws: offline, timeout and unsupported resolve', async () => {
@@ -153,27 +160,32 @@ test('fetchLatestRelease never throws: offline, timeout and unsupported resolve'
   assert.equal(unsupported.reason, 'unsupported')
 })
 
-test('a draft-only payload is reported as no-releases', async () => {
-  const result = await fetchLatestRelease({
-    fetchImpl: async () => response({ body: { ...RELEASE, draft: true } }),
-  })
-  assert.equal(result.ok, false)
-  assert.equal(result.reason, 'no-releases')
+test('fetchChecksum returns the digest carried by the normalised release', async () => {
+  const release = normalizeRelease(API_RELEASE)
+  assert.equal(await fetchChecksum({ release }), 'a'.repeat(64))
+  assert.equal(await fetchChecksum({ release: { ...release, apkDigest: '' } }), '')
+  assert.equal(await fetchChecksum({ release: null }), '')
 })
 
-test('fetchChecksum prefers the asset digest and otherwise parses the sidecar', async () => {
-  const release = normalizeRelease(RELEASE)
-  assert.equal(await fetchChecksum({ release }), 'a'.repeat(64))
+test('checkForUpdate reports an update only for a newer stable version', async () => {
+  const fetchImpl = async () => response({ body: API_RELEASE })
 
-  const noDigest = { ...release, apkDigest: '' }
-  const checksum = await fetchChecksum({
-    release: noDigest,
-    fetchImpl: async () => response({ text: `${'b'.repeat(64)}  nexus-chat.apk\n` }),
+  const newer = await checkForUpdate({ currentVersion: '1.0.0', fetchImpl })
+  assert.equal(newer.updateAvailable, true)
+  assert.equal(newer.reason, 'ok')
+
+  const same = await checkForUpdate({ currentVersion: '1.2.0', fetchImpl })
+  assert.equal(same.updateAvailable, false)
+
+  const unknown = await checkForUpdate({ currentVersion: '', fetchImpl })
+  assert.equal(unknown.reason, 'unknown-version')
+
+  const prerelease = await checkForUpdate({
+    currentVersion: '1.0.0',
+    fetchImpl: async () => response({ body: { ...API_RELEASE, prerelease: true } }),
   })
-  assert.equal(checksum, 'b'.repeat(64))
-
-  const missing = await fetchChecksum({ release: { ...release, apkDigest: '', checksumUrl: '' } })
-  assert.equal(missing, '')
+  assert.equal(prerelease.updateAvailable, false)
+  assert.equal(prerelease.reason, 'prerelease')
 })
 
 test('the skipped version is remembered per device', () => {

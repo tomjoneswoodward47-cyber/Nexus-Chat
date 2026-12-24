@@ -4,9 +4,11 @@ import { useAppUpdate } from '../hooks/useAppUpdate'
 import { fetchChecksum } from '../lib/appUpdate'
 
 // A non-intrusive "update available" sheet for the Android release channel. It
-// only appears inside the native shell when a newer GitHub Release exists — the
-// hook stays silent for every failure (offline, timeout, rate limit), so an
-// unreachable update service never blocks the app.
+// only appears inside the native shell when a newer release exists — the hook
+// stays silent for every failure (offline, timeout, rate limit), so an
+// unreachable update service never blocks the app. The download is served from
+// the in-app `/api/apk/stream` proxy, so no repository, owner or external URL is
+// ever revealed and nothing opens outside the app.
 export default function AppUpdatePrompt() {
   const { status, release, skip, dismiss } = useAppUpdate()
   const [checksum, setChecksum] = useState('')
@@ -42,7 +44,7 @@ export default function AppUpdatePrompt() {
 
   if (!visible) return null
 
-  const downloadUrl = release.apkUrl || release.htmlUrl
+  const streamUrl = release.streamUrl || ''
 
   const copyChecksum = async () => {
     if (!checksum) return
@@ -55,9 +57,17 @@ export default function AppUpdatePrompt() {
     }
   }
 
+  // Download through the same-origin proxy so the install stays inside the app
+  // and the release host is never surfaced to the user.
   const openDownload = () => {
-    if (!downloadUrl) return
-    window.open(downloadUrl, '_blank', 'noopener,noreferrer')
+    if (!streamUrl) return
+    const anchor = document.createElement('a')
+    anchor.href = streamUrl
+    anchor.download = release.apkName || ''
+    anchor.rel = 'noopener'
+    document.body.appendChild(anchor)
+    anchor.click()
+    anchor.remove()
     dismiss()
   }
 
@@ -134,7 +144,8 @@ export default function AppUpdatePrompt() {
           <button
             type="button"
             onClick={openDownload}
-            className="inline-flex items-center justify-center gap-2 rounded-full bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground transition hover:bg-primary/90"
+            disabled={!streamUrl}
+            className="inline-flex items-center justify-center gap-2 rounded-full bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground transition hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-60"
           >
             <Download className="h-4 w-4" />
             Download update

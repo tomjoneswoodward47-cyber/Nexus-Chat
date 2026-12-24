@@ -49,11 +49,16 @@ test('protected media playback is enabled for in-modal video', () => {
   assert.ok(MODAL.includes('controls'))
 })
 
-test('each preview offers a download action, including unsupported formats', () => {
-  assert.ok(MODAL.includes('download={fileName || undefined}'))
+test('each preview offers an in-app download action, including unsupported formats', () => {
+  // Downloads fetch the bytes and save them through a same-origin Blob URL, so
+  // the browser stays inside the app instead of opening the storage host.
+  assert.ok(MODAL.includes('downloadAttachment'))
+  assert.ok(MODAL.includes("anchor.download = fileName || 'attachment'"))
+  assert.ok(MODAL.includes('URL.createObjectURL'))
   // The generic fallback still exposes the file so it is never a dead end.
   assert.ok(MODAL.includes('Download file'))
-  assert.ok(MODAL.includes('ExternalLink'))
+  // The download must never open the raw storage URL in a new tab or window.
+  assert.ok(!MODAL.includes('target="_blank"'))
 })
 
 test('the modal is dismissible and accessible', () => {

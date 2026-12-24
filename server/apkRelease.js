@@ -61,10 +61,6 @@ export function resolveRepoId() {
   return REPO_ID_PATTERN.test(value) ? value : DEFAULT_REPO
 }
 
-export function releasesPageUrl(repoId = resolveRepoId()) {
-  return `https://github.com/${repoId}/releases/latest`
-}
-
 // Shared request headers. The API version header and a User-Agent are required by
 // GitHub; the token is optional and only used for reads.
 export function githubHeaders(accept) {

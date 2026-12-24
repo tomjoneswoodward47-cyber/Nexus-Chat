@@ -3,29 +3,10 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import test from 'node:test'
-import { listDownloadChannels } from '../src/lib/downloadMirrors.js'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const read = (rel) => fs.readFileSync(path.join(root, rel), 'utf8')
 const exists = (rel) => fs.existsSync(path.join(root, rel))
-
-// ---- Download channels -----------------------------------------------------
-
-test('android offers the official website first and never a dead link', () => {
-  const channels = listDownloadChannels({ platform: 'android' })
-  const ids = channels.map((channel) => channel.id)
-  assert.equal(ids[0], 'website')
-  // No optional channel is configured under a plain Node import, so nothing
-  // else is listed and the dropdown cannot show an unconfigured target.
-  assert.deepEqual(ids, ['website'])
-
-  const website = channels[0]
-  assert.match(website.url, /^https?:\/\/\S+\/download$/)
-})
-
-test('ios only ever exposes the App Store listing', () => {
-  assert.deepEqual(listDownloadChannels({ platform: 'ios' }), [])
-})
 
 // ---- Signing tooling -------------------------------------------------------
 
@@ -81,20 +62,25 @@ test('the tag workflow decodes the keystore, builds, checksums and always cleans
 
 // ---- UI surfaces -----------------------------------------------------------
 
-test('the download page mounts the store-independent Download & verify card', () => {
+test('the download page offers only the live release card', () => {
   const page = read('src/pages/DownloadPage.jsx')
-  assert.match(page, /DownloadVerifyCard/)
+  assert.match(page, /ApkDownloadMachine/)
+  // No store shortcut, mirror list or Apple/iPhone alternative remains, and
+  // nothing opens an external page.
+  assert.doesNotMatch(page, /DownloadDropdown|DownloadVerifyCard|DownloadMirrors/)
+  assert.doesNotMatch(page, /window\.open/)
 
-  const component = read('src/components/DownloadVerifyCard.jsx')
-  assert.match(component, /SIDELOAD_STEPS/)
-  assert.match(component, /fetchChecksum/)
-  assert.match(component, /Copy SHA-256/)
-  assert.doesNotMatch(component, /authorize|authorization|device slot/i)
+  // The removed download-option surfaces are gone entirely.
+  assert.equal(exists('src/components/DownloadDropdown.jsx'), false)
+  assert.equal(exists('src/components/DownloadVerifyCard.jsx'), false)
+  assert.equal(exists('src/components/chat/settings/DownloadMirrorsSettings.jsx'), false)
 })
 
-test('the download settings no longer describe a limited-distribution programme', () => {
-  const settings = read('src/components/chat/settings/DownloadMirrorsSettings.jsx')
-  assert.doesNotMatch(settings, /LIMITED_DISTRIBUTION|limited distribution/i)
+test('the settings page no longer offers a download or mirror shortcut', () => {
+  const settings = read('src/pages/SettingsPage.jsx')
+  assert.doesNotMatch(settings, /DownloadMirrorsSettings/)
+  assert.doesNotMatch(settings, /Download & mirrors/)
+  assert.doesNotMatch(settings, /window\.open/)
 })
 
 // ---- F-Droid / IzzyOnDroid metadata ----------------------------------------

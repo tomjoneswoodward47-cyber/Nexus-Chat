@@ -1,10 +1,11 @@
 // Lightweight in-app update checker for the Android release channel.
 //
 // The Android app is the Capacitor shell around this web bundle, so "the app
-// version" is whatever the release workflow baked into `VITE_APP_VERSION` —
-// the same git tag that becomes the APK's `versionName`. The checker polls the
-// repository's latest GitHub Release (the store-independent distribution
-// channel) and compares that tag with the running version. Every failure mode
+// version" is whatever the release workflow baked into `VITE_APP_VERSION`. The
+// checker asks this project's own `/api/apk/latest` endpoint — which reads the
+// release server-side — and compares the published tag with the running version.
+// The browser never talks to the release host directly, so no repository,
+// owner or pipeline URL is ever exposed to the client. Every failure mode
 // (timeout, rate limit, offline, malformed payload) resolves to a plain result
 // object rather than throwing, so the caller can degrade silently.
 
@@ -14,10 +15,10 @@ const env = import.meta.env || {}
 
 const trimmed = (value) => String(value ?? '').trim()
 
-// The public repo the release workflow publishes to. Overridable so a fork
-// points the checker at its own releases without editing this file.
-export const DEFAULT_REPO = 'tomjoneswoodward47-cyber/Nexus-Chat'
-export const RELEASES_API = 'https://api.github.com'
+// The same-origin endpoint that returns the release metadata (version, size,
+// notes, SHA-256 and a stream URL). The server resolves the release source, so
+// the client never learns — or talks to — the publishing host.
+export const RELEASE_ENDPOINT = '/api/apk/latest'
 
 export const UPDATE_TIMEOUT_MS = 8000
 // How often the running app re-polls while it stays open. Releases are rare and
@@ -25,14 +26,6 @@ export const UPDATE_TIMEOUT_MS = 8000
 export const DEFAULT_POLL_INTERVAL_MS = 6 * 60 * 60 * 1000
 
 const SKIP_STORAGE_KEY = 'nexus:app-update:skipped'
-const REPO_ID_PATTERN = /^[\w.-]+\/[\w.-]+$/
-const APK_PATTERN = /\.apk$/i
-const CHECKSUM_PATTERN = /\.apk\.sha256$/i
-
-export function resolveRepoId() {
-  const value = trimmed(env.VITE_APP_REPO)
-  return REPO_ID_PATTERN.test(value) ? value : DEFAULT_REPO
-}
 
 // The version of the running bundle, normalised without a leading "v".
 export function currentAppVersion() {
@@ -77,19 +70,6 @@ export function isNewerVersion(candidate, current) {
   return compareVersions(candidate, current) > 0
 }
 
-// The first asset whose name matches the pattern, or null.
-export function findReleaseAsset(assets, pattern) {
-  if (!Array.isArray(assets)) return null
-  return (
-    assets.find(
-      (asset) =>
-        asset &&
-        typeof asset.browser_download_url === 'string' &&
-        pattern.test(String(asset.name || asset.browser_download_url)),
-    ) || null
-  )
-}
-
 // Release bodies are Markdown changelogs; trim to a readable summary for a
 // dialog. Headings are stripped so the text reads as sentences.
 export function summarizeNotes(body, maxLength = 480) {
@@ -101,48 +81,33 @@ export function summarizeNotes(body, maxLength = 480) {
   return `${text.slice(0, maxLength).trimEnd()}…`
 }
 
-// GitHub returns asset digests as "sha256:<hex>" on newer releases; strip the
-// algorithm prefix so callers work with the bare hash.
-function digestOf(asset) {
-  const digest = trimmed(asset && asset.digest)
-  return digest.replace(/^sha256:/i, '')
-}
-
-// Normalise the GitHub Releases payload into the small shape the UI needs.
-export function normalizeRelease(release) {
-  if (!release || typeof release !== 'object') return null
-  const tag = trimmed(release.tag_name || release.name)
+// Normalise the `/api/apk/latest` payload into the small shape the UI needs.
+// The endpoint already resolves the signing details, so this only reshapes them;
+// there is intentionally no repository, owner or external URL in the result.
+export function normalizeRelease(payload) {
+  if (!payload || typeof payload !== 'object' || payload.ok === false) return null
+  const tag = trimmed(payload.tag || payload.version)
   if (!tag) return null
-  const assets = Array.isArray(release.assets) ? release.assets : []
-  const apk = findReleaseAsset(assets, APK_PATTERN)
-  const checksum = findReleaseAsset(assets, CHECKSUM_PATTERN)
-  const version = parseVersion(tag) ? tag.replace(/^v/i, '') : tag
+  const apk = payload.apk && typeof payload.apk === 'object' ? payload.apk : {}
   return {
     tag,
-    version,
-    name: trimmed(release.name) || tag,
-    notes: summarizeNotes(release.body),
-    htmlUrl: trimmed(release.html_url),
-    publishedAt: trimmed(release.published_at || release.created_at),
-    prerelease: Boolean(release.prerelease),
-    draft: Boolean(release.draft),
-    apkUrl: apk ? apk.browser_download_url : '',
-    apkName: apk ? trimmed(apk.name) : '',
-    apkSize: apk && Number.isFinite(apk.size) ? apk.size : 0,
-    apkDigest: apk ? digestOf(apk) : '',
-    checksumUrl: checksum ? checksum.browser_download_url : '',
+    version: trimmed(payload.version) || tag.replace(/^v/i, ''),
+    name: trimmed(payload.name) || tag,
+    notes: summarizeNotes(payload.notes),
+    publishedAt: trimmed(payload.publishedAt),
+    prerelease: Boolean(payload.prerelease),
+    apkName: trimmed(apk.name),
+    apkSize: Number.isFinite(apk.size) ? apk.size : 0,
+    apkDigest: trimmed(payload.sha256),
+    streamUrl: trimmed(payload.streamUrl),
   }
 }
 
-// Fetch the latest published release. Never throws: every failure returns
-// `{ ok: false, reason, message }` so the caller can stay quiet.
+// Fetch the latest published release from the in-app endpoint. Never throws:
+// every failure returns `{ ok: false, reason, message }` so the caller can stay
+// quiet.
 export async function fetchLatestRelease(options = {}) {
-  const {
-    repoId = resolveRepoId(),
-    fetchImpl = globalThis.fetch,
-    timeoutMs = UPDATE_TIMEOUT_MS,
-    signal,
-  } = options
+  const { fetchImpl = globalThis.fetch, timeoutMs = UPDATE_TIMEOUT_MS, signal } = options
 
   if (typeof fetchImpl !== 'function') {
     return { ok: false, reason: 'unsupported', message: 'Update checks are not supported on this device.' }
@@ -163,19 +128,14 @@ export async function fetchLatestRelease(options = {}) {
   }
 
   try {
-    const response = await fetchImpl(`${RELEASES_API}/repos/${repoId}/releases/latest`, {
-      headers: { Accept: 'application/vnd.github+json' },
+    const response = await fetchImpl(RELEASE_ENDPOINT, {
+      headers: { Accept: 'application/json' },
       signal: controller ? controller.signal : signal,
       cache: 'no-store',
     })
 
-    if (response.status === 403 || response.status === 429) {
-      const remaining = response.headers?.get?.('x-ratelimit-remaining')
-      return {
-        ok: false,
-        reason: remaining === '0' ? 'rate-limited' : 'forbidden',
-        message: 'The update service is busy right now. It will retry later.',
-      }
+    if (response.status === 429) {
+      return { ok: false, reason: 'rate-limited', message: 'The update service is busy right now. It will retry later.' }
     }
     if (response.status === 404) {
       return { ok: false, reason: 'no-releases', message: 'No published release was found.' }
@@ -184,8 +144,17 @@ export async function fetchLatestRelease(options = {}) {
       return { ok: false, reason: 'http-error', message: `The update check failed (HTTP ${response.status}).` }
     }
 
-    const release = normalizeRelease(await response.json())
-    if (!release || release.draft) {
+    const data = await response.json().catch(() => null)
+    if (!data || data.ok === false) {
+      return {
+        ok: false,
+        reason: trimmed(data && data.error) || 'no-releases',
+        message: trimmed(data && data.message) || 'No published release was found.',
+      }
+    }
+
+    const release = normalizeRelease(data)
+    if (!release) {
       return { ok: false, reason: 'no-releases', message: 'No published release was found.' }
     }
     return { ok: true, release }
@@ -197,30 +166,10 @@ export async function fetchLatestRelease(options = {}) {
   }
 }
 
-// Fetch the published `.apk.sha256` sidecar when the API did not carry a digest.
-export async function fetchChecksum(options = {}) {
-  const {
-    release,
-    fetchImpl = globalThis.fetch,
-    timeoutMs = UPDATE_TIMEOUT_MS,
-  } = options
-  if (release?.apkDigest) return release.apkDigest
-  const url = release?.checksumUrl
-  if (!url || typeof fetchImpl !== 'function') return ''
-
-  const controller = typeof AbortController === 'function' ? new AbortController() : null
-  const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null
-  try {
-    const response = await fetchImpl(url, { signal: controller ? controller.signal : undefined, cache: 'no-store' })
-    if (!response.ok) return ''
-    const text = await response.text()
-    const match = text.match(/\b([a-f0-9]{64})\b/i)
-    return match ? match[1].toLowerCase() : ''
-  } catch {
-    return ''
-  } finally {
-    if (timer) clearTimeout(timer)
-  }
+// The published SHA-256 for a release. The endpoint resolves it server-side and
+// carries it inline, so there is nothing extra to fetch here.
+export async function fetchChecksum({ release } = {}) {
+  return trimmed(release && release.apkDigest)
 }
 
 // Decide whether the latest release is an update over the running version.

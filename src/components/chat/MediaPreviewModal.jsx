@@ -1,7 +1,7 @@
 /* eslint-disable react/prop-types */
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Download, ExternalLink, X } from 'lucide-react'
+import { Download, Loader2, X } from 'lucide-react'
 import { attachmentPreviewKind } from '../../lib/chatAttachments'
 
 const EXIT_ANIMATION_MS = 180
@@ -20,6 +20,8 @@ export default function MediaPreviewModal({ open, onClose, type, fileName, media
   const closeButtonRef = useRef(null)
   const previousFocusRef = useRef(null)
   const [previewError, setPreviewError] = useState('')
+  const [downloading, setDownloading] = useState(false)
+  const [downloadError, setDownloadError] = useState('')
   // The modal stays mounted briefly after `open` flips to false so the exit
   // animation can play before the node is removed.
   const [mounted, setMounted] = useState(open)
@@ -27,6 +29,36 @@ export default function MediaPreviewModal({ open, onClose, type, fileName, media
   const previewKind = attachmentPreviewKind(type, fileName)
   const safeUrl = isSafeMediaUrl(mediaUrl) ? mediaUrl : null
   const title = fileName || 'Attachment preview'
+
+  // Save the attachment from inside the app. The bytes are fetched and handed to
+  // a same-origin Blob URL, so the browser saves the file in place instead of
+  // navigating to the storage host (Supabase Storage / R2) in a new tab. Cross-
+  // origin `download` attributes are ignored by browsers, which is why a plain
+  // link left the app on a different website.
+  const downloadAttachment = async () => {
+    if (!safeUrl || downloading) return
+    setDownloading(true)
+    setDownloadError('')
+    try {
+      const response = await fetch(safeUrl, { cache: 'no-store' })
+      if (!response.ok) throw new Error(`HTTP ${response.status}`)
+      const blob = await response.blob()
+      const objectUrl = URL.createObjectURL(blob)
+      const anchor = document.createElement('a')
+      anchor.href = objectUrl
+      anchor.download = fileName || 'attachment'
+      anchor.rel = 'noopener'
+      document.body.appendChild(anchor)
+      anchor.click()
+      anchor.remove()
+      // Revoke on a delay so the browser has time to start saving the file.
+      setTimeout(() => URL.revokeObjectURL(objectUrl), 10000)
+    } catch {
+      setDownloadError('The attachment could not be downloaded. Please try again.')
+    } finally {
+      setDownloading(false)
+    }
+  }
 
   useEffect(() => {
     if (open) {
@@ -73,7 +105,10 @@ export default function MediaPreviewModal({ open, onClose, type, fileName, media
   }, [open, onClose])
 
   useEffect(() => {
-    if (open) setPreviewError('')
+    if (open) {
+      setPreviewError('')
+      setDownloadError('')
+    }
   }, [open, mediaUrl])
 
   if (!mounted || typeof document === 'undefined') return null
@@ -102,17 +137,16 @@ export default function MediaPreviewModal({ open, onClose, type, fileName, media
           <h2 id="media-preview-title" className="min-w-0 truncate text-sm font-semibold sm:text-base">{title}</h2>
           <div className="flex shrink-0 items-center gap-2">
             {safeUrl && (
-              <a
-                href={safeUrl}
-                download={fileName || undefined}
-                target="_blank"
-                rel="noopener noreferrer"
+              <button
+                type="button"
+                onClick={downloadAttachment}
+                disabled={downloading}
                 aria-label={`Download ${title}`}
-                className="inline-flex min-h-9 items-center gap-2 whitespace-nowrap rounded-lg border border-border px-3 text-sm hover:bg-muted"
+                className="inline-flex min-h-9 items-center gap-2 whitespace-nowrap rounded-lg border border-border px-3 text-sm hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60"
               >
-                <Download className="h-4 w-4" />
+                {downloading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
                 <span>Download</span>
-              </a>
+              </button>
             )}
             <button
               ref={closeButtonRef}
@@ -125,6 +159,12 @@ export default function MediaPreviewModal({ open, onClose, type, fileName, media
             </button>
           </div>
         </div>
+
+        {downloadError && (
+          <p role="alert" className="border-b border-border bg-destructive/5 px-4 py-2 text-xs text-destructive">
+            {downloadError}
+          </p>
+        )}
 
         <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto bg-black/5 p-3 sm:p-5">
           {failed ? (
@@ -171,16 +211,15 @@ export default function MediaPreviewModal({ open, onClose, type, fileName, media
               <p className="text-sm text-muted-foreground">
                 This file format can’t be previewed in the browser. Download it to open it with a compatible app.
               </p>
-              <a
-                href={safeUrl}
-                download={fileName || undefined}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="mt-4 inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:bg-primary/90"
+              <button
+                type="button"
+                onClick={downloadAttachment}
+                disabled={downloading}
+                className="mt-4 inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-60"
               >
-                <ExternalLink className="h-4 w-4" />
+                {downloading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
                 Download file
-              </a>
+              </button>
             </div>
           )}
         </div>

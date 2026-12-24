@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState } from 'react'
-import { CheckCircle2, Download, ExternalLink, Info, LoaderCircle, RefreshCw, ShieldCheck, Sparkles } from 'lucide-react'
+import { CheckCircle2, Download, Info, LoaderCircle, RefreshCw, ShieldCheck, Sparkles } from 'lucide-react'
 import { checkForUpdate, currentAppVersion, fetchChecksum } from '../../../lib/appUpdate'
 
 // In-app "App version" screen. It shows the version this install is running and
 // checks the release channel for a newer one. Unlike the native-only update
 // prompt it renders on the web too, so anyone can see which version they have,
-// what changed in the next one, and where to download it.
+// what changed in the next one, and download it through the in-app proxy — the
+// repository, owner and release host are never exposed.
 
 function formatDate(value) {
   if (!value) return ''
@@ -67,9 +68,22 @@ export default function AppVersionSettings() {
   }, [status, release])
 
   const busy = status === 'checking'
-  const downloadUrl = release?.apkUrl || release?.htmlUrl || ''
+  const streamUrl = release?.streamUrl || ''
   const publishedAt = formatDate(release?.publishedAt)
   const size = formatSize(release?.apkSize)
+
+  // Downloads the update through the same-origin proxy so the install stays
+  // inside the app and the release host is never surfaced.
+  const downloadUpdate = () => {
+    if (!streamUrl) return
+    const anchor = document.createElement('a')
+    anchor.href = streamUrl
+    anchor.download = release?.apkName || ''
+    anchor.rel = 'noopener'
+    document.body.appendChild(anchor)
+    anchor.click()
+    anchor.remove()
+  }
 
   return (
     <div className="space-y-4">
@@ -172,27 +186,15 @@ export default function AppVersionSettings() {
           )}
 
           <div className="mt-4 flex flex-col gap-2 sm:flex-row">
-            {downloadUrl && (
-              <a
-                href={downloadUrl}
-                target="_blank"
-                rel="noopener noreferrer"
+            {streamUrl && (
+              <button
+                type="button"
+                onClick={downloadUpdate}
                 className="inline-flex items-center justify-center gap-2 rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground transition hover:bg-primary/90"
               >
                 <Download className="h-4 w-4" />
-                {release.apkUrl ? 'Download update' : 'Open release'}
-              </a>
-            )}
-            {release.htmlUrl && (
-              <a
-                href={release.htmlUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center justify-center gap-2 rounded-xl border border-border px-4 py-2 text-sm font-semibold text-foreground transition hover:bg-muted"
-              >
-                <ExternalLink className="h-4 w-4" />
-                Release notes
-              </a>
+                {status === 'available' ? 'Download update' : 'Download'}
+              </button>
             )}
           </div>
         </div>

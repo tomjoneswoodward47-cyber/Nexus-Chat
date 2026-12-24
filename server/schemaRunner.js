@@ -64,16 +64,16 @@ export function normalizeResults(raw) {
     }))
 }
 
-export function assertRunnable(script) {
+export function assertRunnable(script, maxLength = MAX_SCRIPT_LENGTH) {
   const text = String(script || '')
   if (!text.trim()) throw new SchemaRunnerError('The script is empty.', { status: 400 })
-  if (text.length > MAX_SCRIPT_LENGTH) {
-    throw new SchemaRunnerError(`The script is too large (limit ${MAX_SCRIPT_LENGTH} characters).`, { status: 413 })
+  if (text.length > maxLength) {
+    throw new SchemaRunnerError(`The script is too large (limit ${maxLength} characters).`, { status: 413 })
   }
   return text
 }
 
-async function writeAuditLog(client, { actorId, success, report, error }) {
+async function writeAuditLog(client, { actorId, success, report, error, prefix = 'schema_script' }) {
   const details = {
     statement_count: report.statementCount,
     committed: report.committed,
@@ -85,12 +85,12 @@ async function writeAuditLog(client, { actorId, success, report, error }) {
   await client.query(
     `insert into public.admin_audit_log (actor_id, action, target_user_id, details)
      values ($1, $2, null, $3::jsonb)`,
-    [actorId, success ? 'schema_script.succeeded' : 'schema_script.failed', JSON.stringify(details)],
+    [actorId, success ? `${prefix}.succeeded` : `${prefix}.failed`, JSON.stringify(details)],
   )
 }
 
-export async function runSchemaScript({ connectionString, actorId, script, client: providedClient } = {}) {
-  const text = assertRunnable(script)
+export async function runSchemaScript({ connectionString, actorId, script, client: providedClient, maxLength = MAX_SCRIPT_LENGTH, auditPrefix = 'schema_script' } = {}) {
+  const text = assertRunnable(script, maxLength)
   const startedAt = new Date().toISOString()
   const startedMs = Date.now()
   const report = {
@@ -138,7 +138,7 @@ export async function runSchemaScript({ connectionString, actorId, script, clien
   // The audit row is written on a fresh statement so a rolled-back script is
   // still recorded; it never shares the script's rollback boundary.
   try {
-    await writeAuditLog(client, { actorId, success: !failure, report, error: failure })
+    await writeAuditLog(client, { actorId, success: !failure, report, error: failure, prefix: auditPrefix })
     report.auditLogged = true
   } catch (auditError) {
     report.auditError = auditError.message

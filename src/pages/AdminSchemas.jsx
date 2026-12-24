@@ -34,8 +34,19 @@ export default function AdminSchemas() {
   const [report, setReport] = useState(null)
   const [history, setHistory] = useState([])
 
+  // "Ensure schema" flow: applies the canonical idempotent schema, re-verifies
+  // the required objects and provisions object storage, keeping its own
+  // confirmation arm so it never shares state with the hand-authored run.
+  const [ensureConfirmation, setEnsureConfirmation] = useState('')
+  const [ensureAcknowledged, setEnsureAcknowledged] = useState(false)
+  const [ensureStatus, setEnsureStatus] = useState('idle') // idle | running | success | error
+  const [ensureMessage, setEnsureMessage] = useState('')
+  const [ensureReport, setEnsureReport] = useState(null)
+
   const busy = status === 'running'
   const armed = acknowledged && confirmation.trim().toUpperCase() === CONFIRM_PHRASE && script.trim().length > 0
+  const ensuring = ensureStatus === 'running'
+  const ensureArmed = ensureAcknowledged && ensureConfirmation.trim().toUpperCase() === CONFIRM_PHRASE
 
   const execute = useCallback(async () => {
     if (!armed || busy) return
@@ -59,12 +70,108 @@ export default function AdminSchemas() {
     }
   }, [armed, busy, script])
 
+  const ensure = useCallback(async () => {
+    if (!ensureArmed || ensuring) return
+    setEnsureStatus('running')
+    setEnsureMessage('Applying the canonical schema and verifying every provider…')
+    setEnsureReport(null)
+    const startedAt = new Date().toISOString()
+    try {
+      const body = await callAdminApi('/api/admin/schema', { action: 'ensure', confirm: true })
+      const providers = body?.providers || null
+      const ok = body?.ensured === true
+      setEnsureReport(providers)
+      setEnsureStatus(ok ? 'success' : 'error')
+      setEnsureMessage(ok
+        ? 'Every provider is provisioned and verified.'
+        : 'The action completed, but one or more providers need attention — review the report below.')
+      setHistory((prev) => [{ id: `${startedAt}-${prev.length}`, at: startedAt, ok, summary: ok ? 'Ensured database schema' : 'Ensure completed with warnings' }, ...prev].slice(0, 20))
+      setEnsureConfirmation('')
+      setEnsureAcknowledged(false)
+    } catch (error) {
+      setEnsureStatus('error')
+      setEnsureMessage(error?.message || 'The ensure action could not be completed.')
+      setHistory((prev) => [{ id: `${startedAt}-${prev.length}`, at: startedAt, ok: false, summary: error?.message || 'Ensure failed' }, ...prev].slice(0, 20))
+    }
+  }, [ensureArmed, ensuring])
+
   return (
     <div className="space-y-8">
       <AdminPageHeader
         title="Database schemas"
         description="Author a SQL run script and execute it directly against the production database. The whole script runs inside one transaction: it either commits completely or rolls back, so a mistake never leaves the schema half-applied."
       />
+
+      <AdminCard
+        title="Ensure schema"
+        description="Apply the canonical, idempotent schema (docs/supabase-schema.sql) to create anything missing, re-verify the required objects, and provision object storage. Safe to run at any time."
+        actions={<AdminPill tone="warning"><ShieldAlert className="mr-1 h-3.5 w-3.5" /> Production providers</AdminPill>}
+      >
+        <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4">
+          <p className="flex items-center gap-2 text-sm font-semibold text-amber-900">
+            <ShieldAlert className="h-4 w-4" /> Confirm before running
+          </p>
+          <label className="mt-3 flex items-start gap-2 text-sm text-foreground">
+            <input
+              type="checkbox"
+              checked={ensureAcknowledged}
+              onChange={(event) => setEnsureAcknowledged(event.target.checked)}
+              className="mt-0.5 h-4 w-4 rounded border-input"
+            />
+            I understand this provisions the live production database and object storage.
+          </label>
+          <label htmlFor="admin-schema-ensure-confirm" className="mt-3 block text-sm text-foreground">
+            Type <span className="font-mono font-semibold text-amber-900">{CONFIRM_PHRASE}</span> to arm the button.
+          </label>
+          <input
+            id="admin-schema-ensure-confirm"
+            value={ensureConfirmation}
+            onChange={(event) => setEnsureConfirmation(event.target.value)}
+            autoComplete="off"
+            placeholder={CONFIRM_PHRASE}
+            className="mt-2 w-40 rounded-lg border border-input bg-background px-3 py-2 font-mono text-sm text-foreground outline-none focus:border-primary"
+          />
+        </div>
+
+        <div className="mt-4 flex flex-wrap items-center gap-3">
+          <AdminActionButton onClick={ensure} busy={ensuring} disabled={!ensureArmed} icon={ensuring ? LoaderCircle : Database}>
+            {ensuring ? 'Ensuring…' : 'Ensure database schema'}
+          </AdminActionButton>
+        </div>
+
+        {ensureMessage && (
+          <div className="mt-4">
+            <AdminNotice tone={ensureStatus === 'success' ? 'success' : ensureStatus === 'error' ? 'danger' : 'info'}>
+              <span className="flex items-center gap-2">
+                {ensureStatus === 'success' ? <CheckCircle2 className="h-4 w-4" /> : ensureStatus === 'error' ? <XCircle className="h-4 w-4" /> : <LoaderCircle className="h-4 w-4 animate-spin" />}
+                {ensureMessage}
+              </span>
+            </AdminNotice>
+          </div>
+        )}
+
+        {ensureReport && (
+          <div className="mt-4 space-y-3">
+            <ProviderRow
+              name="Supabase"
+              status={ensureReport.supabase?.verification?.ok ? 'verified' : 'attention'}
+              tone={ensureReport.supabase?.verification?.ok ? 'success' : 'danger'}
+              detail={ensureReport.supabase
+                ? `${ensureReport.supabase.source} · ${ensureReport.supabase.statements ?? 0} statement(s) · ${ensureReport.supabase.durationMs ?? 0} ms`
+                : undefined}
+            >
+              <CheckList checks={ensureReport.supabase?.verification?.checks || []} />
+            </ProviderRow>
+            <ProviderRow
+              name="Object storage"
+              status={ensureReport.storage?.status || 'unknown'}
+              tone={ensureReport.storage?.status === 'error' ? 'danger' : ensureReport.storage?.status === 'skipped' ? 'warning' : 'success'}
+              detail={ensureReport.storage?.bucket ? `Bucket: ${ensureReport.storage.bucket}` : ensureReport.storage?.detail}
+            />
+            <ProviderRow name="Appwrite" status="n/a" tone="neutral" detail={ensureReport.appwrite?.detail} />
+          </div>
+        )}
+      </AdminCard>
 
       <AdminCard
         title="Run script"
@@ -193,4 +300,33 @@ function summarize(report) {
   if (!report) return 'Executed'
   const count = report.statementCount ?? report.results?.length ?? 0
   return `Committed ${count} statement(s)`
+}
+
+// One provider's outcome in the ensure report: a name, a status pill and an
+// optional detail line, with room for nested verification checks.
+function ProviderRow({ name, status, tone, detail, children }) {
+  return (
+    <div className="rounded-xl border border-border p-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-sm font-semibold text-foreground">{name}</span>
+        <AdminPill tone={tone}>{status}</AdminPill>
+      </div>
+      {detail && <p className="mt-1 text-xs text-muted-foreground">{detail}</p>}
+      {children}
+    </div>
+  )
+}
+
+function CheckList({ checks }) {
+  if (!checks.length) return null
+  return (
+    <ul className="mt-2 grid gap-1 sm:grid-cols-2">
+      {checks.map((check) => (
+        <li key={check.name} className="flex items-center gap-2 text-xs">
+          {check.pass ? <CheckCircle2 className="h-3.5 w-3.5 text-emerald-800" /> : <XCircle className="h-3.5 w-3.5 text-destructive" />}
+          <span className={check.pass ? 'text-muted-foreground' : 'font-medium text-destructive'}>{check.name}</span>
+        </li>
+      ))}
+    </ul>
+  )
 }

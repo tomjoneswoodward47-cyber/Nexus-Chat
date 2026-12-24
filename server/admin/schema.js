@@ -1,5 +1,6 @@
 import { createClient } from '@supabase/supabase-js'
 import { SchemaRunnerError, runSchemaScript } from '../schemaRunner.js'
+import { ensureSchema } from './provision.js'
 
 // Admin-only: executes an administrator-authored SQL script against the
 // production database behind the "DB Schemas" page. Mirrors the strongest admin
@@ -51,6 +52,25 @@ export default async function handler(req, res) {
   if (body.confirm !== true) {
     return send(res, 400, { error: 'Confirmation is required before a script can run.' })
   }
+
+  // "Ensure" applies the canonical, idempotent schema (creating anything
+  // missing), re-verifies the required objects and provisions object storage.
+  // The action always returns a per-provider report; `ensured` states whether
+  // every provider verified, while transport errors (a failed SQL run, a
+  // missing bundled file) surface as ok:false so the caller can react.
+  if (body.action === 'ensure') {
+    try {
+      const result = await ensureSchema({ databaseUrl, actorId: data.user.id })
+      return send(res, 200, { ok: true, ensured: result.ok, providers: result.providers })
+    } catch (ensureError) {
+      if (ensureError instanceof SchemaRunnerError) {
+        return send(res, ensureError.status, { ok: false, error: ensureError.message, report: ensureError.report })
+      }
+      console.error('Schema ensure failed', ensureError)
+      return send(res, 500, { ok: false, error: 'The schema ensure action failed unexpectedly.' })
+    }
+  }
+
   const script = typeof body.script === 'string' ? body.script : ''
   if (!script.trim()) return send(res, 400, { error: 'The script is empty.' })
 

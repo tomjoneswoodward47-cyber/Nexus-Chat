@@ -175,7 +175,7 @@ export async function verifyAdminMemberConversationsRpc({ databaseUrl }) {
   }
 }
 
-async function collectSchemaChecks(client) {
+export async function collectSchemaChecks(client) {
   const checks = []
   for (const table of REQUIRED_TABLES) {
     const { rows } = await client.query('select to_regclass($1) as object_name', [table])

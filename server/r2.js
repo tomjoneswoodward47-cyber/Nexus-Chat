@@ -10,6 +10,8 @@ import {
   GetObjectCommand,
   HeadObjectCommand,
   DeleteObjectCommand,
+  HeadBucketCommand,
+  CreateBucketCommand,
 } from '@aws-sdk/client-s3'
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner'
 
@@ -108,4 +110,22 @@ export async function readR2Object(objectKey, { maxBytes = R2_MAX_SCAN_BYTES } =
 export async function deleteR2Object(objectKey) {
   const { client, config } = r2Client()
   await client.send(new DeleteObjectCommand({ Bucket: config.bucket, Key: objectKey }))
+}
+
+// Idempotently ensures the configured bucket exists, for the admin "ensure
+// schema" action. The R2 credentials in use are bucket-scoped, so a missing
+// bucket is created only when the account still allows it; an already-present
+// bucket is reported without touching it.
+export async function ensureR2Bucket() {
+  const { client, config } = r2Client()
+  try {
+    await client.send(new HeadBucketCommand({ Bucket: config.bucket }))
+    return { provider: 'cloudflare-r2', status: 'exists', bucket: config.bucket }
+  } catch (error) {
+    const status = error?.$metadata?.httpStatusCode
+    const missing = status === 404 || error?.name === 'NotFound' || error?.name === 'NoSuchBucket'
+    if (!missing) throw error
+    await client.send(new CreateBucketCommand({ Bucket: config.bucket }))
+    return { provider: 'cloudflare-r2', status: 'created', bucket: config.bucket }
+  }
 }

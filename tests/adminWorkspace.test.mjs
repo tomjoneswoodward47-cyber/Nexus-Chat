@@ -4,6 +4,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import test from 'node:test'
 import { SchemaRunnerError, assertRunnable, normalizeResults, runSchemaScript } from '../server/schemaRunner.js'
+import { ENSURE_MAX_SCRIPT_LENGTH, SCHEMA_SOURCE, ensureSchema, ensureStorage, readSchemaSql, schemaSqlCandidates } from '../server/admin/provision.js'
 import { getDatabaseHealth } from '../server/dbHealth.js'
 import { createVercelDeployment, fetchVercelDeployment, resolveVercelConfig, summarizeDeployment } from '../server/admin/deploy.js'
 
@@ -178,6 +179,94 @@ test('runSchemaScript rolls back and still audits when the script fails', async 
   assert.ok(order.includes('rollback'), 'a failed script must roll back')
   assert.equal(order.includes('commit'), false, 'a failed script must never commit')
   assert.ok(order.some((sql) => sql.startsWith('insert into public.admin_audit_log')), 'even a failed run is audited')
+})
+
+// ---- Ensure schema action (requirement: provision any missing objects) -----
+
+test('readSchemaSql reads the bundled canonical schema from the workspace', () => {
+  const { sql, path: resolved } = readSchemaSql()
+  assert.ok(sql.length > 1000, 'the canonical schema is a large idempotent file')
+  assert.match(sql, /create table if not exists public\.members/i)
+  assert.ok(resolved.replace(/\\/g, '/').endsWith(SCHEMA_SOURCE), 'the resolved path points at the bundled file')
+})
+
+test('readSchemaSql fails with a 503 when the bundled file is absent', () => {
+  assert.throws(
+    () => readSchemaSql(['/nonexistent/one.sql', '/nonexistent/two.sql']),
+    (error) => error instanceof SchemaRunnerError && error.status === 503,
+  )
+})
+
+test('schemaSqlCandidates covers cwd, parent and module-relative locations', () => {
+  const candidates = schemaSqlCandidates(path.join('base', 'root'))
+  assert.equal(candidates.length, 3)
+  for (const candidate of candidates) {
+    assert.ok(candidate.replace(/\\/g, '/').endsWith(SCHEMA_SOURCE), `${candidate} must resolve to the schema file`)
+  }
+})
+
+test('ensureStorage skips when unconfigured and never throws on a bucket error', async () => {
+  const skipped = await ensureStorage({ configured: false })
+  assert.equal(skipped.status, 'skipped')
+
+  const errored = await ensureStorage({ configured: true, ensureBucket: async () => { throw new Error('boom') } })
+  assert.equal(errored.status, 'error')
+  assert.equal(errored.detail, 'boom')
+
+  const created = await ensureStorage({ configured: true, ensureBucket: async () => ({ provider: 'cloudflare-r2', status: 'created', bucket: 'b' }) })
+  assert.equal(created.status, 'created')
+})
+
+test('ensureSchema applies the canonical schema, verifies objects and provisions storage', async () => {
+  const runCalls = []
+  const result = await ensureSchema({
+    databaseUrl: 'postgres://example/db',
+    actorId,
+    readSql: () => ({ sql: 'select 1;', path: '/tmp/schema.sql' }),
+    run: async (options) => {
+      runCalls.push(options)
+      return { committed: true, statementCount: 2, results: [{ command: 'CREATE' }, { command: 'SELECT' }], durationMs: 12, auditLogged: true }
+    },
+    verify: async () => ({ ok: true, checks: [{ name: 'table public.members', pass: true }] }),
+    storage: async () => ({ provider: 'cloudflare-r2', status: 'exists', bucket: 'nexus' }),
+  })
+
+  assert.equal(result.ok, true)
+  assert.equal(result.providers.supabase.source, SCHEMA_SOURCE)
+  assert.equal(result.providers.supabase.statements, 2)
+  assert.deepEqual(result.providers.supabase.statementsByCommand, { CREATE: 1, SELECT: 1 })
+  assert.equal(result.providers.supabase.auditLogged, true)
+  assert.equal(result.providers.supabase.verification.ok, true)
+  assert.equal(result.providers.storage.status, 'exists')
+  assert.equal(result.providers.appwrite.status, 'n/a')
+
+  // The ensure path raises the size cap past the hand-authored limit and tags
+  // its audit row distinctly.
+  assert.equal(runCalls[0].maxLength, ENSURE_MAX_SCRIPT_LENGTH)
+  assert.equal(runCalls[0].auditPrefix, 'schema_ensure')
+})
+
+test('ensureSchema reports ok:false when verification fails', async () => {
+  const result = await ensureSchema({
+    databaseUrl: 'postgres://example/db',
+    actorId,
+    readSql: () => ({ sql: 'select 1;' }),
+    run: async () => ({ committed: true, statementCount: 1, results: [], durationMs: 1, auditLogged: true }),
+    verify: async () => ({ ok: false, checks: [{ name: 'table public.members', pass: false }] }),
+    storage: async () => ({ provider: 'cloudflare-r2', status: 'skipped', detail: 'not configured' }),
+  })
+  assert.equal(result.ok, false)
+  assert.equal(result.providers.supabase.verification.ok, false)
+})
+
+test('the schema endpoint exposes the ensure action and bundles the schema file', () => {
+  const source = fs.readFileSync(path.join(root, 'server/admin/schema.js'), 'utf8')
+  assert.match(source, /body\.action === 'ensure'/)
+  assert.match(source, /ensureSchema/)
+  assert.match(source, /ensured/)
+
+  const vercel = JSON.parse(fs.readFileSync(path.join(root, 'vercel.json'), 'utf8'))
+  assert.equal(vercel.functions['api/admin/[...path].js'].includeFiles, 'docs/supabase-schema.sql')
 })
 
 // ---- Database health (requirement 3, DB Maintenance page) -----------------

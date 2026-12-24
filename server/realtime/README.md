@@ -34,17 +34,30 @@ Generate the secret with a CSPRNG; `openssl rand -base64 48` is one way. Use the
 the app server mints tokens. `docker compose` refuses to start when `CENTRIFUGO_TOKEN_HMAC_SECRET` is
 unset or empty. Stop with `docker compose down`.
 
+The Compose file passes the secret into the container as
+`CENTRIFUGO_CLIENT_TOKEN_HMAC_SECRET_KEY`, the environment variable Centrifugo maps to
+`client.token.hmac_secret_key`. Environment variables override file options, so the key is never
+written to `config.json`. Centrifugo does **not** expand `${VAR}` placeholders in a config file, so
+the secret must go through the environment (run `centrifugo defaultenv` in the container to list the
+recognised variable names).
+
 ## Configuration notes
 
-`config.json` uses the Centrifugo v6 configuration layout. The HMAC secret is read from the
-environment with Centrifugo's `${VAR}` substitution syntax under
-`client.token.hmac_secret_key`. `client.allowed_origins` is intentionally empty: browser origins are
-denied by default and native WebView clients are unaffected (they send no browser `Origin`). Add the
-web origins that should connect there when you are ready to allow browser clients. Each of the three
+`config.json` uses the Centrifugo v6 configuration layout. The HMAC secret is not set in the file; it
+arrives through `CENTRIFUGO_CLIENT_TOKEN_HMAC_SECRET_KEY` as described above. `client.allowed_origins`
+lists the origins allowed to open a client connection: the web app
+(`https://nexus-chat-world.com`, `https://www.nexus-chat-world.com`), the
+Capacitor WebViews (Android sends `Origin: https://localhost`, iOS sends `Origin: capacitor://localhost`),
+and the Vite dev server (`http://localhost:5173`). An empty list would reject every cross-origin
+browser or WebView client with `403 Forbidden`, so keep this in sync with the app's real origins. Each of the three
 channel namespaces enables presence (with join/leave), a 50-message history with a 300s TTL,
 `force_recovery` so messages published while a device was offline are replayed on reconnect, and the
 permissions the client needs to subscribe, publish a subscriber message, and read presence/history.
-No `admin` or `http_api` section is configured, so no extra secrets are required.
+`health.enabled` turns on the `/health` liveness endpoint (off by default in Centrifugo v6). It is
+only reachable on loopback: the Caddy site block in `vm-bootstrap.sh` publishes just
+`/connection/websocket` and answers everything else with `404`, so the API, health and debug
+endpoints are never exposed to the internet. No `admin` or `http_api` section is configured, so no
+extra secrets are required.
 
 ## Channel namespaces
 

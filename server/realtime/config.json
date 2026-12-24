@@ -1,9 +1,16 @@
 {
   "client": {
-    "token": {
-      "hmac_secret_key": "${CENTRIFUGO_TOKEN_HMAC_SECRET}"
-    },
-    "allowed_origins": []
+    "allowed_origins": [
+      "https://nexus-chat-world.com",
+      "https://www.nexus-chat-world.com",
+      "https://localhost",
+      "capacitor://localhost",
+      "http://localhost:5173"
+    ]
+  },
+
+  "health": {
+    "enabled": true
   },
 
   "channel": {

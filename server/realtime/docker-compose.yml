@@ -5,7 +5,10 @@ services:
     ports:
       - "8000:8000"
     environment:
-      CENTRIFUGO_TOKEN_HMAC_SECRET: ${CENTRIFUGO_TOKEN_HMAC_SECRET:?CENTRIFUGO_TOKEN_HMAC_SECRET is required}
+      # Centrifugo maps this env var to client.token.hmac_secret_key (verify with
+      # `centrifugo defaultenv`). The host variable is interpolated by Compose; the
+      # container only ever receives Centrifugo's own, recognised variable name.
+      CENTRIFUGO_CLIENT_TOKEN_HMAC_SECRET_KEY: ${CENTRIFUGO_TOKEN_HMAC_SECRET:?CENTRIFUGO_TOKEN_HMAC_SECRET is required}
     volumes:
       - ./config.json:/centrifugo/config.json:ro
     restart: unless-stopped

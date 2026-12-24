@@ -204,12 +204,19 @@ function configChecks({ read, env }) {
     try {
       const config = JSON.parse(configText)
       const namespaces = config?.channel?.namespaces
-      const hasSecret = Boolean(config?.client?.token?.hmac_secret_key)
       const v5Flat = Object.prototype.hasOwnProperty.call(config || {}, 'token_hmac_secret_key')
-      configOk = hasSecret && Array.isArray(namespaces) && namespaces.length >= 3 && !v5Flat
+      // The HMAC secret is supplied to the container by the
+      // CENTRIFUGO_CLIENT_TOKEN_HMAC_SECRET_KEY env var (Centrifugo maps it onto
+      // client.token.hmac_secret_key — see server/realtime/docker-compose.yml),
+      // so the v6 layout is defined by the namespace block and the absence of
+      // the v5 flat key. An inlined secret is still accepted for a
+      // self-contained deploy; the operator supplying the secret value is gated
+      // separately by config.operator_secrets and config.compose.
+      const inlineSecret = Boolean(config?.client?.token?.hmac_secret_key)
+      configOk = Array.isArray(namespaces) && namespaces.length >= 3 && !v5Flat
       configDetail = configOk
-        ? `v6 config with ${namespaces.length} namespaces and the HMAC secret placeholder`
-        : 'config.json is not in the Centrifugo v6 layout (client.token.hmac_secret_key + channel.namespaces)'
+        ? `v6 config with ${namespaces.length} namespaces; HMAC secret ${inlineSecret ? 'inlined in config' : 'supplied via CENTRIFUGO_CLIENT_TOKEN_HMAC_SECRET_KEY'}`
+        : 'config.json is not in the Centrifugo v6 layout (channel.namespaces required; no v5 token_hmac_secret_key)'
     } catch (error) {
       configDetail = `config.json is not valid JSON: ${error.message}`
     }

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Brand colours referenced by AppTheme. These were previously undefined
+         (@color/colorPrimary etc.), which left the AppCompat theme resolving a
+         missing resource and the window background to the platform default
+         (white/black), producing the launch flash. Values mirror the web
+         semantic tokens: --primary #0084ff, a darker primary for the status bar
+         and the --accent violet. -->
+    <color name="colorPrimary">#0084FF</color>
+    <color name="colorPrimaryDark">#0062CC</color>
+    <color name="colorAccent">#7C3AED</color>
+
+    <!-- Launch-window backdrop. The native splash artwork (res/drawable*/splash.png)
+         is white with the blue mark, and the app ships a single bright theme, so
+         the splash, the inline #root shell and the React LoadingSplash all share
+         this near-white surface. Keeping them identical is what removes the
+         white/navy flash during the native -> WebView hand-off. -->
+    <color name="splash_background">#FFFDF5</color>
+</resources>

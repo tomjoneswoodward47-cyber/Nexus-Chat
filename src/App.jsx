@@ -17,6 +17,7 @@ import ResetPassword from "./pages/ResetPassword.jsx";
 import PageNotFound from "./lib/PageNotFound.jsx";
 import ScrollToTop from "./components/ScrollToTop.jsx";
 import AppUpdatePrompt from "./components/AppUpdatePrompt.jsx";
+import OfflineBanner from "./components/OfflineBanner.jsx";
 import { LoadingSplash } from "./components/LoadingExperience.jsx";
 
 // Signed-in surfaces are split out of the entry bundle. They are large (the
@@ -63,6 +64,9 @@ function App() {
               <ScrollToTop />
               {/* Native-shell only: the update checker stays inert on the web. */}
               <AppUpdatePrompt />
+              {/* Persistent offline notice; renders only after the member chose
+                  "Continue offline" on the boot splash. */}
+              <OfflineBanner />
               <Routes>
                 <Route path="/" element={<AuthGuard><AuthLanding /></AuthGuard>} />
                 <Route path="/login" element={<AuthGuard><Login /></AuthGuard>} />

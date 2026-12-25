@@ -4,7 +4,7 @@ import { LoadingSplash } from './LoadingExperience'
 import { useLoadingPresentation } from '../hooks/useLoadingPresentation'
 
 export default function AuthGuard({ children }) {
-  const { user, loading, authError, retryAuth, logout } = useAuth()
+  const { user, loading, authError, retryAuth, logout, canContinueOffline, continueOffline } = useAuth()
   const navigate = useNavigate()
   const presentation = useLoadingPresentation(loading)
 
@@ -15,17 +15,17 @@ export default function AuthGuard({ children }) {
     navigate('/login', { replace: true })
   }
   const splash = presentation.visible
-    ? <LoadingSplash label="Restoring your secure session" exiting={presentation.exiting} error={authError} onRetry={retryAuth} onSignOut={handleSignOut} />
+    ? <LoadingSplash label="Restoring your secure session" stage="Restoring session" exiting={presentation.exiting} error={authError} onRetry={retryAuth} onSignOut={handleSignOut} onContinueOffline={canContinueOffline ? continueOffline : undefined} />
     : null
 
   // A retryable bootstrap failure takes over with an actionable splash so the
   // screen is never stuck waiting on a request that cannot settle.
   if (authError) {
-    return splash || <LoadingSplash label="Restoring your secure session" error={authError} onRetry={retryAuth} onSignOut={handleSignOut} />
+    return splash || <LoadingSplash label="Restoring your secure session" error={authError} onRetry={retryAuth} onSignOut={handleSignOut} onContinueOffline={canContinueOffline ? continueOffline : undefined} />
   }
 
   if (loading) {
-    return splash || <LoadingSplash label="Restoring your secure session" />
+    return splash || <LoadingSplash label="Restoring your secure session" stage="Restoring session" />
   }
 
   // If user is authenticated, redirect to appropriate dashboard

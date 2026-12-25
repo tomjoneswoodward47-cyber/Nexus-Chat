@@ -134,3 +134,103 @@ test('the auth shells size against the dynamic viewport unit', () => {
     assert.match(read(file), /min-h-dvh/)
   }
 })
+
+// ---- Boot -> intro -> preloader/verify -> onboarding -> app ----------------
+
+test('the boot splash keyframes are top-level so the animation is not dropped', () => {
+  const css = read('src/index.css')
+  // A `@keyframes` nested inside another is invalid CSS and is silently
+  // discarded, so both splash phases must be declared at the top level.
+  assert.match(css, /\n@keyframes loading-splash-enter\s*\{/)
+  assert.match(css, /\n@keyframes loading-splash-exit\s*\{/)
+  assert.doesNotMatch(css, /@keyframes\s+brand-spin\s*\{[\s\S]*@keyframes loading-splash/)
+})
+
+test('the splash watchdog can never trap the user on the boot/intro screen', () => {
+  const splash = read('src/components/LoadingExperience.jsx')
+  assert.match(splash, /export const SPLASH_STALL_NOTICE_MS/)
+  assert.match(splash, /stage = null/)
+  assert.match(splash, /onContinueOffline/)
+  assert.match(splash, /setStalled/)
+})
+
+test('the offline escape hatch is offered from the shared auth context', () => {
+  const state = read('src/lib/authContextState.jsx')
+  assert.match(state, /offline: false/)
+  assert.match(state, /canContinueOffline: false/)
+  assert.match(state, /continueOffline:/)
+
+  const context = read('src/lib/AuthContext.jsx')
+  assert.match(context, /PROFILE_CACHE_KEY/)
+  assert.match(context, /continueOffline/)
+  assert.match(context, /clearCachedProfile/)
+})
+
+test('the auth and app guards thread the offline hatch into the splash', () => {
+  for (const file of ['src/components/AuthGuard.jsx', 'src/components/ProtectedRoute.jsx']) {
+    const source = read(file)
+    assert.match(source, /canContinueOffline/)
+    assert.match(source, /onContinueOffline=\{canContinueOffline \? continueOffline : undefined\}/)
+    assert.match(source, /stage="/)
+  }
+  // Admin verification stays fail-closed: no offline bypass of AAL2 / has_role.
+  assert.doesNotMatch(read('src/components/AdminGuard.jsx'), /onContinueOffline/)
+})
+
+test('the native launch theme hands off and the splash colours are unified', () => {
+  const styles = read('android/app/src/main/res/values/styles.xml')
+  assert.match(styles, /postSplashScreenTheme/)
+  assert.match(styles, /windowSplashScreenBackground/)
+  assert.match(styles, /windowSplashScreenAnimatedIcon/)
+
+  const colors = read('android/app/src/main/res/values/colors.xml')
+  for (const token of ['colorPrimary', 'colorPrimaryDark', 'colorAccent', 'splash_background']) {
+    assert.match(colors, new RegExp(`name="${token}"`))
+  }
+
+  const config = JSON.parse(read('capacitor.config.json'))
+  assert.equal(config.plugins.SplashScreen.backgroundColor, '#ffffff')
+  assert.equal(config.plugins.SplashScreen.launchAutoHide, true)
+})
+
+test('the pre-bundle shell matches the bright app theme instead of flashing dark', () => {
+  const html = read('index.html')
+  assert.match(html, /\.app-splash\s*\{[\s\S]*background:\s*#fffdf5/)
+  assert.doesNotMatch(html, /background:\s*#0f172a/)
+})
+
+test('the active offline state is surfaced with a reconnect action', () => {
+  const banner = read('src/components/OfflineBanner.jsx')
+  assert.match(banner, /useAuth/)
+  assert.match(banner, /offline/)
+  assert.match(banner, /retryAuth/)
+  assert.match(banner, /Reconnect/)
+  assert.match(banner, /role="status"/)
+  // The banner renders only after the member chose "Continue offline".
+  assert.match(banner, /if \(!offline \|\| authError\) return null/)
+  // Mounted once at the app level so it covers every surface.
+  assert.match(read('src/App.jsx'), /<OfflineBanner \/>/)
+})
+
+test('the landing page sizes against the dynamic viewport unit', () => {
+  const landing = read('src/pages/AuthLanding.jsx')
+  assert.match(landing, /min-h-dvh/)
+  assert.doesNotMatch(landing, /min-h-screen/)
+})
+
+test('no shipped surface falls back to the static viewport unit', () => {
+  // `min-h-screen` resolves to `100vh`, which overshoots the visual viewport on
+  // Android whenever the browser chrome or the soft keyboard is showing. Every
+  // full-page shell sizes against `dvh` instead, so guard the whole tree rather
+  // than a hand-picked list.
+  const offenders = []
+  const walk = (dir) => {
+    for (const entry of fs.readdirSync(path.join(root, dir), { withFileTypes: true })) {
+      const rel = `${dir}/${entry.name}`
+      if (entry.isDirectory()) walk(rel)
+      else if (/\.(jsx?|css)$/.test(entry.name) && /min-h-screen/.test(read(rel))) offenders.push(rel)
+    }
+  }
+  walk('src')
+  assert.deepEqual(offenders, [], `min-h-screen found in: ${offenders.join(', ')}`)
+})

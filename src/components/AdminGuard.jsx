@@ -35,8 +35,11 @@ export default function AdminGuard({ children }) {
 
   const pending = loading || verified !== true
   const presentation = useLoadingPresentation(pending)
+  // Admin verification is fail-closed: the splash offers Retry / Sign out but
+  // never an offline bypass, since continuing would skip the AAL2 + has_role
+  // server checks that gate the workspace.
   const splash = presentation.visible
-    ? <LoadingSplash label="Verifying workspace access" exiting={presentation.exiting} error={activeError} onRetry={handleRetry} onSignOut={handleSignOut} />
+    ? <LoadingSplash label="Verifying workspace access" stage="Workspace check" exiting={presentation.exiting} error={activeError} onRetry={handleRetry} onSignOut={handleSignOut} />
     : null
 
   useEffect(() => {

@@ -41,7 +41,7 @@ export default function WorkflowCliHandoff() {
   }
 
   return (
-    <main className="relative min-h-screen bg-background px-4 py-10 text-foreground">
+    <main className="relative min-h-dvh bg-background px-4 py-10 text-foreground">
       <AmbientBackground seed={71} />
       <section className="nx-card mx-auto max-w-xl rounded-2xl border border-border bg-card p-6 shadow-sm">
         <Link to="/app/settings" className="text-sm text-primary hover:underline">Back to settings</Link>

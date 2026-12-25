@@ -10,7 +10,7 @@ import { useLoadingPresentation } from '../hooks/useLoadingPresentation'
 // flow, so an administrator authenticated there is permanently prevented from
 // crossing into the regular application until they sign out.
 export default function ProtectedRoute({ children }) {
-  const { user, loading, authError, retryAuth, logout } = useAuth()
+  const { user, loading, authError, retryAuth, logout, canContinueOffline, continueOffline } = useAuth()
   const navigate = useNavigate()
   const presentation = useLoadingPresentation(loading)
 
@@ -19,17 +19,17 @@ export default function ProtectedRoute({ children }) {
     navigate('/login', { replace: true })
   }
   const splash = presentation.visible
-    ? <LoadingSplash label="Opening your conversations" exiting={presentation.exiting} error={authError} onRetry={retryAuth} onSignOut={handleSignOut} />
+    ? <LoadingSplash label="Opening your conversations" stage="Loading conversations" exiting={presentation.exiting} error={authError} onRetry={retryAuth} onSignOut={handleSignOut} onContinueOffline={canContinueOffline ? continueOffline : undefined} />
     : null
 
   // Never leave the member stuck: a failed session restore shows the actionable
   // Retry / Sign out splash rather than an endless spinner.
   if (authError) {
-    return splash || <LoadingSplash label="Opening your conversations" error={authError} onRetry={retryAuth} onSignOut={handleSignOut} />
+    return splash || <LoadingSplash label="Opening your conversations" error={authError} onRetry={retryAuth} onSignOut={handleSignOut} onContinueOffline={canContinueOffline ? continueOffline : undefined} />
   }
 
   if (loading) {
-    return splash || <LoadingSplash label="Opening your conversations" />
+    return splash || <LoadingSplash label="Opening your conversations" stage="Loading conversations" />
   }
 
   if (!user) {

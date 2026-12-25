@@ -68,3 +68,21 @@ createRoot(document.getElementById("root")).render(
     <App />
   </QueryClientProvider>
 );
+
+// Hand the native splash off to the first painted web frame. Capacitor's
+// launchAutoHide timer stays on as the fail-safe, so even a thrown error or a
+// stuck bundle still reveals the app; hiding here only *shortens* the splash on
+// warm starts. The inline #root shell in index.html and this React tree share
+// the same background, so the reveal is seamless rather than a white flash.
+if (globalThis.Capacitor?.isNativePlatform?.()) {
+  requestAnimationFrame(() => {
+    try {
+      const splash = globalThis.Capacitor?.Plugins?.SplashScreen;
+      if (splash && typeof splash.hide === "function") {
+        Promise.resolve(splash.hide({ fadeOutDuration: 180 })).catch(() => {});
+      }
+    } catch {
+      // The native launchAutoHide timer remains the backstop.
+    }
+  });
+}

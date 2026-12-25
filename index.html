@@ -48,24 +48,26 @@
       align-items: center;
       justify-content: center;
       gap: 16px;
-      background: #0f172a;
-      color: #e2e8f0;
+      /* The app ships a single bright theme, so this pre-bundle shell matches the
+         React `LoadingSplash` (bg-background) instead of flashing a dark panel
+         between the white native splash and the member UI. The padding reserves
+         the Android status / gesture insets so the spinner is never clipped on
+         edge-to-edge devices. */
+      background: #fffdf5;
+      color: #0f172a;
+      padding: env(safe-area-inset-top, 0px) 16px env(safe-area-inset-bottom, 0px);
       font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
     }
     .app-splash__spinner {
       width: 36px;
       height: 36px;
       border-radius: 50%;
-      border: 3px solid rgba(226, 232, 240, 0.25);
-      border-top-color: #e2e8f0;
+      border: 3px solid rgba(124, 58, 237, 0.22);
+      border-top-color: #7c3aed;
       animation: app-splash-spin 0.8s linear infinite;
     }
-    .app-splash__text { margin: 0; font-size: 14px; opacity: 0.8; }
+    .app-splash__text { margin: 0; font-size: 14px; opacity: 0.7; }
     @keyframes app-splash-spin { to { transform: rotate(360deg); } }
-    @media (prefers-color-scheme: light) {
-      .app-splash { background: #ffffff; color: #0f172a; }
-      .app-splash__spinner { border-color: rgba(15, 23, 42, 0.2); border-top-color: #0f172a; }
-    }
     @media (prefers-reduced-motion: reduce) {
       .app-splash__spinner { animation: none; }
     }

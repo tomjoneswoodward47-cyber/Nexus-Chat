@@ -151,29 +151,32 @@
   }
 }
 
+/* Splash enter/exit choreography. These MUST stay at the top level of the
+   sheet: a `@keyframes` nested inside another `@keyframes` is invalid CSS, the
+   parser drops it, and the whole animation silently disappears. Keeping them
+   separate is what makes the boot/preloader splash animate at all. */
+@keyframes loading-splash-enter {
+  from {
+    opacity: 0;
+    transform: scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes loading-splash-exit {
+  to {
+    opacity: 0;
+    transform: scale(1.015);
+  }
+}
+
 @keyframes brand-spin {
   from {
     transform: rotate(0deg);
   }
-
-  @keyframes loading-splash-enter {
-    from {
-      opacity: 0;
-      transform: scale(0.985);
-    }
-    to {
-      opacity: 1;
-      transform: scale(1);
-    }
-  }
-
-  @keyframes loading-splash-exit {
-    to {
-      opacity: 0;
-      transform: scale(1.015);
-    }
-  }
-
   to {
     transform: rotate(360deg);
   }

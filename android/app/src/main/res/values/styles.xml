@@ -13,10 +13,23 @@
         <item name="windowActionBar">false</item>
         <item name="windowNoTitle">true</item>
         <item name="android:background">@null</item>
+        <!-- Paint the window the same near-white as the splash so the WebView
+             never reveals a bare white/black window between the splash and the
+             first web frame. -->
+        <item name="android:windowBackground">@color/splash_background</item>
     </style>
 
 
+    <!-- Launch theme. `Theme.SplashScreen` (AndroidX core-splashscreen) draws the
+         system splash on Android 12+; `postSplashScreenTheme` hands the activity
+         to the normal NoActionBar theme once the splash is dismissed. Without it
+         the activity can stay on the splash background and the app appears
+         frozen. `android:background` keeps the pre-Android-12 drawable splash. -->
     <style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">
         <item name="android:background">@drawable/splash</item>
+        <item name="windowSplashScreenBackground">@color/splash_background</item>
+        <item name="windowSplashScreenAnimatedIcon">@mipmap/ic_launcher</item>
+        <item name="windowSplashScreenAnimationDuration">200</item>
+        <item name="postSplashScreenTheme">@style/AppTheme.NoActionBar</item>
     </style>
 </resources>

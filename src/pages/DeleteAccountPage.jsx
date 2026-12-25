@@ -7,7 +7,7 @@ const requestHref = `mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent('Nexus
 
 export default function DeleteAccountPage() {
   return (
-    <div className="relative min-h-screen bg-background text-foreground">
+    <div className="relative min-h-dvh bg-background text-foreground">
       <AmbientBackground seed={61} />
       <div className="mx-auto max-w-7xl px-4 py-4 sm:px-6 lg:px-8 lg:py-6">
         <Header />

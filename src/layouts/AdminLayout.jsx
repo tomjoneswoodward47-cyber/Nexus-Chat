@@ -34,7 +34,7 @@ export default function AdminLayout() {
     // `clip` (not `hidden`) is deliberate: it does not create a scroll
     // container, so the `sticky` sidebar and mobile header below keep sticking
     // to the viewport.
-    <div className="relative min-h-screen overflow-x-clip text-foreground lg:flex">
+    <div className="relative min-h-dvh overflow-x-clip text-foreground lg:flex">
       <AmbientBackground variant="admin" density="sparse" seed={7} />
 
       {/* Desktop sidebar */}

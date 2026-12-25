@@ -5,7 +5,9 @@
   "plugins": {
     "SplashScreen": {
       "launchShowDuration": 1500,
-      "backgroundColor": "#020617"
+      "launchAutoHide": true,
+      "backgroundColor": "#ffffff",
+      "androidScaleType": "CENTER_CROP"
     },
     "LocalNotifications": {
       "smallIcon": "ic_stat_nexus",

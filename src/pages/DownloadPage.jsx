@@ -12,7 +12,7 @@ import AmbientBackground from '../components/AmbientBackground'
 // publishing repository, owner and release host are never exposed.
 export default function DownloadPage() {
   return (
-    <div className="relative min-h-screen bg-background pb-24 text-foreground sm:pb-20">
+    <div className="relative min-h-dvh bg-background pb-24 text-foreground sm:pb-20">
       <AmbientBackground seed={41} />
       <Header />
 

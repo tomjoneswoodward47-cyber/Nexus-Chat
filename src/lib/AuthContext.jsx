@@ -28,6 +28,37 @@ import {
   rememberAppwriteRecoveryCode,
 } from './appwrite'
 
+// The last profile the server validated, kept only so the member can still
+// enter the app when a later bootstrap fails on a *transient* timeout. It holds
+// display fields only (never a token), and is cleared the moment the member
+// signs out. This is what powers the splash's "Continue offline" hatch.
+const PROFILE_CACHE_KEY = 'nexus:last-profile'
+
+function readCachedProfile() {
+  try {
+    const raw = window.localStorage.getItem(PROFILE_CACHE_KEY)
+    return raw ? JSON.parse(raw) : null
+  } catch {
+    return null
+  }
+}
+
+function cacheProfile(profile) {
+  try {
+    window.localStorage.setItem(PROFILE_CACHE_KEY, JSON.stringify(profile))
+  } catch {
+    // Storage unavailable (private mode / quota): offline continue is simply not offered.
+  }
+}
+
+function clearCachedProfile() {
+  try {
+    window.localStorage.removeItem(PROFILE_CACHE_KEY)
+  } catch {
+    // Ignore — there is nothing to clear if storage is unavailable.
+  }
+}
+
 function normalizeUser(user) {
   const rawRole = user.role || user.user_role || user.profile_role || 'user'
   return {
@@ -63,6 +94,27 @@ export function AuthProvider({ children }) {
   const [authError, setAuthError] = useState(null)
   // Bumping this re-runs the bootstrap effect, which is what Retry does.
   const [bootstrapNonce, setBootstrapNonce] = useState(0)
+  // True while the app runs on the cached profile because the live bootstrap
+  // timed out. This is the "Continue offline" escape hatch being active.
+  const [offline, setOffline] = useState(false)
+  // Whether a previously validated profile is cached, so the splash knows if it
+  // can safely offer "Continue offline" alongside Retry / Sign out.
+  const [canContinueOffline, setCanContinueOffline] = useState(false)
+
+  // Commits a server-validated profile: mirrors it into the offline cache and
+  // returns the app to the live (online) state.
+  const applyUser = useCallback((nextUser) => {
+    setUser(nextUser)
+    setOffline(false)
+    if (nextUser) cacheProfile(nextUser)
+  }, [])
+
+  // Raises a transient, retryable bootstrap failure. It also decides whether the
+  // cached profile lets us offer "Continue offline" next to Retry / Sign out.
+  const raiseAuthError = useCallback((error) => {
+    setAuthError(toRetryableError(error))
+    setCanContinueOffline(Boolean(readCachedProfile()))
+  }, [])
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -74,12 +126,12 @@ export function AuthProvider({ children }) {
     if (isAppwriteAuthEnabled()) {
       let active = true
       withTimeout(getAppwriteProfile(), AUTH_BOOTSTRAP_TIMEOUT_MS, 'Session restore timed out.')
-        .then((profile) => { if (active) setUser(normalizeUser(profile)) })
+        .then((profile) => { if (active) applyUser(normalizeUser(profile)) })
         .catch((error) => {
           if (error?.code !== 401) console.error('Appwrite profile lookup failed', error)
           if (!active) return
           setUser(null)
-          if (error?.code === 'timeout') setAuthError(toRetryableError(error))
+          if (error?.code === 'timeout') raiseAuthError(error)
         })
         .finally(() => { if (active) setLoading(false) })
       return () => { active = false }
@@ -112,7 +164,7 @@ export function AuthProvider({ children }) {
         )
         void sendWelcomeEmail()
         if (!active) return
-        setUser(normalizeUser({
+        applyUser(normalizeUser({
           ...profile,
           email: session.user.email,
           email_verified: Boolean(session.user.email_confirmed_at),
@@ -123,7 +175,7 @@ export function AuthProvider({ children }) {
         setUser(null)
         // A timeout is transient and retryable; an invalid/expired session is
         // not, so only surface the retryable case as an error state.
-        if (error?.code === 'timeout') setAuthError(toRetryableError(error))
+        if (error?.code === 'timeout') raiseAuthError(error)
       } finally {
         if (active) setLoading(false)
       }
@@ -143,21 +195,34 @@ export function AuthProvider({ children }) {
         if (!active) return
         setUser(null)
         setLoading(false)
-        if (error?.code === 'timeout') setAuthError(toRetryableError(error))
+        if (error?.code === 'timeout') raiseAuthError(error)
       })
 
     return () => {
       active = false
       subscription.unsubscribe()
     }
-  }, [bootstrapNonce])
+  }, [bootstrapNonce, applyUser, raiseAuthError])
 
   // Escape hatch for a stalled bootstrap: clears the error and re-runs the
   // session restore above. Exposed to the guards so the splash can always offer
   // Retry instead of hanging.
   const retryAuth = useCallback(() => {
     setAuthError(null)
+    setCanContinueOffline(false)
     setBootstrapNonce((nonce) => nonce + 1)
+  }, [])
+
+  // Restores the last server-validated display profile so a transient timeout
+  // never blocks access. It only replays a profile the server already confirmed
+  // earlier; it never fabricates a session from untrusted local state.
+  const continueOffline = useCallback(() => {
+    const cached = readCachedProfile()
+    if (!cached) return
+    setUser(cached)
+    setAuthError(null)
+    setCanContinueOffline(false)
+    setOffline(true)
   }, [])
 
   const login = useCallback(async (email, password) => {
@@ -173,9 +238,9 @@ export function AuthProvider({ children }) {
       email: authUser.email,
       email_verified: Boolean(authUser.email_confirmed_at),
     })
-    setUser(sessionUser)
+    applyUser(sessionUser)
     return { user: sessionUser, nexusId: sessionUser.nexusId }
-  }, [])
+  }, [applyUser])
 
   const verifyEmailCode = useCallback(async (email, token, purpose = 'signup') => {
     if (!isSupabaseConfigured()) throw new Error('Email verification is not configured.')
@@ -202,10 +267,10 @@ export function AuthProvider({ children }) {
       email: authUser.email,
       email_verified: Boolean(authUser.email_confirmed_at),
     })
-    setUser(sessionUser)
+    applyUser(sessionUser)
 
     return sessionUser
-  }, [])
+  }, [applyUser])
 
   const resendVerificationCode = useCallback(async (email, purpose = 'signup') => {
     if (!isSupabaseConfigured()) throw new Error('Email verification is not configured.')
@@ -220,7 +285,11 @@ export function AuthProvider({ children }) {
     await terminateWorkflowSessions().catch((error) => console.error('Workflow session termination failed during sign-out', error))
     await clearAdminSession()
     await signOutFromSupabase()
+    // Discard the offline cache: it must never outlive the session it belongs to.
+    clearCachedProfile()
     setAuthError(null)
+    setCanContinueOffline(false)
+    setOffline(false)
     setUser(null)
   }, [])
 
@@ -246,8 +315,8 @@ export function AuthProvider({ children }) {
   const updateProfile = useCallback(async (updates) => {
     if (!user) return
     const profile = await updateMemberProfile(user.id, updates)
-    setUser(normalizeUser({ ...profile, email: user.email, email_verified: user.emailVerified }))
-  }, [user])
+    applyUser(normalizeUser({ ...profile, email: user.email, email_verified: user.emailVerified }))
+  }, [user, applyUser])
 
   const requestPasswordReset = useCallback(async (email) => {
     if (!isSupabaseConfigured()) throw new Error('Password recovery is not configured.')
@@ -265,6 +334,9 @@ export function AuthProvider({ children }) {
     await clearAdminSession()
     await signOutFromSupabase()
     sessionStorage.removeItem(RECOVERY_SESSION_KEY)
+    clearCachedProfile()
+    setCanContinueOffline(false)
+    setOffline(false)
     setUser(null)
     return { ok: true }
   }, [])
@@ -279,6 +351,9 @@ export function AuthProvider({ children }) {
     await clearAdminSession()
     await signOutFromSupabase().catch(() => {})
     sessionStorage.removeItem(RECOVERY_SESSION_KEY)
+    clearCachedProfile()
+    setCanContinueOffline(false)
+    setOffline(false)
     setUser(null)
     return { ok: true }
   }, [])
@@ -288,6 +363,9 @@ export function AuthProvider({ children }) {
     loading,
     authError,
     retryAuth,
+    offline,
+    canContinueOffline,
+    continueOffline,
     login,
     logout,
     register,
@@ -297,7 +375,7 @@ export function AuthProvider({ children }) {
     requestPasswordReset,
     resetPassword,
     deleteAccount,
-  }), [user, loading, authError, retryAuth, login, logout, register, verifyEmailCode, resendVerificationCode, updateProfile, requestPasswordReset, resetPassword, deleteAccount])
+  }), [user, loading, authError, retryAuth, offline, canContinueOffline, continueOffline, login, logout, register, verifyEmailCode, resendVerificationCode, updateProfile, requestPasswordReset, resetPassword, deleteAccount])
 
   return (
     <AuthContext.Provider value={value}>

@@ -39,10 +39,10 @@ def adiRegistrationFile = file('src/main/assets/adi-registration.properties')
 // plain local `./gradlew assembleRelease` still needs no extra setup.
 def appVersionCode = (System.getenv('ANDROID_VERSION_CODE')
         ?: project.findProperty('versionCode')
-        ?: '1').toString().toInteger()
+        ?: '2').toString().toInteger()
 def appVersionName = (System.getenv('ANDROID_VERSION_NAME')
         ?: project.findProperty('versionName')
-        ?: '1.0').toString()
+        ?: '1.1.0').toString()
 
 android {
     namespace "com.nexus.chat.app"

@@ -75,8 +75,13 @@ export default function AdminLayout() {
 
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Mobile header — branding and the account controls. Section
-            navigation lives in the bottom tab bar, not here. */}
-        <header className="sticky top-0 z-40 flex items-center justify-between gap-3 border-b border-border bg-card/90 px-4 py-3 backdrop-blur lg:hidden">
+            navigation lives in the bottom tab bar, not here. The top padding
+            clears the Android status bar on edge-to-edge devices, matching the
+            member header's safe-area treatment. */}
+        <header
+          className="sticky top-0 z-40 flex items-center justify-between gap-3 border-b border-border bg-card/90 px-4 pb-3 backdrop-blur lg:hidden"
+          style={{ paddingTop: 'calc(0.75rem + var(--safe-area-top, 0px))' }}
+        >
           <div className="flex min-w-0 items-center gap-2">
             <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-sky-500 via-cyan-400 to-blue-600 p-0.5">
               <span className="flex h-full w-full items-center justify-center rounded-[7px] bg-slate-950">

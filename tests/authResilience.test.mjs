@@ -129,6 +129,25 @@ test('the shared header reserves the Android status-bar inset', () => {
   assert.match(read('src/components/Header.jsx'), /className="app-topbar sticky top-0/)
 })
 
+test('the shared header is a full-bleed, non-shrinking sticky bar', () => {
+  // `shrink-0` stops a tall page from squashing the bar inside a flex column.
+  assert.match(read('src/components/Header.jsx'), /app-topbar sticky top-0[^"]*shrink-0/)
+  // Public pages must render the header OUTSIDE their centred content column.
+  // Nesting it inside the padded `max-w-7xl` wrapper inset the sticky bar and
+  // left a scrolling gap above it on Android, unlike the app shell / download.
+  for (const file of [
+    'src/pages/AuthLanding.jsx',
+    'src/pages/DeleteAccountPage.jsx',
+    'src/pages/LegalPage.jsx',
+  ]) {
+    assert.doesNotMatch(
+      read(file),
+      /max-w-7xl[\s\S]{0,160}<Header \/>/,
+      `${file} nests the header inside the centred wrapper`,
+    )
+  }
+})
+
 test('the auth shells size against the dynamic viewport unit', () => {
   for (const file of ['src/components/AuthShell.jsx', 'src/components/AuthLayout.jsx']) {
     assert.match(read(file), /min-h-dvh/)
@@ -164,6 +183,19 @@ test('the offline escape hatch is offered from the shared auth context', () => {
   assert.match(context, /PROFILE_CACHE_KEY/)
   assert.match(context, /continueOffline/)
   assert.match(context, /clearCachedProfile/)
+})
+
+test('a transient session-restore failure keeps the member signed in', () => {
+  const context = read('src/lib/AuthContext.jsx')
+  // An invalid or expired token is still a genuine sign-out...
+  assert.match(context, /if \(validationError \|\| !data\.user\) \{[\s\S]{0,80}setUser\(null\)/)
+  // ...but a failed profile fetch is surfaced as the retryable state (Retry /
+  // Continue offline / Sign out) so the member is never bounced back to the
+  // sign-in screen — the persisted session survives until they log out.
+  assert.match(context, /Signed-in session could not be restored[\s\S]{0,200}raiseAuthError\(error\)/)
+  // Only an explicit sign-out (or password reset / account deletion) clears the
+  // persisted profile cache.
+  assert.equal((context.match(/clearCachedProfile\(\)/g) || []).length, 4)
 })
 
 test('the auth and app guards thread the offline hatch into the splash', () => {

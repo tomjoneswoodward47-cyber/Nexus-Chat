@@ -4,8 +4,8 @@
          (@color/colorPrimary etc.), which left the AppCompat theme resolving a
          missing resource and the window background to the platform default
          (white/black), producing the launch flash. Values mirror the web
-         semantic tokens: --primary #0084ff, a darker primary for the status bar
-         and the --accent violet. -->
+         semantic tokens: primary #0084ff, a darker primary for the status bar
+         and the accent violet. -->
     <color name="colorPrimary">#0084FF</color>
     <color name="colorPrimaryDark">#0062CC</color>
     <color name="colorAccent">#7C3AED</color>

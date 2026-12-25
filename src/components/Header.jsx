@@ -24,7 +24,7 @@ export default function Header({ showSignIn = true, children }) {
   const isNative = typeof window !== 'undefined' && window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform()
 
   return (
-    <header className="app-topbar sticky top-0 z-50 mx-auto flex w-full flex-nowrap items-center justify-between gap-2 border-b-2 border-violet-900 bg-violet-700 text-white shadow-[0_10px_30px_rgba(76,29,149,0.22)] px-4 transition-all sm:gap-3 sm:px-6 lg:px-8">
+    <header className="app-topbar sticky top-0 z-50 flex w-full shrink-0 flex-nowrap items-center justify-between gap-2 border-b-2 border-violet-900 bg-violet-700 text-white shadow-[0_10px_30px_rgba(76,29,149,0.22)] px-4 transition-all sm:gap-3 sm:px-6 lg:px-8">
       <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
         <div className="brand-badge nx-fx-lift flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-fuchsia-500 via-violet-600 to-violet-800 p-0.5 shadow-[0_18px_45px_rgba(109,40,217,0.30)] sm:h-[52px] sm:w-[52px] sm:rounded-[18px] sm:p-1">
           <div className={`flex h-full w-full items-center justify-center overflow-hidden rounded-[9px] bg-slate-950 sm:rounded-[14px] ${logoStyle}`}>

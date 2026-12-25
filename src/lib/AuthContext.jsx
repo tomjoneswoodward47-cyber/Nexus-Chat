@@ -156,7 +156,13 @@ export function AuthProvider({ children }) {
           AUTH_BOOTSTRAP_TIMEOUT_MS,
           'Session validation timed out.',
         )
-        if (validationError || !data.user) throw validationError || new Error('Session expired.')
+        // The persisted session is genuinely invalid or expired: that is a real
+        // sign-out, so fall through to the sign-in screen. A *failed* validation
+        // call (thrown below) is transient and must not sign the member out.
+        if (validationError || !data.user) {
+          if (active) setUser(null)
+          return
+        }
         const profile = await withTimeout(
           getMemberProfile(data.user.id),
           AUTH_BOOTSTRAP_TIMEOUT_MS,
@@ -170,12 +176,15 @@ export function AuthProvider({ children }) {
           email_verified: Boolean(session.user.email_confirmed_at),
         }))
       } catch (error) {
-        console.error('Authenticated profile lookup failed', error)
+        // The account stays signed in: a transient failure while restoring the
+        // profile must never bounce the member back to the sign-in screen (that
+        // reads as the app "logging out" on every flaky cold start). Surface the
+        // retryable state so the splash can offer Retry / Continue offline /
+        // Sign out instead. The Supabase session is left untouched, so the next
+        // launch restores it automatically until the member signs out.
+        console.error('Signed-in session could not be restored', error)
         if (!active) return
-        setUser(null)
-        // A timeout is transient and retryable; an invalid/expired session is
-        // not, so only surface the retryable case as an error state.
-        if (error?.code === 'timeout') raiseAuthError(error)
+        raiseAuthError(error)
       } finally {
         if (active) setLoading(false)
       }

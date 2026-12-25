@@ -31,10 +31,13 @@ const platforms = [
 
 export default function AuthLanding() {
   return (
-    <div className="relative min-h-dvh bg-background text-foreground transition-all pb-24 md:pb-0">
+    <div className="relative flex min-h-dvh flex-col bg-background text-foreground transition-all pb-24 md:pb-0">
       <AmbientBackground seed={23} />
-      <div className="mx-auto flex min-h-dvh max-w-7xl flex-col justify-between px-4 py-4 sm:px-6 lg:px-8 lg:py-6">
-        <Header />
+      {/* Full-bleed sticky header: rendered outside the centred content column so
+          it spans the viewport edge to edge instead of floating inset when the
+          page scrolls (matching the app shell and download page). */}
+      <Header />
+      <div className="mx-auto flex w-full max-w-7xl flex-1 flex-col justify-between px-4 py-4 sm:px-6 lg:px-8 lg:py-6">
 
         <main className="grid flex-1 items-center gap-10 py-8 lg:grid-cols-[1.03fr_0.97fr] lg:gap-12 lg:py-10">
           <section className="max-w-2xl">

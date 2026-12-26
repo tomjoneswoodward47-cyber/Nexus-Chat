@@ -46,7 +46,7 @@ export default function AuthBottomNav() {
           )
         })}
       </div>
-      <div className="h-[max(env(safe-area-inset-bottom),0.75rem)] bg-card" />
+      <div className="h-[max(var(--safe-area-bottom),0.75rem)] bg-card" />
     </div>
   )
 }

@@ -124,7 +124,7 @@ test('env diagnostics log a clear error when the Supabase config is missing', ()
 
 test('the shared header reserves the Android status-bar inset', () => {
   const css = read('src/index.css')
-  assert.match(css, /--safe-area-top:\s*env\(safe-area-inset-top/)
+  assert.match(css, /--safe-area-top:\s*max\(env\(safe-area-inset-top/)
   assert.match(css, /\.app-topbar\s*\{[\s\S]*padding-top:\s*calc\([^)]*var\(--safe-area-top/)
   assert.match(read('src/components/Header.jsx'), /className="app-topbar sticky top-0/)
 })

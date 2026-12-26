@@ -72,7 +72,7 @@ export default function DownloadBottomNav() {
       role="navigation"
       aria-label={isAuthed ? 'Account navigation' : 'Public navigation'}
       data-download-bottom-nav
-      className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-card/95 pb-[env(safe-area-inset-bottom)] text-foreground shadow-[0_-6px_20px_rgba(15,23,42,0.12)] backdrop-blur-xl"
+      className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-card/95 pb-[var(--safe-area-bottom)] text-foreground shadow-[0_-6px_20px_rgba(15,23,42,0.12)] backdrop-blur-xl"
     >
       <div className="mx-auto flex w-full max-w-7xl items-stretch justify-around px-1 sm:px-2">
         {tabs.map((tab) => (

@@ -48,7 +48,7 @@ export default function AppBottomNav({ tabs: tabsProp, activeTab: activeTabProp,
           )
         })}
       </div>
-      <div className="h-[max(env(safe-area-inset-bottom),0.75rem)] bg-violet-700" />
+      <div className="h-[max(var(--safe-area-bottom),0.75rem)] bg-violet-700" />
     </div>
   )
 }

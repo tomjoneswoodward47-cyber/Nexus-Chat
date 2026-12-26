@@ -42,11 +42,18 @@
 
     /* Device safe-area insets, resolved once so every surface reads the same
        value. Android 15+ (targetSdk 35+) enforces edge-to-edge, so the system
-       status bar overlays the web content; the header reserves this top inset
-       so its contents clear the status bar instead of hiding under it. Falls
-       back to 0 where the platform reports no inset. */
-    --safe-area-top: env(safe-area-inset-top, 0px);
-    --safe-area-bottom: env(safe-area-inset-bottom, 0px);
+       bars overlay the web content; the header and the bottom navigation
+       reserve these insets so their contents clear the bars instead of hiding
+       under them.
+       The Android WebView can report a 0 bottom inset even while drawing under
+       the system navigation bar, which slid the bottom tab bar underneath a
+       3-button nav bar and made it untappable. MainActivity reads the real
+       window insets and publishes them as --native-inset-*; taking the max of
+       that and env() keeps every surface clear both inside the WebView and in
+       browsers that report env() correctly. Falls back to 0 where neither
+       reports an inset. */
+    --safe-area-top: max(env(safe-area-inset-top, 0px), var(--native-inset-top, 0px));
+    --safe-area-bottom: max(env(safe-area-inset-bottom, 0px), var(--native-inset-bottom, 0px));
 
     /* Text colours are deliberately dark so they stay AA-legible against the
        bright surfaces. */
@@ -434,7 +441,7 @@
     z-index: 20;
     padding: var(--chat-gap) max(var(--chat-page-pad), env(safe-area-inset-right))
       var(--chat-gap) max(var(--chat-page-pad), env(safe-area-inset-left));
-    padding-bottom: max(var(--chat-gap), env(safe-area-inset-bottom));
+    padding-bottom: max(var(--chat-gap), var(--safe-area-bottom));
     -webkit-backdrop-filter: blur(12px);
     backdrop-filter: blur(12px);
   }
@@ -569,7 +576,7 @@
 .call-breathe { animation: call-breathe 2.8s ease-in-out infinite; }
 .call-aurora { animation: call-aurora-drift 7s ease-in-out infinite; }
 /* Keeps the control bar clear of the home indicator / gesture bar on native. */
-.call-safe-bottom { padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 1.25rem); }
+.call-safe-bottom { padding-bottom: calc(var(--safe-area-bottom) + 1.25rem); }
 
 /* ---------------------------------------------------------------------------
    Ambient auth background

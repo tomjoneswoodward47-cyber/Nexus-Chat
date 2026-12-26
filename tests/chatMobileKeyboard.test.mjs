@@ -96,5 +96,5 @@ test('the composer is sticky and re-pins after its size changes', () => {
   assert.match(view, /writeChatScrollPosition\(chat\.id, user\?\.id, el\.scrollTop\)/)
   assert.match(css, /position:\s*sticky/)
   assert.match(css, /bottom:\s*0/)
-  assert.match(css, /padding-bottom:\s*max\(var\(--chat-gap\), env\(safe-area-inset-bottom\)\)/)
+  assert.match(css, /padding-bottom:\s*max\(var\(--chat-gap\), var\(--safe-area-bottom\)\)/)
 })

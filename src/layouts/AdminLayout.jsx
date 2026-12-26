@@ -102,7 +102,7 @@ export default function AdminLayout() {
           </div>
         </header>
 
-        <main className="min-w-0 flex-1 px-4 py-6 pb-[calc(env(safe-area-inset-bottom)+5.5rem)] sm:px-6 lg:px-8 lg:pb-6">
+        <main className="min-w-0 flex-1 px-4 py-6 pb-[calc(var(--safe-area-bottom)+5.5rem)] sm:px-6 lg:px-8 lg:pb-6">
           <div className="mx-auto w-full max-w-6xl">
             <Suspense
               fallback={<AdminPageSkeleton />}

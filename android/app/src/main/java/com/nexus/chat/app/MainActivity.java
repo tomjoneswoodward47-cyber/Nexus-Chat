@@ -2,20 +2,76 @@ package com.nexus.chat.app;
 
 import android.content.Intent;
 import android.os.Bundle;
+import android.os.Build;
+import android.webkit.WebView;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
 import com.getcapacitor.BridgeActivity;
+import com.getcapacitor.WebViewListener;
 import java.util.HashMap;
 import java.util.Map;
 import java.time.Instant;
-import android.os.Build;
 
 public class MainActivity extends BridgeActivity {
+    // Latest system-bar insets, in physical pixels, as reported by the window.
+    private int insetTopPx = 0;
+    private int insetBottomPx = 0;
+
     @Override
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(CallAudioRoutePlugin.class);
         registerPlugin(NexusPushPlugin.class);
         super.onCreate(savedInstanceState);
+        publishSafeAreaInsets();
         // Cold-start full-screen launch from the incoming-call notification.
         handleCallIntent(getIntent());
+    }
+
+    /**
+     * Publishes the real system-bar insets to the web layer as the
+     * `--native-inset-top` / `--native-inset-bottom` CSS variables. Android 15+
+     * draws the app edge-to-edge, but the Android WebView can report 0 for
+     * env(safe-area-inset-*) even while it is drawing under a system bar, which
+     * left the bottom navigation underneath a 3-button navigation bar and
+     * untappable. index.css takes the max of env() and these values so the
+     * header and bottom navigation always clear the bars.
+     */
+    private void publishSafeAreaInsets() {
+        final WebView webView = getBridge() != null ? getBridge().getWebView() : null;
+        if (webView == null) return;
+        ViewCompat.setOnApplyWindowInsetsListener(webView, (view, windowInsets) -> {
+            Insets bars = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars());
+            insetTopPx = bars.top;
+            insetBottomPx = bars.bottom;
+            applySafeAreaInsets(webView);
+            return windowInsets;
+        });
+        // The insets listener usually fires while the WebView still shows
+        // about:blank, so the variables are re-applied once the app document has
+        // actually loaded and its <html> element exists.
+        getBridge().addWebViewListener(new WebViewListener() {
+            @Override
+            public void onPageLoaded(WebView loaded) {
+                applySafeAreaInsets(loaded);
+            }
+        });
+        ViewCompat.requestApplyInsets(webView);
+    }
+
+    /**
+     * Writes the stored insets onto the document root. The insets are physical
+     * pixels, so they are divided by the display density to match the CSS pixel
+     * (dp) grid the WebView lays out on under `width=device-width`.
+     */
+    private void applySafeAreaInsets(WebView webView) {
+        if (webView == null) return;
+        float density = getResources().getDisplayMetrics().density;
+        int top = Math.round(insetTopPx / density);
+        int bottom = Math.round(insetBottomPx / density);
+        String js = "document.documentElement.style.setProperty('--native-inset-top','" + top + "px');"
+                + "document.documentElement.style.setProperty('--native-inset-bottom','" + bottom + "px');";
+        webView.post(() -> webView.evaluateJavascript(js, null));
     }
 
     @Override

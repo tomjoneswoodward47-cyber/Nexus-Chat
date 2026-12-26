@@ -195,7 +195,7 @@ test('the admin bottom navigation is mobile-only, labelled and touch-sized', () 
   // Active state is announced, not conveyed by colour alone.
   assert.ok(nav.includes("aria-current={active ? 'page' : undefined}"), 'the active tab must expose aria-current')
   // Clears the home indicator / gesture bar on every mobile OS.
-  assert.ok(nav.includes('pb-[env(safe-area-inset-bottom)]'), 'the tab bar must respect the safe area')
+  assert.ok(nav.includes('pb-[var(--safe-area-bottom)]'), 'the tab bar must respect the safe area')
 
   // Four primary sections plus a labelled overflow sheet for the other five.
   const primary = (nav.match(/PRIMARY_IDS = \[([^\]]+)\]/) || [])[1]
@@ -218,7 +218,7 @@ test('the admin bottom navigation is mobile-only, labelled and touch-sized', () 
 
   // The layout mounts it once, reserves room for it and keeps no hamburger.
   assert.match(layout, /<AdminMobileNav \/>/)
-  assert.ok(layout.includes('pb-[calc(env(safe-area-inset-bottom)+5.5rem)]'), 'main must clear the tab bar')
+  assert.ok(layout.includes('pb-[calc(var(--safe-area-bottom)+5.5rem)]'), 'main must clear the tab bar')
   assert.match(layout, /lg:pb-6/)
   assert.doesNotMatch(layout, /menuOpen/)
   assert.doesNotMatch(layout, /hamburger/i)

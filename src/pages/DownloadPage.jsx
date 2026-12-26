@@ -1,9 +1,11 @@
-import { Link } from 'react-router-dom'
+import { Link, Navigate } from 'react-router-dom'
 import { ArrowRightIcon, SparklesIcon } from '@heroicons/react/24/solid'
 import Header from '../components/Header'
 import DownloadBottomNav from '../components/DownloadBottomNav'
 import ApkDownloadMachine from '../components/ApkDownloadMachine'
 import AmbientBackground from '../components/AmbientBackground'
+import { isAppInstalled } from '../lib/appDownloads'
+import { useAuth } from '../lib/authContextState'
 
 // The public download surface. There is exactly one download option: the live
 // release card below, which resolves the latest signed APK through the in-app
@@ -11,6 +13,15 @@ import AmbientBackground from '../components/AmbientBackground'
 // no store shortcut, no mirror list and no Apple/iPhone alternative, and the
 // publishing repository, owner and release host are never exposed.
 export default function DownloadPage() {
+  const { user } = useAuth()
+
+  // An installed copy has nothing to download, so a stale link or bookmark to
+  // this website page is bounced straight into the app (signed in) or the public
+  // landing (guest) instead of offering the installer again.
+  if (isAppInstalled()) {
+    return <Navigate to={user ? '/app' : '/'} replace />
+  }
+
   return (
     <div className="relative min-h-dvh bg-background pb-24 text-foreground sm:pb-20">
       <AmbientBackground seed={41} />

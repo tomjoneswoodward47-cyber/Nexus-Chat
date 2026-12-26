@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="0 0 120 120">
+  <defs>
+    <linearGradient id="emerald" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#d1fae5"/>
+      <stop offset="100%" stop-color="#a7f3d0"/>
+    </linearGradient>
+  </defs>
+  <rect width="120" height="120" fill="url(#emerald)"/>
+  <circle cx="30" cy="30" r="18" fill="#34d399" opacity="0.25"/>
+  <circle cx="90" cy="82" r="26" fill="#059669" opacity="0.18"/>
+  <circle cx="18" cy="96" r="12" fill="#6ee7b7" opacity="0.3"/>
+</svg>

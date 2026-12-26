@@ -1,8 +1,14 @@
-const CACHE_NAME = 'nexus-chat-v8';
+const CACHE_NAME = 'nexus-chat-v9';
 const APP_SHELL = ['/', '/index.html', '/manifest.webmanifest'];
 
+// Precache the shell, but never let one unreachable entry (a transient offline
+// start, a manifest hiccup) fail the whole install: a failed install leaves the
+// previous worker serving the previous build, which is exactly the stale boot
+// this worker is meant to replace.
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.addAll(APP_SHELL)));
+  event.waitUntil(
+    caches.open(CACHE_NAME).then((cache) => Promise.all(APP_SHELL.map((url) => cache.add(url).catch(() => undefined))))
+  );
   self.skipWaiting();
 });
 

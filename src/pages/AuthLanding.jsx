@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom'
 import Header from '../components/Header'
 import AuthBottomNav from '../components/AuthBottomNav'
 import AmbientBackground from '../components/AmbientBackground'
+import { isAppInstalled } from '../lib/appDownloads'
 
 const features = [
   {
@@ -30,6 +31,11 @@ const platforms = [
 ]
 
 export default function AuthLanding() {
+  // The install invite is a website affordance: once Nexus Chat already runs as
+  // the native app or an installed web app there is nothing to download, so the
+  // link is withheld rather than sending an installed user back to the installer.
+  const installed = isAppInstalled()
+
   return (
     <div className="relative flex min-h-dvh flex-col bg-background text-foreground transition-all pb-24 md:pb-0">
       <AmbientBackground seed={23} />
@@ -89,9 +95,11 @@ export default function AuthLanding() {
                 <Link to="/register" className="inline-flex items-center gap-2 rounded-full border border-border bg-muted px-4 py-2 font-semibold text-foreground hover:bg-muted/80 transition">
                   <ArrowRightIcon className="h-4 w-4" /> Create account
                 </Link>
-                <Link to="/download" className="inline-flex items-center gap-2 rounded-full border border-border bg-muted px-4 py-2 font-semibold text-foreground hover:bg-muted/80 transition">
-                  <ArrowDownTrayIcon className="h-4 w-4" /> Download app
-                </Link>
+                {!installed && (
+                  <Link to="/download" className="inline-flex items-center gap-2 rounded-full border border-border bg-muted px-4 py-2 font-semibold text-foreground hover:bg-muted/80 transition">
+                    <ArrowDownTrayIcon className="h-4 w-4" /> Download app
+                  </Link>
+                )}
               </div>
             </div>
 

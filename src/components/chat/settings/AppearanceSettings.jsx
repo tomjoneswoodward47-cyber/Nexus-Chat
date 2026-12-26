@@ -5,7 +5,6 @@ import { BadgeCheck, Check, Image } from 'lucide-react'
 
 export default function AppearanceSettings() {
   const [chatWallpaper, setChatWallpaper] = useSetting('chatWallpaper', 'nature')
-  const [badgeBlue, setBadgeBlue] = useSetting('badgeBlue', null)
 
   return (
     <div className="space-y-6">
@@ -65,17 +64,33 @@ export default function AppearanceSettings() {
         </span>
       </SettingsRow>
 
-      <div className="nx-card rounded-2xl border border-border bg-card p-4 space-y-3">
-        <p className="font-semibold text-foreground">Verification badge color</p>
-        <p className="text-sm text-muted-foreground">The blue verified check is shown for Premium Members (granted by the workspace team) and for members who verified their identity.</p>
-        {[['Verified badge (blue)', badgeBlue, setBadgeBlue, '#0A9CFF', 'fill-badge-blue']].map(([label, val, set, def, fill]) => (
-          <div key={label} className="flex items-center gap-3">
-            <BadgeCheck className={`w-6 h-6 ${fill} text-background`} />
-            <span className="flex-1 text-sm text-foreground">{label}</span>
-            <input type="color" value={val || def} onChange={(e) => set(e.target.value)} aria-label={`${label} color`} className="h-8 w-10 cursor-pointer rounded border border-border bg-background" />
-            {val && <button onClick={() => set(null)} className="text-xs text-primary hover:underline">Reset</button>}
+      <div className="nx-card rounded-2xl border border-border bg-card p-4 space-y-4">
+        <div className="flex items-center gap-3">
+          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-badge-blue/10">
+            <BadgeCheck className="h-6 w-6 fill-badge-blue text-background" aria-hidden="true" />
+          </span>
+          <div className="min-w-0">
+            <p className="font-semibold text-foreground">Blue verification badge</p>
+            <p className="text-xs text-muted-foreground">Fixed colour — always the Nexus blue</p>
           </div>
-        ))}
+        </div>
+
+        <p className="text-sm text-muted-foreground">
+          The blue verified check appears next to the name of Premium Members (granted by the workspace
+          team) and members who have verified their identity. Its colour is fixed so it stays instantly
+          recognisable everywhere in the app.
+        </p>
+
+        <ul className="space-y-2.5">
+          <li className="flex items-start gap-2.5 text-sm text-foreground">
+            <Check className="mt-0.5 h-4 w-4 shrink-0 text-badge-blue" aria-hidden="true" />
+            <span>Premium Members — granted directly by the workspace team.</span>
+          </li>
+          <li className="flex items-start gap-2.5 text-sm text-foreground">
+            <Check className="mt-0.5 h-4 w-4 shrink-0 text-badge-blue" aria-hidden="true" />
+            <span>Identity-verified members — complete verification in Settings → Verification.</span>
+          </li>
+        </ul>
       </div>
     </div>
   )

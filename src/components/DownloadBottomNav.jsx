@@ -1,6 +1,7 @@
 import { Link, useLocation } from 'react-router-dom'
 import Icon from './Icon'
 import { useAuth } from '../lib/authContextState'
+import { isAppInstalled } from '../lib/appDownloads'
 
 // Public entry points for visitors who are not signed in: branding home, the
 // download surface itself, and the two account entry points. `icon` is a name
@@ -12,9 +13,11 @@ const AUTH_TABS = [
   { id: 'login', label: 'Sign in', icon: 'login', path: '/login' },
 ]
 
-// Signed-in entry points: account navigation, download management, and the
-// authenticated actions that live behind the app shell. The admin workspace is
-// intentionally absent — it owns its own navigation (src/components/admin/AdminNav.jsx).
+// Signed-in entry points: account navigation, the website-only download
+// surface, and the authenticated actions that live behind the app shell. The
+// Download tab is dropped once the app is installed (see the component below),
+// because there is nothing left to download inside the app. The admin workspace
+// is intentionally absent — it owns its own navigation (src/components/admin/AdminNav.jsx).
 const ACCOUNT_TABS = [
   { id: 'chats', label: 'Chats', icon: 'chats', path: '/app', roles: ['user', 'admin'] },
   { id: 'feeds', label: 'Feeds', icon: 'feeds', path: '/app/feeds', roles: ['user', 'admin'] },
@@ -63,9 +66,16 @@ export default function DownloadBottomNav() {
   const isAuthed = Boolean(user)
   const role = user?.role || 'user'
 
-  const tabs = isAuthed
+  // Download is a website-only entry point: on the public site it invites a
+  // visitor (guest or signed in on another device) to install Nexus Chat, but
+  // once the app is already installed — the native shell or an installed web app
+  // — the tab is dropped so the app never offers to download itself.
+  const installed = isAppInstalled()
+
+  const tabs = (isAuthed
     ? ACCOUNT_TABS.filter((tab) => tab.roles.includes(role))
     : AUTH_TABS
+  ).filter((tab) => !(installed && tab.id === 'download'))
 
   return (
     <nav

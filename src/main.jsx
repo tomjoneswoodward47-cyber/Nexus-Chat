@@ -52,11 +52,31 @@ if (import.meta.env.PROD) {
 }
 
 if (import.meta.env.PROD && "serviceWorker" in navigator) {
+  // A new deploy swaps the content-hashed bundles behind the same URLs, so a
+  // client that keeps a live service worker can otherwise boot the *previous*
+  // build for a whole session (the "stale boot"). When the freshly checked
+  // worker takes control, reload once so the page adopts the new bundle and its
+  // matching asset hashes. A first-ever install has no controller yet, so it is
+  // left alone and a cold first load never double-renders.
+  if (navigator.serviceWorker.controller) {
+    let reloaded = false;
+    navigator.serviceWorker.addEventListener("controllerchange", () => {
+      if (reloaded) return;
+      reloaded = true;
+      window.location.reload();
+    });
+  }
+
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("/sw.js", { updateViaCache: "none" }).catch(() => {
-      console.warn("Service worker registration failed")
-    })
-  })
+    navigator.serviceWorker
+      .register("/sw.js", { updateViaCache: "none" })
+      // Check for a new worker on every boot rather than waiting for the
+      // browser's own (often 24h) update timer.
+      .then((registration) => registration.update().catch(() => undefined))
+      .catch(() => {
+        console.warn("Service worker registration failed");
+      });
+  });
 }
 
 // Runs before render so a notification that launched the app is buffered rather

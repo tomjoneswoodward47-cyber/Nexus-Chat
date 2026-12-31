@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   Database,
   MessageSquare,
+  Rocket,
   Rss,
   ShieldCheck,
   Users,
@@ -28,6 +29,9 @@ import { AdminPageSkeleton } from '../components/LoadingExperience'
 import { useLoadingPresentation } from '../hooks/useLoadingPresentation'
 
 const QUICK_ACTIONS = [
+  // The release build is the operation the panel is opened for, so it leads the
+  // list and carries the primary tint.
+  { to: '/admin/maintenance', label: 'Build app', icon: Rocket, primary: true },
   { to: '/admin/schemas', label: 'Run a DB script', icon: Database },
   { to: '/admin/deployment', label: 'Production deployment', icon: Activity },
   { to: '/admin/maintenance', label: 'Database maintenance', icon: Wrench },
@@ -156,9 +160,13 @@ export default function AdminDashboard() {
           const Icon = action.icon
           return (
             <Link
-              key={action.to}
+              key={action.label}
               to={action.to}
-              className="flex items-center gap-3 rounded-xl border border-border px-4 py-3 text-sm font-medium text-foreground transition hover:border-primary/40 hover:bg-primary/5"
+              className={`flex items-center gap-3 rounded-xl border px-4 py-3 text-sm font-medium text-foreground transition ${
+                action.primary
+                  ? 'border-primary/40 bg-primary/5 hover:border-primary/60 hover:bg-primary/10'
+                  : 'border-border hover:border-primary/40 hover:bg-primary/5'
+              }`}
             >
               <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary/10 text-primary">
                 <Icon className="h-4 w-4" />

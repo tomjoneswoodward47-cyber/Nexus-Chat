@@ -109,7 +109,6 @@ export default function AdminMaintenancePanel() {
         )}
       </section>
       <AppReleaseScript />
-      <BuildAppScript />
     </>
   )
 }
@@ -205,7 +204,11 @@ function AppReleaseScript() {
 // android/app/src/main/assets/public) and builds the signed APK with the new
 // version stamped into both the website and the APK, then publishes the GitHub
 // Release so the version page and the in-app updater pick it up.
-function BuildAppScript() {
+//
+// Exported so the maintenance page can pin it to the top: building the next
+// release is the operation an operator opens this page for, so it is surfaced
+// first rather than buried under the lower-frequency checks.
+export function BuildAppScript() {
   const [status, setStatus] = useState('idle')
   const [message, setMessage] = useState('')
   const [report, setReport] = useState(null)
@@ -241,8 +244,9 @@ function BuildAppScript() {
   }
 
   return (
-    <section className="nx-card mt-8 rounded-[24px] border border-border bg-card p-6 shadow-sm">
-      <h2 className="text-xl font-semibold">Build app</h2>
+    <section className="nx-card rounded-[24px] border border-primary/30 bg-card p-6 shadow-sm ring-1 ring-primary/10">
+      <p className="text-xs font-semibold uppercase tracking-[0.28em] text-primary">Release</p>
+      <h2 className="mt-2 text-xl font-semibold">Build app</h2>
       <p className="mt-2 max-w-2xl text-sm text-muted-foreground">
         Builds the next version of the app: the production web build, the Capacitor Android sync
         (which copies <span className="font-mono text-xs">dist</span> into{' '}
@@ -257,12 +261,12 @@ function BuildAppScript() {
         inputMode="numeric"
         className="mt-4 w-full max-w-xs rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary"
       />
-      <div className="mt-3 flex flex-wrap items-center gap-3">
+      <div className="mt-4 flex flex-wrap items-center gap-3">
         <button
           type="button"
           onClick={buildApp}
           disabled={busy}
-          className="inline-flex items-center gap-2 rounded-xl border border-border px-3 py-2 text-sm font-medium text-primary hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
+          className="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50"
         >
           {busy ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
           Build app

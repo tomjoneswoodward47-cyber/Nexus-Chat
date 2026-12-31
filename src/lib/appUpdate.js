@@ -20,6 +20,15 @@ const trimmed = (value) => String(value ?? '').trim()
 // the client never learns — or talks to — the publishing host.
 export const RELEASE_ENDPOINT = '/api/apk/latest'
 
+// The endpoint is edge-cached (s-maxage) so a release published moments ago can
+// be masked for several minutes, which read as "the version never updates". The
+// explicit version check appends a cache-buster so it always reflects the
+// just-published release; the short server cache still shields GitHub's rate
+// limit from passive download-page hits.
+function freshReleaseUrl() {
+  return `${RELEASE_ENDPOINT}?t=${Date.now()}`
+}
+
 export const UPDATE_TIMEOUT_MS = 8000
 // How often the running app re-polls while it stays open. Releases are rare and
 // the endpoint is rate-limited, so hours is plenty.
@@ -128,7 +137,7 @@ export async function fetchLatestRelease(options = {}) {
   }
 
   try {
-    const response = await fetchImpl(RELEASE_ENDPOINT, {
+    const response = await fetchImpl(freshReleaseUrl(), {
       headers: { Accept: 'application/json' },
       signal: controller ? controller.signal : signal,
       cache: 'no-store',

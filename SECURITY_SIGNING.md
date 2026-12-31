@@ -168,6 +168,17 @@ passwords to `android/key.properties`, runs the release build, and then **remove
 both in an `always()` step** so a failed or cancelled run still leaves no signing
 material on the runner.
 
+### Version-bump pull requests
+
+A manual or admin-triggered ("Build App") run advances the checked-in version and
+pushes it to a `release/app-v<version>` branch, then opens a pull request for it
+with `gh pr create`. The workflow declares `pull-requests: write` for that. It
+also needs a repository setting enabled, or the PR step only warns and you merge
+from the branch instead:
+
+**Settings → Actions → General → Workflow permissions →** tick
+**"Allow GitHub Actions to create and approve pull requests"**, then **Save**.
+
 ---
 
 ## 7. Verify a build's signature
@@ -199,3 +210,4 @@ The printed SHA-256 must equal the keystore's own fingerprint:
 | 5 | CI secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD` | **manual — GitHub Settings** |
 | 6 | Play App Signing enrolled | **manual — Play Console** |
 | 7 | Keystore + passwords backed up offline | **manual — do this now** |
+| 8 | "Allow GitHub Actions to create and approve pull requests" enabled | ✅ |

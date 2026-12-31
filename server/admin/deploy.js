@@ -76,11 +76,16 @@ export async function githubRequest(config, pathname, { method = 'GET', query, b
 }
 
 // POST /repos/{repo}/actions/workflows/{workflow}/dispatches — returns 204 with
-// no body on success. Still used by maintenance.js to run database backups.
-export async function dispatchWorkflow(config, { fetchImpl = fetch } = {}) {
+// no body on success. Still used by maintenance.js to run database backups and
+// the admin "Build App" button, which passes the target version as an input.
+// The `inputs` key is omitted entirely when none are supplied so the request
+// body stays exactly `{ ref }` for the callers that do not use inputs.
+export async function dispatchWorkflow(config, { inputs, fetchImpl = fetch } = {}) {
+  const body = { ref: config.ref }
+  if (inputs && Object.keys(inputs).length) body.inputs = inputs
   await githubRequest(config, `/actions/workflows/${encodeURIComponent(config.workflow)}/dispatches`, {
     method: 'POST',
-    body: { ref: config.ref },
+    body,
     fetchImpl,
   })
   return { dispatched: true, workflow: config.workflow, ref: config.ref }

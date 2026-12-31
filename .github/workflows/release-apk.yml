@@ -16,12 +16,24 @@ on:
   push:
     tags:
       - 'v*'
-  # Manual "Run workflow" from the Actions tab builds the currently checked-out
-  # ref without publishing a Release.
+  # Manual "Run workflow" from the Actions tab — or the admin "Build App" button,
+  # which dispatches this workflow with a `version` — builds the next version.
+  # With a version supplied the build runs `npm run build`, `npx cap sync android`
+  # (which copies dist into android/app/src/main/assets/public) and the signed
+  # Gradle build with that version stamped into both the web bundle and the APK,
+  # then publishes the GitHub Release so the version page and in-app updater
+  # see it. Left blank, it builds the checked-out ref without publishing.
   workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version to build and publish, e.g. 1.2.1. Leave blank to build the current ref without publishing.'
+        required: false
+        type: string
 
 permissions:
   contents: write
+  # Needed so a dispatched build can open the version-bump pull request.
+  pull-requests: write
 
 # One run per ref. Never cancel a run that may be mid-upload to a Release.
 concurrency:
@@ -70,18 +82,43 @@ jobs:
           yes | "$sdkmanager" --licenses >/dev/null 2>&1 || true
           "$sdkmanager" "platforms;android-36" "build-tools;35.0.0" "platform-tools"
 
-      - name: Derive the version from the tag
+      - name: Derive the version from the tag or input
         id: version
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
         run: |
           set -euo pipefail
-          version="${GITHUB_REF_NAME#v}"
+          # Trim a leading "v" and any whitespace so "1.2.1" and "v1.2.1" agree.
+          input="$(printf '%s' "${INPUT_VERSION#v}" | tr -d '[:space:]')"
+          if [ -n "$input" ]; then
+            version="$input"
+            publish=true
+          else
+            version="${GITHUB_REF_NAME#v}"
+            publish=false
+          fi
+          if [ "$publish" = "true" ] && ! printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::The supplied version '$version' is not a semantic version such as 1.2.3"
+            exit 1
+          fi
           # versionCode must increase on every upload. The workflow run number is
           # monotonic within the repo, so it is a safe, collision-free counter.
           echo "name=$version" >> "$GITHUB_OUTPUT"
           echo "code=${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+          echo "tag=v${version}" >> "$GITHUB_OUTPUT"
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
+          echo "Building v${version} (publish=${publish})"
 
       - name: Install JavaScript dependencies
         run: npm ci
+
+      # Keep every checked-in version surface in lock-step with the build so the
+      # website, the native shell and the Release all report the same number.
+      - name: Stamp the version across web and native
+        env:
+          VERSION_NAME: ${{ steps.version.outputs.name }}
+          VERSION_CODE: ${{ steps.version.outputs.code }}
+        run: node scripts/stamp-version.mjs "$VERSION_NAME" "$VERSION_CODE"
 
       - name: Build web assets
         env:
@@ -156,10 +193,12 @@ jobs:
 
       - name: Prepare the release artifacts and checksum
         id: artifacts
+        env:
+          APK_TAG: ${{ steps.version.outputs.tag }}
         run: |
           set -euo pipefail
           mkdir -p artifacts
-          apk_name="nexus-chat-${GITHUB_REF_NAME}.apk"
+          apk_name="nexus-chat-${APK_TAG}.apk"
           cp android/app/build/outputs/apk/gms/release/app-gms-release.apk "artifacts/${apk_name}"
           # Write the checksum from inside the directory so the file names only
           # the APK (the F-Droid / `sha256sum -c` friendly form).
@@ -170,17 +209,19 @@ jobs:
       # Release: the in-app updater resolves the first `.apk` asset and must
       # always receive the gms build.
       - name: Collect the Firebase-free (foss) APK
+        env:
+          APK_TAG: ${{ steps.version.outputs.tag }}
         run: |
           set -euo pipefail
           mkdir -p foss-artifacts
-          foss_name="nexus-chat-${GITHUB_REF_NAME}-foss.apk"
+          foss_name="nexus-chat-${APK_TAG}-foss.apk"
           cp android/app/build/outputs/apk/foss/release/app-foss-release.apk "foss-artifacts/${foss_name}"
           ( cd foss-artifacts && sha256sum "${foss_name}" > "${foss_name}.sha256" )
 
       - name: Upload the workflow artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: nexus-chat-${{ github.ref_name }}
+          name: nexus-chat-${{ steps.version.outputs.tag }}
           path: artifacts/*
           if-no-files-found: error
           retention-days: 14
@@ -188,32 +229,91 @@ jobs:
       - name: Upload the Firebase-free (foss) artifact
         uses: actions/upload-artifact@v4
         with:
-          name: nexus-chat-foss-${{ github.ref_name }}
+          name: nexus-chat-foss-${{ steps.version.outputs.tag }}
           path: foss-artifacts/*
           if-no-files-found: error
           retention-days: 14
 
+      # Runs for a pushed tag and for a manual/dispatched build that supplied a
+      # version. A dispatched build has no tag yet, so the Release is created
+      # with an explicit --target at the built commit, which also creates the
+      # tag. The push made with GITHUB_TOKEN cannot itself trigger this workflow,
+      # so the Release is published here directly rather than by re-running.
       - name: Publish to a GitHub Release
-        if: startsWith(github.ref, 'refs/tags/')
+        if: startsWith(github.ref, 'refs/tags/') || steps.version.outputs.publish == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          APK_TAG: ${{ steps.version.outputs.tag }}
+          PUBLISH_NEW_TAG: ${{ steps.version.outputs.publish }}
         run: |
           set -euo pipefail
-          if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
-            gh release upload "${GITHUB_REF_NAME}" artifacts/* --clobber
+          if gh release view "$APK_TAG" >/dev/null 2>&1; then
+            gh release upload "$APK_TAG" artifacts/* --clobber
+          elif [ "$PUBLISH_NEW_TAG" = "true" ]; then
+            gh release create "$APK_TAG" artifacts/* \
+              --target "$(git rev-parse HEAD)" \
+              --title "Nexus Chat ${APK_TAG}" \
+              --generate-notes
           else
-            gh release create "${GITHUB_REF_NAME}" artifacts/* \
-              --title "Nexus Chat ${GITHUB_REF_NAME}" \
+            gh release create "$APK_TAG" artifacts/* \
+              --title "Nexus Chat ${APK_TAG}" \
               --generate-notes
           fi
 
+      # A dispatched "Build App" run advances the checked-in version so the repo
+      # keeps parity with the release, but the bump is pushed to its own
+      # `release/app-v<version>` branch rather than the default branch, so it
+      # never auto-deploys: it is reviewed and merged deliberately. Only the
+      # version files are committed, and the push uses the GITHUB_TOKEN so it
+      # cannot re-trigger this workflow. A failure here is a warning, never a red
+      # run, because the release itself has already been published.
+      - name: Commit the version bump and open its pull request
+        if: steps.version.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION_NAME: ${{ steps.version.outputs.name }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add package.json package-lock.json android/app/build.gradle
+          if git diff --cached --quiet; then
+            echo "Version files already current; nothing to commit."
+            exit 0
+          fi
+          git commit -m "chore(release): app v${VERSION_NAME}"
+          branch="release/app-v${VERSION_NAME}"
+          # The branch is named after the version, so a re-run finds it already
+          # there. Leave it in place rather than rewriting someone's review.
+          if git ls-remote --exit-code --heads origin "${branch}" >/dev/null 2>&1; then
+            echo "::warning::Branch ${branch} already exists; left untouched. Delete it to re-propose this bump."
+            exit 0
+          fi
+          git push origin "HEAD:refs/heads/${branch}"
+          # Open the pull request straight away. The push uses GITHUB_TOKEN, so
+          # it does not re-trigger CI; the PR is what surfaces the bump for a
+          # deliberate merge. A PR failure only warns: the release is published
+          # and the branch exists either way.
+          gh pr create \
+            --base "${DEFAULT_BRANCH}" \
+            --head "${branch}" \
+            --title "chore(release): app v${VERSION_NAME}" \
+            --body "Automated version bump for the **v${VERSION_NAME}** release. The signed APK and its checksum are on the [release page](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/tag/v${VERSION_NAME}). Merging this aligns the website and repository version with the published app." \
+            || echo "::warning::Could not open the pull request automatically; open one for ${branch} from the compare view."
+          echo "Version bump branch ${branch} is ready."
+
       - name: Summarise the release
+        env:
+          APK_TAG: ${{ steps.version.outputs.tag }}
+          VERSION_NAME: ${{ steps.version.outputs.name }}
+          VERSION_CODE: ${{ steps.version.outputs.code }}
         run: |
           {
-            echo "### Nexus Chat ${GITHUB_REF_NAME}"
+            echo "### Nexus Chat ${APK_TAG}"
             echo ""
-            echo "- versionName: \`${{ steps.version.outputs.name }}\`"
-            echo "- versionCode: \`${{ steps.version.outputs.code }}\`"
+            echo "- versionName: \`${VERSION_NAME}\`"
+            echo "- versionCode: \`${VERSION_CODE}\`"
             echo "- APK SHA-256: \`${{ steps.artifacts.outputs.sha256 }}\`"
           } >> "$GITHUB_STEP_SUMMARY"
 

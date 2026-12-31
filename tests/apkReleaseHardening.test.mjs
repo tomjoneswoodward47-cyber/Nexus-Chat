@@ -264,7 +264,7 @@ test('GET /api/apk/latest caches a valid release and exposes the stream URL', as
     await handler({ method: 'GET', query: { path: ['latest'] }, headers: {} }, res)
 
     assert.equal(res.statusCode, 200)
-    assert.equal(res.headers['cache-control'], 'public, s-maxage=300, stale-while-revalidate=600')
+    assert.equal(res.headers['cache-control'], 'public, s-maxage=60, stale-while-revalidate=120')
     const payload = JSON.parse(res.body)
     assert.equal(payload.ok, true)
     assert.equal(payload.version, '1.0.0')

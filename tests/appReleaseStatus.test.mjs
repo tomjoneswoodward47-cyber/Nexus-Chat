@@ -4,11 +4,14 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import test from 'node:test'
 import {
+  buildAppRelease,
   checkAppRelease,
   compareVersions,
   isNewerVersion,
+  nextPatchVersion,
   parseVersion,
   pickNewestTag,
+  resolveNextAppVersion,
   resolveReleaseWorkflow,
   updateAppRelease,
 } from '../server/admin/releaseStatus.js'
@@ -145,6 +148,51 @@ test('a rejected GitHub token surfaces as a status-carrying error', async () => 
   )
 })
 
+// ---- buildAppRelease (the "Build App" script) ------------------------------
+
+test('nextPatchVersion advances the patch and ignores non-version input', () => {
+  assert.equal(nextPatchVersion('1.2.0'), '1.2.1')
+  assert.equal(nextPatchVersion('v2.0.9'), '2.0.10')
+  assert.equal(nextPatchVersion(''), '')
+  assert.equal(nextPatchVersion('nightly'), '')
+})
+
+test('resolveNextAppVersion prefers the newest tag, then the release, then the build', () => {
+  assert.equal(resolveNextAppVersion({ newest: { version: '1.5.0' }, env: { VITE_APP_VERSION: '1.0.0' } }), '1.5.1')
+  assert.equal(resolveNextAppVersion({ published: { version: '2.1.0' }, env: { VITE_APP_VERSION: '1.0.0' } }), '2.1.1')
+  assert.equal(resolveNextAppVersion({ env: { VITE_APP_VERSION: '3.4.0' } }), '3.4.1')
+})
+
+test('buildAppRelease dispatches the release workflow with the next version', async () => {
+  const { fetchImpl, calls } = makeFetch({
+    release: { tag_name: 'v1.0.0' },
+    tags: [{ name: 'v1.0.0' }],
+  })
+  const report = await buildAppRelease({ github, fetchImpl })
+  assert.equal(report.version, '1.0.1')
+  assert.equal(report.dispatched, true)
+  assert.equal(report.workflow, 'release-apk.yml')
+
+  const dispatch = calls.find((call) => call.pathname.includes('/actions/workflows/'))
+  assert.ok(dispatch, 'the release workflow must be dispatched')
+  assert.equal(dispatch.method, 'POST')
+  assert.match(dispatch.pathname, /\/actions\/workflows\/release-apk\.yml\/dispatches$/)
+  assert.deepEqual(JSON.parse(dispatch.body), { ref: 'main', inputs: { version: '1.0.1' } })
+})
+
+test('buildAppRelease honours an explicit version and rejects a malformed one', async () => {
+  const { fetchImpl, calls } = makeFetch({ release: { tag_name: 'v1.0.0' }, tags: [{ name: 'v1.0.0' }] })
+  const report = await buildAppRelease({ github, fetchImpl, version: 'v2.3.4' })
+  assert.equal(report.version, '2.3.4')
+  const dispatch = calls.find((call) => call.pathname.includes('/actions/workflows/'))
+  assert.deepEqual(JSON.parse(dispatch.body), { ref: 'main', inputs: { version: '2.3.4' } })
+
+  await assert.rejects(
+    () => buildAppRelease({ github, fetchImpl, version: 'not-a-version' }),
+    (error) => error.service === 'input' && error.status === 400,
+  )
+})
+
 // ---- Wiring ----------------------------------------------------------------
 
 test('the maintenance endpoint exposes the release-status script', () => {
@@ -166,6 +214,18 @@ test('the admin panel renders the release run-script', () => {
   const panel = fs.readFileSync(path.join(root, 'src/components/AdminMaintenancePanel.jsx'), 'utf8')
   assert.match(panel, /action: 'release-status'/)
   assert.match(panel, /App release/)
+})
+
+test('the maintenance endpoint exposes the build-app script', () => {
+  const endpoint = fs.readFileSync(path.join(root, 'server/admin/maintenance.js'), 'utf8')
+  assert.match(endpoint, /action === 'build-app'/)
+  assert.match(endpoint, /buildAppRelease/)
+})
+
+test('the admin panel renders the build-app run-script', () => {
+  const panel = fs.readFileSync(path.join(root, 'src/components/AdminMaintenancePanel.jsx'), 'utf8')
+  assert.match(panel, /action: 'build-app'/)
+  assert.match(panel, /Build app/)
 })
 
 test('the settings page exposes the App version section', () => {

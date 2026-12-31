@@ -130,6 +130,26 @@ export function resolveReleaseWorkflow(env = {}) {
   return trimmed(env.GITHUB_RELEASE_WORKFLOW) || DEFAULT_RELEASE_WORKFLOW
 }
 
+// The next patch after a version (1.2.0 -> 1.2.1). Input that is not a
+// version-like string yields an empty string so the caller can reject it.
+export function nextPatchVersion(current) {
+  if (!VERSION_TAG.test(trimmed(current))) return ''
+  const parsed = parseVersion(current)
+  if (!parsed) return ''
+  const [major = 0, minor = 0, patch = 0] = parsed.numbers
+  return `${major}.${minor}.${patch + 1}`
+}
+
+// The version to advance from, most-authoritative first: the newest repository
+// tag, then the latest published Release, then the version embedded in this
+// deployment. Returns the next patch after it.
+export function resolveNextAppVersion({ env = {}, newest = null, published = null } = {}) {
+  const base = trimmed(newest && newest.version)
+    || trimmed(published && published.version)
+    || normalizeVersion(env.VITE_APP_VERSION)
+  return nextPatchVersion(base)
+}
+
 // Check the release channel and, when it is behind, re-run the release workflow
 // against the newest tag so a matching Release is published. The dispatch is a
 // no-op when the published Release already matches the newest version.
@@ -142,4 +162,28 @@ export async function updateAppRelease({ github, env = {}, fetchImpl = fetch } =
   const ref = status.newest.tag
   await dispatchWorkflow({ ...github, workflow, ref }, { fetchImpl })
   return { ...status, dispatched: true, workflow, ref }
+}
+
+// Dispatch the release workflow to build the next version. The workflow runs the
+// production web build, `npx cap sync android` (which copies dist into
+// android/app/src/main/assets/public), and the signed Gradle build with the
+// target version stamped into both the web bundle and the APK, then publishes
+// the GitHub Release for the new tag so the version page and in-app updater pick
+// it up. The version defaults to the next patch after the newest known version,
+// or the operator may supply one explicitly.
+export async function buildAppRelease({ github, env = {}, version = '', fetchImpl = fetch } = {}) {
+  const status = await checkAppRelease({ github, env, fetchImpl })
+  const requested = trimmed(version).replace(/^v/i, '')
+  const target = requested
+    || resolveNextAppVersion({ env, newest: status.newest, published: status.published })
+  if (!/^\d+\.\d+\.\d+$/.test(target)) {
+    const error = new Error('Enter a semantic version, such as 1.2.3, to build.')
+    error.status = 400
+    error.service = 'input'
+    throw error
+  }
+  const workflow = resolveReleaseWorkflow(env)
+  const ref = trimmed(github.ref) || 'main'
+  await dispatchWorkflow({ ...github, workflow, ref }, { inputs: { version: target }, fetchImpl })
+  return { ...status, version: target, workflow, ref, dispatched: true }
 }

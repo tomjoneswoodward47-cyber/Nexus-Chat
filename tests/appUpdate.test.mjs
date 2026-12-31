@@ -129,7 +129,11 @@ test('fetchLatestRelease reads the in-app endpoint and normalises the release', 
   })
   assert.equal(result.ok, true)
   assert.equal(result.release.version, '1.2.0')
-  assert.deepEqual(seen, [RELEASE_ENDPOINT])
+  assert.equal(seen.length, 1)
+  // The check appends a cache-buster so a just-published release is never masked
+  // by the endpoint's edge cache.
+  assert.ok(seen[0].startsWith(RELEASE_ENDPOINT))
+  assert.match(seen[0], /[?&]t=\d+/)
 })
 
 test('fetchLatestRelease maps busy, missing and error statuses', async () => {

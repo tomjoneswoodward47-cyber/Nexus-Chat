@@ -82,9 +82,12 @@ export default async function handler(req, res) {
   // A HEAD probe only needs the headers to prove the endpoint is live.
   if (req.method === 'HEAD') {
     res.statusCode = 200
-    res.setHeader('Cache-Control', 'public, s-maxage=300, stale-while-revalidate=600')
+    res.setHeader('Cache-Control', 'public, s-maxage=60, stale-while-revalidate=120')
     return res.end()
   }
 
-  return sendJson(res, 200, payload, 'public, s-maxage=300, stale-while-revalidate=600')
+  // Kept short so a just-published release shows on the version page within a
+  // minute of the upload; it still shields GitHub's rate limit from passive
+  // hits, and the client's explicit version check additionally busts the cache.
+  return sendJson(res, 200, payload, 'public, s-maxage=60, stale-while-revalidate=120')
 }

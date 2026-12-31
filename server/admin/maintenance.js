@@ -2,7 +2,7 @@ import { createClient } from '@supabase/supabase-js'
 import { MaintenanceError, runRlsPolicyMaintenance } from '../rlsPolicyMaintenance.js'
 import { DbHealthError, getDatabaseHealth } from '../dbHealth.js'
 import { describeGithubError, dispatchWorkflow, resolveDeployConfig } from './deploy.js'
-import { updateAppRelease } from './releaseStatus.js'
+import { buildAppRelease, updateAppRelease } from './releaseStatus.js'
 
 // Admin-only database maintenance endpoint behind the "DB Maintenance" page.
 // Mirrors the strongest admin checks used by /api/admin/session: a Supabase
@@ -15,6 +15,8 @@ import { updateAppRelease } from './releaseStatus.js'
 //   backup                          dispatch the nightly backup workflow
 //   release-status                  check the latest app Release and publish it
 //                                   if the repository has moved ahead
+//   build-app                       build the next version's signed APK (web
+//                                   build + cap sync + Gradle) and publish it
 //
 // Reached through the consolidated /api/admin/[...path] router.
 const DEFAULT_BACKUP_WORKFLOW = 'backup.yml'
@@ -103,6 +105,25 @@ export default async function handler(req, res) {
     } catch (releaseError) {
       console.error('App release check failed', releaseError)
       const described = describeGithubError(releaseError)
+      return send(res, described.status, { ok: false, error: described.error })
+    }
+  }
+
+  if (action === 'build-app') {
+    const github = resolveDeployConfig(process.env)
+    if (!github.token || !github.repo) {
+      return send(res, 503, { error: 'The app build is not configured. Set GITHUB_DEPLOY_TOKEN and GITHUB_DEPLOY_REPO on the server.' })
+    }
+    try {
+      const version = String(body.version || '').trim()
+      const report = await buildAppRelease({ github, env: process.env, version })
+      return send(res, 200, { ok: true, report })
+    } catch (buildError) {
+      console.error('App build dispatch failed', buildError)
+      if (buildError?.service === 'input') {
+        return send(res, Number(buildError.status) || 400, { ok: false, error: buildError.message })
+      }
+      const described = describeGithubError(buildError)
       return send(res, described.status, { ok: false, error: described.error })
     }
   }

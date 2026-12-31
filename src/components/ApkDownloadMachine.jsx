@@ -83,7 +83,9 @@ export default function ApkDownloadMachine({ className = '' }) {
     setMetaError('')
     setError('')
     try {
-      const response = await fetch('/api/apk/latest', { headers: { Accept: 'application/json' }, cache: 'no-store' })
+      // A cache-buster defeats the endpoint's edge cache (s-maxage) so a release
+      // uploaded moments ago is shown instead of the previous, cached version.
+      const response = await fetch(`/api/apk/latest?t=${Date.now()}`, { headers: { Accept: 'application/json' }, cache: 'no-store' })
       const data = await response.json().catch(() => null)
       if (!response.ok || !data || data.ok === false) {
         setMetaError((data && data.message) || 'The release information is unavailable right now.')

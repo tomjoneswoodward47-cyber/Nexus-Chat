@@ -48,8 +48,6 @@ jobs:
       # The web bundle records the same version as the APK so the in-app update
       # checker compares like with like, and knows which repo to poll.
       VITE_APP_REPO: ${{ github.repository }}
-      VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
-      VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
       # Headroom: V8 sizes its default heap for a small bundle and this app's
       # production build needs more than that.
       NODE_OPTIONS: --max-old-space-size=4096
@@ -119,6 +117,26 @@ jobs:
           VERSION_NAME: ${{ steps.version.outputs.name }}
           VERSION_CODE: ${{ steps.version.outputs.code }}
         run: node scripts/stamp-version.mjs "$VERSION_NAME" "$VERSION_CODE"
+
+      # The browser-safe Supabase values come from the repository Actions
+      # variables when they are set and from the committed `.env` otherwise.
+      # They cannot sit in the job `env:` block: an undefined `vars.*` expands
+      # to an empty string, and Vite's loadEnv lets an *empty* process variable
+      # shadow the committed file value, which would publish an APK that cannot
+      # reach Supabase at all.
+      - name: Resolve the Supabase browser configuration
+        env:
+          REPO_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+          REPO_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -n "$REPO_SUPABASE_URL" ] && [ -n "$REPO_SUPABASE_ANON_KEY" ]; then
+            echo "VITE_SUPABASE_URL=$REPO_SUPABASE_URL" >> "$GITHUB_ENV"
+            echo "VITE_SUPABASE_ANON_KEY=$REPO_SUPABASE_ANON_KEY" >> "$GITHUB_ENV"
+            echo "Using the repository Actions variables for the Supabase browser configuration."
+          else
+            echo "No repository Actions variables for Supabase; using the committed .env."
+          fi
 
       - name: Build web assets
         env:

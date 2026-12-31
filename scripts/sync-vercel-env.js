@@ -45,13 +45,22 @@ const REQUIRED_ENV_KEYS = [
   'OTP_HASH_SECRET',
 ]
 
+// Opt-in Appwrite identity gateway values: browser-safe endpoints plus the
+// server-only pair the gateway authenticates against. Required only when the
+// deployment is switched to Appwrite Auth, ignored on the Supabase path.
 const OPTIONAL_ENV_KEYS = [
   'VITE_APPWRITE_ENDPOINT',
   'VITE_APPWRITE_PROJECT_ID',
   'APPWRITE_ENDPOINT',
   'APPWRITE_PROJECT_ID',
-  'SUPABASE_POOLER_URL',
 ]
+
+// Server-only database values synced whenever a real value exists. The default
+// Supabase Auth path never reads SUPABASE_POOLER_URL, but it is part of a
+// production-ready configuration — the Appwrite gateway requires it and the
+// backup/staleness tooling falls back to it — so a value that is present in the
+// generated environment is created on Vercel instead of being dropped.
+const OPTIONAL_SERVER_KEYS = ['SUPABASE_POOLER_URL']
 
 // Voice-call ICE config. These are browser-safe (they ship in the bundle) and
 // optional, so they are only synced when a real value is present.
@@ -169,6 +178,17 @@ export function selectCallingEnv(config = {}) {
   }
 }
 
+// Server-only values synced whenever a real value is present, so a production
+// database configuration is never silently dropped. Exported so the selection
+// rule is unit-testable, like selectCallingEnv.
+export function selectOptionalServerEnv(config = {}) {
+  return Object.fromEntries(
+    OPTIONAL_SERVER_KEYS
+      .filter((key) => !invalidValue(config[key]))
+      .map((key) => [key, String(config[key])])
+  )
+}
+
 function loadValues() {
   const config = loadJson(runtimeConfigPath, 'Generated runtime environment')
   const provider = String(config.VITE_AUTH_PROVIDER || 'supabase').trim().toLowerCase()
@@ -179,12 +199,13 @@ function loadValues() {
   const requiredKeys = [
     ...REQUIRED_ENV_KEYS,
     'VITE_AUTH_PROVIDER',
-    ...(provider === 'appwrite' ? OPTIONAL_ENV_KEYS : []),
+    ...(provider === 'appwrite' ? [...OPTIONAL_ENV_KEYS, ...OPTIONAL_SERVER_KEYS] : []),
   ]
   const missing = requiredKeys.filter((key) => invalidValue(config[key]))
   if (missing.length) {
     throw new Error(`Missing or placeholder values in generated environment: ${missing.join(', ')}`)
   }
+  const optionalServer = selectOptionalServerEnv(config)
   const optionalPublic = Object.fromEntries(
     OPTIONAL_PUBLIC_KEYS
       .filter((key) => !invalidValue(config[key]))
@@ -203,6 +224,7 @@ function loadValues() {
   )
   return {
     ...Object.fromEntries(requiredKeys.map((key) => [key, String(config[key])])),
+    ...optionalServer,
     ...optionalPublic,
     ...r2Server,
     ...selectCallingEnv(config),

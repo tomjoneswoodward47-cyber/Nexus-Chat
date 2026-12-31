@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   getTargetMatch,
+  selectOptionalServerEnv,
   selectSyncValues,
   validatePreviewSupabaseTarget,
   vercelVariableType,
@@ -54,4 +55,15 @@ test('targeted environment sync selects only the requested variable', () => {
 test('the database connection string is encrypted as a Vercel variable', () => {
   assert.equal(vercelVariableType('SUPABASE_DB_URL'), 'encrypted')
   assert.equal(vercelVariableType('SUPABASE_URL'), 'plain')
+})
+
+test('the pooled connection string is synced whenever it is configured', () => {
+  assert.deepEqual(selectOptionalServerEnv({ SUPABASE_POOLER_URL: 'postgres://pooler' }), {
+    SUPABASE_POOLER_URL: 'postgres://pooler',
+  })
+  // Absent or still an example value: nothing is synced, never a placeholder.
+  assert.deepEqual(selectOptionalServerEnv({}), {})
+  assert.deepEqual(selectOptionalServerEnv({
+    SUPABASE_POOLER_URL: 'postgresql://postgres.your-project-ref:your-db-password@aws-0-region.pooler.supabase.com:6543/postgres',
+  }), {})
 })

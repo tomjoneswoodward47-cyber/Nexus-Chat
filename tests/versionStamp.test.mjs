@@ -135,3 +135,15 @@ test('the release workflow stamps the version, commits the bump to its own branc
   assert.match(workflow, /--base "\$\{DEFAULT_BRANCH\}"/)
   assert.match(workflow, /--head "\$\{branch\}"/)
 })
+
+test('the release workflow only injects the Supabase values when they are set', () => {
+  const workflow = read('.github/workflows/release-apk.yml')
+  // An undefined repository Actions variable expands to an empty string, and
+  // Vite's loadEnv lets an empty process variable shadow the committed `.env`,
+  // so a job-level `env:` entry would publish an APK with no Supabase project.
+  assert.doesNotMatch(workflow, /^\s*VITE_SUPABASE_URL: \$\{\{/m)
+  assert.doesNotMatch(workflow, /^\s*VITE_SUPABASE_ANON_KEY: \$\{\{/m)
+  assert.match(workflow, /if \[ -n "\$REPO_SUPABASE_URL" \] && \[ -n "\$REPO_SUPABASE_ANON_KEY" \]/)
+  assert.match(workflow, /echo "VITE_SUPABASE_URL=\$REPO_SUPABASE_URL" >> "\$GITHUB_ENV"/)
+  assert.match(workflow, /echo "VITE_SUPABASE_ANON_KEY=\$REPO_SUPABASE_ANON_KEY" >> "\$GITHUB_ENV"/)
+})

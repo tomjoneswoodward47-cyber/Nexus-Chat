@@ -140,13 +140,19 @@ export function nextPatchVersion(current) {
   return `${major}.${minor}.${patch + 1}`
 }
 
-// The version to advance from, most-authoritative first: the newest repository
-// tag, then the latest published Release, then the version embedded in this
-// deployment. Returns the next patch after it.
+// The version to advance from: the HIGHEST of the newest repository tag, the
+// latest published Release and the version embedded in this deployment. It is
+// the maximum rather than the first available because the tags can lag behind
+// the build — releasing "the next patch after the newest tag" then walks the
+// app's version backwards and hands the updater an older build.
 export function resolveNextAppVersion({ env = {}, newest = null, published = null } = {}) {
-  const base = trimmed(newest && newest.version)
-    || trimmed(published && published.version)
-    || normalizeVersion(env.VITE_APP_VERSION)
+  const candidates = [
+    trimmed(newest && newest.version),
+    trimmed(published && published.version),
+    normalizeVersion(env.VITE_APP_VERSION),
+  ].filter((value) => value && VERSION_TAG.test(value))
+  if (!candidates.length) return ''
+  const base = candidates.reduce((best, value) => (isNewerVersion(value, best) ? value : best))
   return nextPatchVersion(base)
 }
 

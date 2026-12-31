@@ -157,10 +157,23 @@ test('nextPatchVersion advances the patch and ignores non-version input', () => 
   assert.equal(nextPatchVersion('nightly'), '')
 })
 
-test('resolveNextAppVersion prefers the newest tag, then the release, then the build', () => {
+test('resolveNextAppVersion advances the highest known version', () => {
+  // The newest tag wins when it is ahead of everything else.
   assert.equal(resolveNextAppVersion({ newest: { version: '1.5.0' }, env: { VITE_APP_VERSION: '1.0.0' } }), '1.5.1')
   assert.equal(resolveNextAppVersion({ published: { version: '2.1.0' }, env: { VITE_APP_VERSION: '1.0.0' } }), '2.1.1')
   assert.equal(resolveNextAppVersion({ env: { VITE_APP_VERSION: '3.4.0' } }), '3.4.1')
+  // A build version ahead of the tags must never be walked backwards.
+  assert.equal(
+    resolveNextAppVersion({
+      newest: { version: '1.0.0' },
+      published: { version: '1.0.0' },
+      env: { VITE_APP_VERSION: '1.2.0' },
+    }),
+    '1.2.1',
+  )
+  // Nothing version-like anywhere yields an empty string.
+  assert.equal(resolveNextAppVersion({ newest: { version: 'nightly' } }), '')
+  assert.equal(resolveNextAppVersion({}), '')
 })
 
 test('buildAppRelease dispatches the release workflow with the next version', async () => {
@@ -178,6 +191,14 @@ test('buildAppRelease dispatches the release workflow with the next version', as
   assert.equal(dispatch.method, 'POST')
   assert.match(dispatch.pathname, /\/actions\/workflows\/release-apk\.yml\/dispatches$/)
   assert.deepEqual(JSON.parse(dispatch.body), { ref: 'main', inputs: { version: '1.0.1' } })
+})
+
+test('buildAppRelease never proposes a version below the running build', async () => {
+  const { fetchImpl, calls } = makeFetch({ release: { tag_name: 'v1.0.0' }, tags: [{ name: 'v1.0.0' }] })
+  const report = await buildAppRelease({ github, env: { VITE_APP_VERSION: '1.2.0' }, fetchImpl })
+  assert.equal(report.version, '1.2.1')
+  const dispatch = calls.find((call) => call.pathname.includes('/actions/workflows/'))
+  assert.deepEqual(JSON.parse(dispatch.body), { ref: 'main', inputs: { version: '1.2.1' } })
 })
 
 test('buildAppRelease honours an explicit version and rejects a malformed one', async () => {
